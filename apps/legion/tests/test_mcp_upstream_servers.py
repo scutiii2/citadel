@@ -101,6 +101,19 @@ def test_an_agent_is_offered_the_armory_tools_it_is_for(upstream, monkeypatch, a
     assert [listed_tool.name for listed_tool in mcp_upstream.list_tools()] == offered
 
 
+@pytest.mark.parametrize("name, sent, read", [
+    ("tool_ticket_create", '{\n  "rows": [\n    "a  b",\n    "é"\n  ]\n}', '{"rows":["a  b","é"]}'),
+    ("tool_ticket_create", "{not json", "{not json"),
+    ("tool_ticket_create", "two\n  lines", "two\n  lines"),
+    ("bard__tool_bard_speak", '{\n  "ok": true\n}', '{\n  "ok": true\n}'),  # an outside server's text is its own
+])
+def test_citadel_json_reaches_the_model_without_indentation(upstream, monkeypatch, name, sent, read):
+    monkeypatch.setattr(mcp_upstream.client, "call_tool", lambda *args, **kwargs: types.CallToolResult(
+        content=[types.TextContent(type="text", text=sent)]))
+    monkeypatch.setattr(mcp_upstream, "_injection_detected", lambda provider, sample: False)
+    assert call(name, allow=("tool_*", "bard__*")) == read
+
+
 def test_no_tool_is_blocked_outside_a_turn():
     assert mcp_upstream.tool_filter.is_blocked("bard__tool_bard_speak") is False
 

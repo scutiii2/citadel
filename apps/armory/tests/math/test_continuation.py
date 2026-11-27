@@ -65,6 +65,21 @@ def test_certified_exact_algebraic_root_is_reusable():
     assert result.solutions[0].values["z"].exact == "2"
 
 
+def test_a_prior_result_passed_as_json_text_continues():
+    old = previous({"expression": "x^2=4", "method": "certified"})  # no domain: certified means real
+    assert old.status == "certified"
+    result = solve_request(build_continuation("z=x^2", {"previous": old.model_dump_json()}))
+    assert result.solutions[0].values["z"].exact == "4"
+
+
+def test_unreadable_prior_text_is_refused():
+    import pytest
+    from src.capabilities.math.utils.parser import MathInputError
+
+    with pytest.raises(MathInputError):
+        build_continuation("z=1", {"previous": "not a result"})
+
+
 def test_prior_verification_constraints_cannot_be_discarded_by_override():
     old = previous("y=x+1", [{"type": "constant", "name": "x", "value": 2}])
     result = solve_request(build_continuation("z=y", {"previous": old.model_dump(), "bindings": [
