@@ -19,6 +19,8 @@ import { useDictation } from "../composables/useDictation";
 import { useComposerAttachments } from "../composables/useComposerAttachments";
 import type ListComposerInstance from "./ListComposer.vue";
 import { hasComposerList } from "../utils/composerLists";
+import EmberLogo from "../../../components/layout/EmberLogo.vue";
+import { ThinkingStatus } from "@citadel/ui";
 
 let listModule: Promise<typeof import("./ListComposer.vue")> | undefined;
 const loadListComposer = () => listModule ??= import("./ListComposer.vue");
@@ -64,6 +66,22 @@ const emit = defineEmits<{
   "update:independent": [value: boolean];
 }>();
 
+const THINKING_PHRASES = [
+  "Thinking", "Stoking the embers", "Gathering sparks", "Following the thread",
+  "Checking the details", "Fanning the flame", "Putting it together",
+] as const;
+const form = ref<HTMLFormElement | null>(null);
+/** The box had focus when the answer started: it gets it back when the answer ends. */
+let refocus = false;
+watch(() => props.busy, async (busy) => {
+  if (busy) {
+    refocus = form.value?.contains(document.activeElement) ?? false;
+    return;
+  }
+  await nextTick();
+  const at = document.activeElement;
+  if (refocus && (at === document.body || form.value?.contains(at))) focus();
+});
 const draft = ref("");
 const extraToolsOpen = ref(false);
 const extraToolsId = useId();
@@ -485,7 +503,7 @@ function onKeydown(event: KeyboardEvent): void {
 </script>
 
 <template>
-  <form class="composer" @submit.prevent="submit" @dragover="onDragOver" @dragleave="onDragLeave" @drop="onDrop">
+  <form ref="form" class="composer" @submit.prevent="submit" @dragover="onDragOver" @dragleave="onDragLeave" @drop="onDrop">
     <div v-if="suggestions.length" class="suggestions">
       <ul ref="list" class="options" role="listbox" aria-label="Commands">
         <template v-for="(s, i) in suggestions" :key="s.text">
@@ -515,6 +533,10 @@ function onKeydown(event: KeyboardEvent): void {
     <span :id="messageLabelId" class="message-label">Message</span>
     <div :class="['box', { working: busy, dragging, 'draft-locked': draftLocked }]">
       <input ref="fileInput" type="file" multiple hidden @change="onPick" />
+      <!-- While an answer is written the box shows only this and the Stop button. -->
+      <ThinkingStatus v-if="busy" class="thinking-line" :phrases="THINKING_PHRASES" label="Working on your answer">
+        <EmberLogo thinking class="thinking-avatar" />
+      </ThinkingStatus>
       <!-- Inside the box, above the text: what will be sent with it. -->
       <ul v-if="attachments.length" class="attachments">
         <li v-for="a in attachments" :key="a.id" :class="[a.state, { picture: showsPicture(a) }]" :title="a.error || a.filename">
@@ -799,6 +821,26 @@ button.dictation.ending { color: var(--danger); }
     conic-gradient(from var(--box-turn), var(--accent), var(--box-dim), var(--accent), var(--box-dim), var(--accent)) border-box;
   --box-dim: color-mix(in srgb, var(--accent) 25%, var(--bg));
   animation: box-turn 2.4s linear infinite;
+}
+/* Everything else keeps its place, unseen: the box keeps its height and the draft. */
+.box.working { position: relative; }
+.box.working > :not(.thinking-line),
+.box.working ~ .keys { visibility: hidden; }
+.box.working .send-slot {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  translate: 0 -50%;
+  visibility: visible;
+}
+.thinking-line {
+  position: absolute;
+  inset: 0 58px 0 14px;
+}
+.thinking-avatar {
+  flex: none;
+  width: 36px;
+  height: 36px;
 }
 /* Focus stays visible without hiding the turning border. */
 .box.working:focus-within {
