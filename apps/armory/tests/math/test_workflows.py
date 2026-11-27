@@ -93,3 +93,41 @@ async def test_missing_cell_stays_local_and_empty_page_starts_no_work():
         assert empty.records == []
     finally:
         await runner.close()
+
+
+@pytest.mark.asyncio
+async def test_a_table_total_is_the_exact_sum_of_the_pages_row_values():
+    registry = TableRegistry()
+    attached = table(registry)
+    runner = ProcessRunner()
+    try:
+        desk = MathDesk(runner)
+        page = {"table_id": attached.id, "columns": {"x": "Input", "t": "Time"}, "limit": 2, "total": True}
+        # An equality names its result; a bare expression is the result.
+        for equation in ("r = x * t", "x * t"):
+            result = await desk.table(equation, page, registry=registry, owner="alice")
+            assert result.total.value.exact == "104691357802469/20000000000000", equation
+            assert result.total.rows == 2 and "2 of 3" in result.total.message
+        with_unit = await desk.table({"expression": "r = d / s", "units": {"d": "m", "s": "s"}},
+                                     {**page, "columns": {"d": "Input", "s": "Time"}}, registry=registry, owner="alice")
+        assert with_unit.total.value.unit == with_unit.records[0].result.solutions[0].values["r"].unit
+        unasked = await desk.table("x * t", {**page, "total": False}, registry=registry, owner="alice")
+        assert unasked.total is None
+    finally:
+        await runner.close()
+
+
+@pytest.mark.asyncio
+async def test_a_table_total_is_refused_when_any_row_has_no_single_value():
+    registry = TableRegistry()
+    attached = table(registry)  # the third Input cell is empty
+    runner = ProcessRunner()
+    try:
+        desk = MathDesk(runner)
+        data = {"table_id": attached.id, "columns": {"x": "Input"}, "total": True}
+        missing = await desk.table("y = x", data, registry=registry, owner="alice")
+        assert missing.total.value is None and "1 of 3" in missing.total.message
+        branches = await desk.table("y**2 = x", {**data, "limit": 2}, registry=registry, owner="alice")
+        assert branches.total.value is None
+    finally:
+        await runner.close()
