@@ -129,3 +129,32 @@ def test_approximate_symbolic_scalar_never_regains_exact_verification():
     assert result.status == "approximate" and result.completeness == "partial"
     assert result.verification.status == "numeric"
     assert result.solutions[0].values["z"].exact is None
+
+
+async def test_the_solve_definition_is_short_but_the_controls_are_validated_in_full():
+    import json
+
+    import pytest
+    from mcp.server.fastmcp import FastMCP
+    from src.capabilities.math.contract import EquationSpec, NumericalOptions, VariableAssumptions
+    from src.capabilities.math.tool import tool_math_solve
+
+    server = FastMCP("math-definition")
+    server.add_tool(tool_math_solve)
+    tool = (await server.list_tools())[0]
+    schema = tool.inputSchema
+    definition = {"name": f"main__{tool.name}", "description": tool.description, "input_schema": schema}
+    described = schema["properties"]["equation"]["description"]
+
+    assert len(json.dumps(definition, separators=(",", ":"))) <= 4500
+    assert schema["properties"]["equation"]["anyOf"] == [{"type": "string"}, {"type": "object"}]
+    assert set(schema["$defs"]) == {"ConstantBinding", "VariableBinding", "EquationBinding", "EquationValue"}
+    # The model learns the controls from the text alone, so every one has to be named there.
+    for model in (EquationSpec, NumericalOptions, VariableAssumptions):
+        assert [name for name in model.model_fields if name not in described] == []
+
+    controls = {"expression": "x^2 = 4", "domain": "real", "assumptions": {"x": {"positive": True}}}
+    result = (await server.call_tool("tool_math_solve", {"equation": controls, "data": []}))[1]
+    assert [s["values"]["x"]["exact"] for s in result["solutions"]] == ["2"]
+    with pytest.raises(Exception, match="unknown"):
+        await server.call_tool("tool_math_solve", {"equation": {"expression": "x=1", "unknown": True}, "data": []})

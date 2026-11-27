@@ -52,6 +52,16 @@ def test_warn_unmatched_tool_globs(monkeypatch, caplog):
     assert "calc_*" not in caplog.text
 
 
+def test_a_private_extension_glob_is_not_reported_at_startup(monkeypatch, caplog):
+    spec = AgentSpec(id="calc", label="Calculator", port=9103, llm=LlmSpec(provider="anthropic"),
+                     tools=ToolScope(allow=("calc_*", "u_*")))
+    monkeypatch.setattr(agent_spec, "_current", spec)
+    with patch.object(mcp_upstream.client, "list_tools", return_value=[_tool("main__calc_add")]), \
+         caplog.at_level(logging.WARNING, logger="src.tools.mcp_client.mcp_upstream"):
+        mcp_upstream.warn_unmatched_tool_globs()
+    assert "u_*" not in caplog.text
+
+
 def test_unprefixed():
     assert mcp_upstream.unprefixed("main__calc_add") == "calc_add"
     assert mcp_upstream.unprefixed("other") == "other"

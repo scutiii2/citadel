@@ -338,13 +338,33 @@ def test_retired_agents_are_gone_and_merged_tools_are_covered():
     assert ops.tools.allows("tool_srv_startApp") and ops.tools.allows("tool_srv_listApps")
 
 
-def test_reviewer_has_no_leftover_deny_for_removed_armory_tools():
-    app_dir = Path(__file__).resolve().parents[1]
-    spec = agent_spec.load_file(app_dir / "agents" / "reviewer.json")
+def _tracked(agent_id):
+    """An agent's tracked file and its tool scope: a machine's override may replace what load_file returns."""
+    path = Path(__file__).resolve().parents[1] / "agents" / f"{agent_id}.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    tools = data.get("tools", {})
+    return data, agent_spec.ToolScope(allow=tuple(tools.get("allow", ())), deny=tuple(tools.get("deny", ())))
 
-    assert spec.tools.deny == ()  # Armory's memory and skill tools are gone, so nothing is left to deny
-    assert spec.tools.allow == ()  # still every other tool
-    assert spec.tools.allows("tool_srv_listApps")
+
+def test_reviewer_is_offered_only_what_it_checks_answers_with():
+    data, scope = _tracked("reviewer")
+    kept = ["tool_math_matrix", "tool_tables_rows", "tool_files_list", "tool_files_inspect", "tool_web_search",
+            "tool_web_readPage", "tool_repo_grep", "tool_email_sendEmail", "tool_gen_getTotpCode", "u_notes__search",
+            "stronghold__tool_ticket_createTicket"]
+    dropped = ["tool_web_crawl", "tool_web_map", "tool_srv_listApps", "tool_pdf_merge", "tool_media_download",
+               "extension__anything", "stronghold__tool_brain_write"]
+
+    assert [name for name in kept if not scope.allows(name)] == []
+    assert [name for name in dropped if scope.allows(name)] == []
+    assert data.get("delegable", True)  # attached images and PDF pages reach delegable agents only
+
+
+def test_analyst_is_offered_three_math_tools():
+    data, scope = _tracked("data-analyst")
+    math_tools = [f"tool_math_{name}" for name in ("solve", "batch", "continue", "table", "matrix", "calculus")]
+
+    assert [name for name in math_tools if scope.allows(name)] == ["tool_math_solve", "tool_math_batch", "tool_math_table"]
+    assert "tool_math_continue" not in data["instructions"]
 
 
 def test_reviewer_cannot_use_skill_tools_and_ember_can():
