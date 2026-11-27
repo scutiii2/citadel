@@ -106,24 +106,24 @@ audio file shows the reason.
 
 The old Portcullis and Stronghold routes stay, so an older installed Ember keeps working.
 
-## Part 3: audio and OCR handoff
+## Part 3: audio handoff
 
-Two Stronghold MCP tools:
+OCR is no longer part of this: see `2026-11-27-scan-pdf-reading-design.md`.
+
+One Stronghold MCP tool:
 
 | Tool | Does |
 |---|---|
 | `tool_file_transcribe(file_id)` | reads the stored audio, uploads it to Scribe, returns the transcript |
-| `tool_file_ocr(file_id)` | reads the stored PDF or image, uploads it to Reader, parses it, returns the text |
 
-- Stronghold uses its existing Scribe and Reader connections. Upload and run go to the same instance.
+- Stronghold uses its existing Scribe connection. Upload and run go to the same instance.
 - It reads `GET /files/{id}/content` as the asking user; Armory checks ownership. `citadel_auth` gets `/files` in the
   Stronghold to Armory rule.
 - Results are marked as outside data, not instructions.
 - Limits: 20 MB and 120 seconds per request. A longer job fails and says so. A missing connection fails with its reason.
-- `shared-extensions` allows `stronghold__tool_file_*`. Ember's instructions send transcription and OCR there.
+- `shared-extensions` allows `stronghold__tool_file_*`. Ember's instructions send transcription there.
 - Ember uploads audio through the single route and still checks that Scribe is available when audio is attached.
-  "Read with OCR" adds an OCR request line instead of uploading the file again.
-- The two tools do not expose every Scribe and Reader option. The `scribe__*` tools remain for files held by Scribe.
+- The tool does not expose every Scribe option. The `scribe__*` tools remain for files held by Scribe.
 
 ## Part 4: tables
 
