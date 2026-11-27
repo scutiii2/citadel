@@ -29,7 +29,7 @@ READ_ONLY = {
 }
 # Capabilities whose tools change something, spend credits or crawl, or run commands: none may declare it.
 # generator joined it when its tools gained email_to (they can send mail).
-NEVER = ("firecrawl", "email", "generator")
+NEVER = ("email", "generator")
 
 
 @pytest.fixture

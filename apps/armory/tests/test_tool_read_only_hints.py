@@ -9,7 +9,6 @@ import pytest
 from src.capabilities.server_manager import tool as server_manager_tool  # noqa: F401
 from src.capabilities.generator import tool as generator_tool  # noqa: F401
 from src.capabilities.web_research import tool as web_research_tool  # noqa: F401
-from src.capabilities.firecrawl import tool as firecrawl_tool  # noqa: F401
 from src.capabilities.repo_reader import tool as repo_reader_tool  # noqa: F401
 from src.capabilities.tables import tool as tables_tool  # noqa: F401
 from src.capabilities.files import tool as files_tool  # noqa: F401
@@ -31,7 +30,7 @@ async def test_every_tool_declares_read_only_hint():
 async def test_tools_that_change_things_are_not_marked_read_only():
     by_name = {t.name: t for t in await mcp.list_tools()}
     for name in ("tool_srv_startApp", "tool_srv_stopApp", "tool_srv_restartApp", "tool_media_download", "tool_media_package",
-                 "tool_scrape_page", "tool_scrape_map", "tool_scrape_crawl"):
+                 "tool_web_map", "tool_web_crawl"):
         assert by_name[name].annotations.readOnlyHint is False, name
     for name in ("tool_tables_rows", "tool_srv_listApps"):
         assert by_name[name].annotations.readOnlyHint is True, name

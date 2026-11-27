@@ -38,7 +38,7 @@ An engine returns plain data (page, links, hits) and raises `EngineError` with a
 - Invalid input stops before any engine.
 - When every engine answers empty, the result is a normal empty result. When at least one failed and none answered, the tool raises one numbered failure: dependency `web`, code of the first engine that was tried. The text stays the exact one-line numbered form that Legion parses. Each engine's reason goes to the server log. This replaces "each reason in the error" from the chat design.
 - When no engine is configured (possible for search only), the failure is `1001 DEP_NOT_CONFIGURED`.
-- Time limits: 30 s per engine for search, read and map, and no new engine starts after 90 s in total. A crawl gets 60 s per engine. Once an engine returns any crawled page, the chain ends there.
+- Time limits: 30 s per engine for search, read and map, 60 s for a crawl. For every tool, no new engine starts after 90 s and none runs past 110 s, inside Legion's 120 s tool call limit. Once an engine returns any crawled page, the chain ends there.
 - Order is fixed in code.
 
 ## Address check

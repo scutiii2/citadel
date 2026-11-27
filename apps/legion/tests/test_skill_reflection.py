@@ -52,7 +52,7 @@ def test_a_stronghold_memory_call_is_bookkeeping_not_a_step():
     assert skill_reflection.eligible_calls(result(*THREE[:2], *extras)) is None
 
 
-@pytest.mark.parametrize("name", ["main__tool_web_search", "main__tool_firecrawl_scrape", "main__tool_email_send", "u_myext__fetch"])
+@pytest.mark.parametrize("name", ["main__tool_web_search", "main__tool_web_crawl", "main__tool_email_send", "u_myext__fetch"])
 def test_a_turn_that_touched_untrusted_content_never_qualifies(name):
     assert skill_reflection.eligible_calls(result(*THREE, call(name))) is None
 

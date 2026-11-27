@@ -12,12 +12,13 @@ Deferred items — not scheduled, revisit when the trigger condition below is me
 
 **Revisit when**: user wants it built.
 
-## Verify Firecrawl against the live API (added 2026-10-07)
+## Verify the web engines against the live APIs (added 2026-10-07, rewritten 2026-11-27)
 
-The capability exists at `apps/armory/src/capabilities/firecrawl/`, but its tests mock HTTP calls. Live verification remains:
+The engines in `apps/armory/src/capabilities/web_research/engines/` have mocked tests for Tavily and Firecrawl. Live verification remains:
 
-- Configure `FIRECRAWL_API_KEY` if needed, or use `FIRECRAWL_API_URL` for self-hosted Firecrawl.
-- Try `/scrape page` on a real URL, then check map links and crawl `data` against the v2 response shapes.
+- Set the Tavily key, the Firecrawl key, and the Firecrawl Local address and token on the Armory Admin Settings page.
+- Try `/web read`, `/web map` and `/web crawl` on a real URL once per engine (blank the keys above it), and check each answer's shape. Firecrawl Local has never been built.
+- Check Scrapy inside the Armory container.
 
 ## Verify the Docker deployment end to end (rewritten 2026-10-25)
 

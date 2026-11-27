@@ -39,34 +39,34 @@ def row(body: dict, field: str) -> dict:
 
 def test_stored_values_win_over_the_defaults_and_bad_ones_are_skipped(tmp_path):
     path = tmp_path / "settings.db"
-    settings_store.put(path, "environment", "firecrawl_api_url", "http://firecrawl:3002")
+    settings_store.put(path, "environment", "firecrawl_local_url", "http://firecrawl:3002")
     settings_store.put(path, "environment", "workspace_dir", "/data/work")
     settings_store.put(path, "environment", "no_such_number", -1)
     settings_store.put(path, "environment", "no_such_setting", "x")
 
     result = environment_settings.overlay(config.Settings(), path)
 
-    assert result.firecrawl_api_url == "http://firecrawl:3002"
+    assert result.firecrawl_local_url == "http://firecrawl:3002"
     assert result.workspace_dir == Path("/data/work")
 
 
 def test_a_change_is_saved_used_at_once_and_reset_puts_the_default_back(client, live):
-    default = config.Settings().firecrawl_api_url
+    default = config.Settings().firecrawl_local_url
 
-    saved = client.put("/admin/environment", json={"firecrawl_api_url": " http://firecrawl:3002 ", "workspace_dir": "/data/work"})
+    saved = client.put("/admin/environment", json={"firecrawl_local_url": " http://firecrawl:3002 ", "workspace_dir": "/data/work"})
 
     assert saved.status_code == 200 and saved.json()["restart"] == []
-    assert live.firecrawl_api_url == "http://firecrawl:3002" and live.workspace_dir == Path("/data/work")
-    assert row(saved.json(), "firecrawl_api_url")["stored"] is True
-    assert environment_settings.stored(live.settings_db_path)["firecrawl_api_url"] == "http://firecrawl:3002"
+    assert live.firecrawl_local_url == "http://firecrawl:3002" and live.workspace_dir == Path("/data/work")
+    assert row(saved.json(), "firecrawl_local_url")["stored"] is True
+    assert environment_settings.stored(live.settings_db_path)["firecrawl_local_url"] == "http://firecrawl:3002"
 
-    reset = client.put("/admin/environment", json={"firecrawl_api_url": None})
+    reset = client.put("/admin/environment", json={"firecrawl_local_url": None})
 
-    assert live.firecrawl_api_url == default and row(reset.json(), "firecrawl_api_url")["stored"] is False
+    assert live.firecrawl_local_url == default and row(reset.json(), "firecrawl_local_url")["stored"] is False
 
 
 def test_a_setting_read_once_is_reported_as_needing_a_restart(client):
-    answer = client.put("/admin/environment", json={"db_gateway_instance": "example-instance", "firecrawl_api_url": "http://s:1"})
+    answer = client.put("/admin/environment", json={"db_gateway_instance": "example-instance", "firecrawl_local_url": "http://s:1"})
 
     assert answer.json()["restart"] == ["db_gateway_instance"]
 
@@ -82,20 +82,20 @@ def test_secrets_are_never_returned(client, live):
 
 
 @pytest.mark.parametrize("changes", [
-    {"firecrawl_api_url": "ftp://x"},
-    {"firecrawl_api_url": "http://user:pw@host"},
+    {"firecrawl_local_url": "ftp://x"},
+    {"firecrawl_local_url": "http://user:pw@host"},
     {"workspace_dir": "  "},
     {"obsidian_timeout": 5},
     {"made_up": "x"},
     {},
 ])
 def test_a_refused_change_saves_nothing(client, live, changes):
-    before = live.firecrawl_api_url
+    before = live.firecrawl_local_url
 
     answer = client.put("/admin/environment", json={"db_gateway_instance": "example-instance", **changes} if changes else changes)
 
     assert answer.status_code == 400 and answer.json()["error"]
-    assert live.firecrawl_api_url == before and live.db_gateway_instance == config.Settings().db_gateway_instance
+    assert live.firecrawl_local_url == before and live.db_gateway_instance == config.Settings().db_gateway_instance
     assert environment_settings.stored(live.settings_db_path) == {}
 
 
@@ -131,11 +131,13 @@ def test_a_bad_email_change_is_refused_with_the_reason_and_saves_nothing(client,
 
 def test_web_research_keys_are_editable_secrets_used_at_once(client, live):
     answer = client.put("/admin/environment", json={"tavily_api_key": "tvly-1", "firecrawl_api_key": "fc-1",
-                                                    "firecrawl_api_url": "http://firecrawl:3002"})
+                                                    "firecrawl_local_url": "http://firecrawl:3002",
+                                                    "firecrawl_local_token": "loc-1"})
 
     assert answer.json()["restart"] == [] and "tvly-1" not in answer.text and "fc-1" not in answer.text
+    assert "loc-1" not in answer.text and live.firecrawl_local_token == "loc-1"
     assert row(answer.json(), "tavily_api_key")["has_value"] is True
-    assert row(answer.json(), "firecrawl_api_url")["value"] == "http://firecrawl:3002"
+    assert row(answer.json(), "firecrawl_local_url")["value"] == "http://firecrawl:3002"
     assert (live.tavily_api_key, live.firecrawl_api_key) == ("tvly-1", "fc-1")
 
 
