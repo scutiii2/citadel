@@ -44,7 +44,23 @@ def test_the_prior_result_stays_out_of_the_definition_sent_to_the_model():
 
     schema = ContinuationInput.model_json_schema()
     assert schema["properties"]["previous"]["type"] == "object"
-    assert not {"SolveResult", "Solution", "ParameterCase"} & set(schema["$defs"])
+    assert not {"SolveResult", "Solution", "ParameterCase"} & set(schema.get("$defs", {}))
+
+
+def test_shared_shapes_are_described_briefly_but_validated_in_full():
+    import pytest
+    from pydantic import TypeAdapter, ValidationError
+    from src.capabilities.math.contract import ContinuationInput, EquationSpec, SharedEquation, TableFormulaInput
+
+    equation = TypeAdapter(SharedEquation)
+    assert "$defs" not in equation.json_schema()
+    assert isinstance(equation.validate_python({"expression": "x=1"}), EquationSpec)
+    with pytest.raises(ValidationError):
+        equation.validate_python({"expression": "x=1", "unknown": True})
+    for model in (ContinuationInput, TableFormulaInput):
+        assert not {"ConstantBinding", "EquationValue"} & set(model.model_json_schema().get("$defs", {}))
+    with pytest.raises(ValidationError):
+        TableFormulaInput.model_validate({"table_id": "t", "columns": {"x": "x"}, "bindings": [{"type": "constant"}]})
 
 
 def test_unitful_outputs_are_converted_back_before_reuse():
