@@ -8,6 +8,7 @@ from src.agents.roles.orchestrator import plan
 from src.providers.turn_guard import TurnGuard, TurnStopped
 from src.runtime import approvals, tool_batch
 from src.runtime.tool_batch import Call, ToolRound
+from src.tools.mcp_client.mcp_upstream import FailedToolText
 
 READ_ONLY = {"read_a", "read_b", "read_c"}
 
@@ -118,3 +119,17 @@ def test_the_guard_stops_the_round_before_any_tool_runs():
     with pytest.raises(TurnStopped):
         asyncio.run(runner.run(same))
     assert ran == [] and used == []
+
+
+def test_a_tool_that_reports_an_error_ends_its_step_as_failed_without_feeding_the_guard():
+    lookalike = "[1004] DEP_AUTH_REJECTED treasury rejected the service token"
+
+    def dispatch(name, arguments, depth):
+        return FailedToolText(lookalike)
+
+    events = []
+    runner, _, _ = make_round(dispatch, events)
+    for step in ("1", "2"):  # a numbered failure from Citadel would stop the second round
+        outcome = asyncio.run(runner.run([Call(step, "read_a", {})]))[0]
+        assert (outcome.ok, outcome.text) == (False, lookalike)
+    assert [e["ok"] for e in events if e["type"] == "step_end"] == [False, False]

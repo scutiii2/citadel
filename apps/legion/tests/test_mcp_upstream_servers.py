@@ -114,6 +114,17 @@ def test_citadel_json_reaches_the_model_without_indentation(upstream, monkeypatc
     assert call(name, allow=("tool_*", "bard__*")) == read
 
 
+@pytest.mark.parametrize("name", ["tool_ticket_create", "tool_web_search", "bard__tool_bard_speak"])
+def test_an_error_result_is_marked_as_failed(upstream, monkeypatch, name):
+    monkeypatch.setattr(mcp_upstream.client, "call_tool", lambda *args, **kwargs: types.CallToolResult(
+        content=[types.TextContent(type="text", text="Table not found")], is_error=True))
+    monkeypatch.setattr(mcp_upstream, "_injection_detected", lambda provider, sample: False)
+    text = call(name, allow=("tool_*", "bard__*"))
+    assert isinstance(text, mcp_upstream.FailedToolText) and text == "Table not found"
+    # Only a Citadel numbered failure may drive the turn guard.
+    assert not isinstance(text, mcp_upstream.NumberedFailureText)
+
+
 def test_no_tool_is_blocked_outside_a_turn():
     assert mcp_upstream.tool_filter.is_blocked("bard__tool_bard_speak") is False
 
