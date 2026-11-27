@@ -260,3 +260,16 @@ async def test_azure_has_no_model_list():
     with pytest.raises(GatewayError) as error:
         await gateway(lambda r: httpx.Response(200, json={}), azure).models()
     assert error.value.code == "models_unsupported"
+
+
+async def test_chat_sends_audio_only_where_the_switch_allows_it():
+    hearing = {**CHAT, "capabilities": {"audio": True}}
+    seen, handler = capture(COMPLETION)
+    adapter = gateway(handler, hearing)
+    block = {"type": "audio", "media_type": "audio/mpeg", "data": "aGk="}
+    await adapter.complete(chat(messages=[{"role": "user", "content": [block]}]))
+    assert seen["body"]["messages"][0]["content"] == [
+        {"type": "input_audio", "input_audio": {"data": "aGk=", "format": "mp3"}}]
+    assert adapter.can("audio")
+    assert not gateway(handler).can("audio")
+    assert not gateway(handler, {**RESPONSES, "capabilities": {"audio": True}}).can("audio")

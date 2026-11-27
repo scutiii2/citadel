@@ -484,6 +484,20 @@ when the agent has none. An image that expired (Armory keeps uploads for an hour
 the model as unavailable. A gateway without image support refuses the turn. Images are sent again on each follow-up turn,
 and the context estimate counts about 1,600 tokens for each.
 
+A PDF without readable text is named as `[File file_id: <id> | pdf | <n> pages | scan | ...]`. Legion then fetches its
+pages through the same tool, at most 10 pages per turn in total (newest file first, from page 1), apart from the four
+image slots. The model is told which pages it cannot see. The rules above for images apply to these pages.
+
+## Attached audio
+
+A user message names audio with no transcript as `[File file_id: <id> | audio | listen | ...]`. At the start of a turn
+the orchestrator or a delegable agent asks the `transcriber` agent for each file (newest four, 110 seconds each) and
+adds the words to the question as data (`src/runtime/transcripts.py`). The transcriber fetches the file from Armory's
+`tool_files_view`, sends it to its own gateway and keeps the transcript in memory per user and file. WAV and MP3 only.
+Its gateway must be an OpenAI-compatible Chat Completions one with the `audio` capability on (**Hears audio** on the
+Model gateways page); it ships pointing at `gemini`. Such a turn is confidential: trusted gateways only. A file that
+cannot be transcribed is named to the model. A turn with every tool blocked hears nothing.
+
 ## Trusted gateways and confidential data
 
 Each model gateway has a **Trusted** switch on its setup (Model gateways page, chat and decision lists). A gateway

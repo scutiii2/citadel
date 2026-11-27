@@ -42,6 +42,28 @@ def test_view_returns_image_content_and_refuses_the_rest(stored):
         asyncio.run(tool.tool_files_view(stored[0].file_id))
 
 
+def test_view_returns_audio_content(stored):
+    runtime = domain.files_runtime.get_runtime(None)
+    voice = runtime.call(runtime.files.upload("account-a", "v.mp3", chunks_of(b"ID3sound")))
+    content = asyncio.run(tool.tool_files_view(voice.file_id))
+    assert content.type == "audio" and content.mimeType == "audio/mpeg" and content.data
+
+
+def test_view_returns_one_page_of_a_pdf(stored):
+    import pikepdf
+
+    stream = io.BytesIO()
+    with pikepdf.new() as document:
+        document.add_blank_page(page_size=(612, 792))
+        document.save(stream)
+    runtime = domain.files_runtime.get_runtime(None)
+    scan = runtime.call(runtime.files.upload("account-a", "scan.pdf", chunks_of(stream.getvalue())))
+    content = asyncio.run(tool.tool_files_view(scan.file_id, 1))
+    assert content.mimeType == "image/jpeg" and content.data
+    with pytest.raises(ToolError, match="page from 1 to 1"):
+        asyncio.run(tool.tool_files_view(scan.file_id, 2))
+
+
 def test_another_account_and_no_account_see_nothing(stored, monkeypatch):
     monkeypatch.setattr(identity_context, "current_uid", lambda: "account-b")
     assert domain.desk.list_files().files == []

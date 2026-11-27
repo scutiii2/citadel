@@ -137,5 +137,5 @@ async def test_probe():
 
 
 def test_capabilities():
-    assert gateway(lambda r: None, PLAIN).capabilities == {"streams": True, "images": False, "tools": False, "reasoning": False, "schema": False}
+    assert gateway(lambda r: None, PLAIN).capabilities == {"streams": True, "images": False, "tools": False, "reasoning": False, "schema": False, "audio": False}
     assert gateway(lambda r: None).capabilities["tools"] is True and gateway(lambda r: None).forwards_images is True

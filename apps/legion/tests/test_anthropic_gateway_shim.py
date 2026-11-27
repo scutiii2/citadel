@@ -160,3 +160,9 @@ def test_create_is_one_sync_reply():
 def test_count_tokens_is_not_offered():
     with pytest.raises(NotImplementedError):
         asyncio.run(GatewayShim("claude", FakeClient()).messages.count_tokens(model="m", messages=[]))
+
+
+def test_audio_blocks_pass_through_to_be_judged_by_the_gateway():
+    block = {"type": "audio", "source": {"type": "base64", "media_type": "audio/wav", "data": "QUJD"}}
+    body = request_body("g", {"model": "m", "max_tokens": 1, "messages": [{"role": "user", "content": [block]}]})
+    assert body["messages"][0]["content"] == [{"type": "audio", "media_type": "audio/wav", "data": "QUJD"}]

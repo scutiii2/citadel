@@ -20,22 +20,23 @@ def test_references_are_the_newest_user_images_oldest_first():
                {"role": "assistant", "content": ref("invented")},
                {"role": "user", "content": ref("c") + ref("d")}]
     delegated = f"look\n\nUploaded file references:\nphoto.png: {ref('a')}\n{ref('e')} [PDFMerger file_id: p | 3 pages | pdf]"
-    assert images.references(delegated, history) == ["c", "d", "a", "e"]
+    assert images.references(delegated, history) == ([(name, None) for name in ("c", "d", "a", "e")], [])
 
 
 def test_load_reports_what_could_not_be_read(monkeypatch):
-    def fetch(file_id):
+    def fetch(file_id, page=None):
         if file_id == "boom":
             raise RuntimeError("down")
         return ("image/png", "QUJD") if file_id == "ok" else None
 
     monkeypatch.setattr(mcp_upstream, "fetch_image", fetch)
-    attached = asyncio.run(images.load(["ok", "gone", "boom"]))
+    wanted = [(name, None) for name in ("ok", "gone", "boom")]
+    attached = asyncio.run(images.load(wanted))
     assert [p.file_id for p in attached.pictures] == ["ok"] and attached.missing == ("gone", "boom")
     assert "gone, boom" in attached.note("q") and images.Attached().note("q") == "q"
     token = tool_filter.bind([images.TOOL_NAME])
     try:
-        assert asyncio.run(images.load(["ok"])) == images.Attached()
+        assert asyncio.run(images.load(wanted)) == images.Attached()
     finally:
         tool_filter.reset(token)
 
@@ -74,9 +75,16 @@ def test_fetch_image_reads_image_content_only(monkeypatch):
 
     replies = [types.CallToolResult(content=[types.ImageContent(type="image", data="QUJD", mimeType="image/png")]),
                types.CallToolResult(content=[types.TextContent(type="text", text="gone")], isError=True)]
-    monkeypatch.setattr(mcp_upstream, "client", SimpleNamespace(call_tool=lambda *args, **kwargs: replies.pop(0)))
+    sent = []
+
+    def call_tool(name, arguments, **_kwargs):
+        sent.append(arguments)
+        return replies.pop(0)
+
+    monkeypatch.setattr(mcp_upstream, "client", SimpleNamespace(call_tool=call_tool))
     assert mcp_upstream.fetch_image("f") == ("image/png", "QUJD")
-    assert mcp_upstream.fetch_image("f") is None
+    assert mcp_upstream.fetch_image("f", 2) is None
+    assert sent == [{"file_id": "f"}, {"file_id": "f", "page": 2}]
 
 
 @pytest.mark.parametrize("delegable,seen", [(True, ["f"]), (False, [])])
@@ -89,7 +97,7 @@ def test_a_turn_shows_images_to_user_facing_agents_and_keeps_them_on_trusted_gat
     spec = replace(agent_spec.current(), delegable=delegable, memory_recall=False, skill_recall=False,
                    skill_learning=False)
     monkeypatch.setattr(agent_spec, "_current", spec)
-    monkeypatch.setattr(mcp_upstream, "fetch_image", lambda _: ("image/png", "QUJD"))
+    monkeypatch.setattr(mcp_upstream, "fetch_image", lambda *_: ("image/png", "QUJD"))
     monkeypatch.setattr(confidentiality, "has_untrusted_gateway", lambda: True)
 
     async def no_check(*_args):
@@ -122,4 +130,33 @@ def test_the_file_line_names_images_only_when_its_kind_is_image():
         return f"[File file_id: {file_id} | {kind} | 1 pages | expires_at: 1.5 | preserve this file_id]"
 
     question = line("new", "image") + line("doc", "pdf") + ref("old")
-    assert images.references(question, []) == ["new", "old"]
+    assert images.references(question, []) == ([("new", None), ("old", None)], [])
+
+
+def scan(file_id, pages):
+    return f"[File file_id: {file_id} | pdf | {pages} pages | scan | expires_at: 1.5 | preserve this file_id]"
+
+
+def test_scan_pages_share_one_limit_newest_file_first():
+    wanted, omitted = images.references(scan("new", 7), [{"role": "user", "content": scan("old", 12)}])
+    assert wanted == [("new", page) for page in range(1, 8)] + [("old", page) for page in range(1, 4)]
+    assert omitted == ["old pages 4-12"]
+
+
+def test_load_labels_pages_and_notes_what_is_not_shown(monkeypatch):
+    monkeypatch.setattr(mcp_upstream, "fetch_image",
+                        lambda file_id, page: ("image/jpeg", "QUJD") if page == 1 else None)
+    attached = asyncio.run(images.load([("s", 1), ("s", 2)], ["s pages 3-4"]))
+    assert attached.missing == ("s page 2",)
+    assert "s page 2" in attached.note("q") and "s pages 3-4" in attached.note("q")
+    token = images.bind(attached)
+    try:
+        assert "PDF page 1, file_id s" in images.anthropic_content("q")[0]["text"]
+    finally:
+        images.reset(token)
+
+
+def test_audio_counts_as_a_flat_figure_not_as_its_base64():
+    content = [{"type": "input_audio", "data": "A" * 4_000_000}]
+    estimate = token_limits.estimate_context_tokens([{"role": "user", "content": content}])
+    assert token_limits.AUDIO_TOKENS <= estimate < token_limits.AUDIO_TOKENS + 100

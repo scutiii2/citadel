@@ -166,7 +166,7 @@ async def test_truncated_stream_is_an_error():
 
 
 def test_capabilities_and_override():
-    assert gateway(lambda r: None).capabilities == {"streams": True, "images": True, "tools": True, "reasoning": True, "schema": True}
+    assert gateway(lambda r: None).capabilities == {"streams": True, "images": True, "tools": True, "reasoning": True, "schema": True, "audio": False}
     assert gateway(lambda r: None, {**ENTRY, "capabilities": {"images": False}}).can("images") is False
 
 

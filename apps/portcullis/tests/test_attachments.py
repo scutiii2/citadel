@@ -86,11 +86,12 @@ def test_a_big_body_is_not_cut_off_on_the_way(client: TestClient, upstream: Fake
 # --- bard speak and voices ------------------------------------------------------------------
 
 
-def test_a_20_mb_upload_is_passed_on_with_a_long_timeout(client: TestClient, upstream: FakeUpstream) -> None:
+@pytest.mark.parametrize("path", ["file", "document"])
+def test_a_20_mb_upload_is_passed_on_with_a_long_timeout(client: TestClient, upstream: FakeUpstream, path: str) -> None:
     as_admin(client)
     upstream.handler = lambda r: httpx.Response(200, json={"ok": True})
 
-    response = client.post("/api/attachments/file", json=body("a.mp3", b"x" * (20 * 1024 * 1024)))
+    response = client.post(f"/api/attachments/{path}", json=body("a.pdf", b"x" * (20 * 1024 * 1024)))
 
     assert response.status_code == 200
     assert upstream.requests[-1].extensions["timeout"]["read"] == 150.0

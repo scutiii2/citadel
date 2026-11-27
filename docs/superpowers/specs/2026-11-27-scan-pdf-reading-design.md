@@ -1,6 +1,6 @@
 # Reading scans and audio: Reader or Scribe first, else Legion
 
-Date: 2026-11-27. Status: design approved in chat, spec under review. Nothing built.
+Date: 2026-11-27. Status: built the same day. Not verified against live services.
 
 ## Why
 

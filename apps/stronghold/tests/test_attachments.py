@@ -299,35 +299,52 @@ def test_a_partial_dictation_leaves_no_log_line(client: TestClient, tools, platf
 # --- document (Reader) ----------------------------------------------------------------------
 
 
-def test_a_document_is_forwarded_to_reader_with_identity(client: TestClient, tools, platform) -> None:
-    tools["reader"].handler = lambda r: httpx.Response(
-        200, json={"file_id": "b" * 32, "page_count": 2, "size_bytes": 4, "expires_at": 99.0})
+def reader_answers(text: str = "Page one<PAGE>Page two"):
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/files":
+            return httpx.Response(200, json={"file_id": "b" * 32, "page_count": 2, "size_bytes": 9, "expires_at": 99.0})
+        return httpx.Response(200, json={"text": text, "pages": [], "page_count": 2, "cached": False, "message": "ok"})
+
+    return handle
+
+
+def test_a_document_is_read_by_reader_with_identity(client: TestClient, tools, platform) -> None:
+    tools["reader"].handler = reader_answers("words")
 
     response = post(client, "document", "..\\x\\scan.pdf", b"%PDF")
 
-    assert response.status_code == 200
-    assert response.json() == {"filename": "scan.pdf", "file_id": "b" * 32, "page_count": 2, "expires_at": 99.0}
-    sent = tools["reader"].requests[-1]
-    assert sent.url.host == "reader.test" and sent.url.path == "/api/files" and sent.content == b"%PDF" and sent.headers["x-filename"] == "scan.pdf"
+    assert response.status_code == 200, response.text
+    assert response.json() == {"filename": "scan.pdf", "text": "words", "char_count": 5, "truncated": False,
+                               "read": "reader"}
+    sent = tools["reader"].requests[0]
+    assert sent.url.host == "reader.test" and sent.url.path == "/api/files" and sent.content == b"%PDF"
+    assert sent.headers["x-filename"] == "document.pdf"
     assert sent.headers["x-requester-username"] == "ana" and sent.headers["x-internal-token"] == TOOL_TOKEN
     assert TOOL_TOKEN not in response.text and "attachments.document" in logged(platform)
+
+
+def test_long_reader_text_is_cut(client: TestClient, tools) -> None:
+    tools["reader"].handler = reader_answers("x" * (MAX_TEXT_CHARS + 5))
+
+    result = post(client, "document", "a.png").json()
+
+    assert (result["char_count"], result["truncated"]) == (MAX_TEXT_CHARS, True)
+
+
+@pytest.mark.parametrize("handler", [down, lambda r: httpx.Response(401, json={"error": "Invalid or missing token"})])
+def test_a_document_reader_cannot_read_comes_back_as_pages(client: TestClient, tools, handler) -> None:
+    tools["reader"].handler = handler
+
+    response = post(client, "document", "a.pdf")
+
+    assert response.status_code == 200, response.text
+    assert (response.json()["read"], response.json()["text"]) == ("pages", "")
 
 
 def test_a_document_that_cannot_be_right_never_reaches_reader(client: TestClient, tools) -> None:
     assert post(client, "document", "a.exe").status_code == 400
     assert post(client, "document", "a.pdf", b"x" * (20 * 1024 * 1024 + 1)).status_code == 413
     assert not tools["reader"].requests
-
-
-def test_reader_rejection_is_a_400_and_outage_is_a_502(client: TestClient, tools) -> None:
-    tools["reader"].handler = lambda r: httpx.Response(400, json={"message": "Not a document."})
-    response = post(client, "document", "a.pdf")
-    assert response.status_code == 400 and "Not a document." in response.text
-
-    tools["reader"].handler = lambda r: httpx.Response(401, json={"error": "Invalid or missing token"})
-    refused = post(client, "document", "a.pdf")
-    assert refused.status_code == 502
-    assert refused.json()["detail"] == "Reader refused the token. Check Stronghold Admin."
 
 
 # --- file (every kind) ----------------------------------------------------------------------
@@ -352,7 +369,7 @@ def test_a_text_file_is_stored_and_previewed(client: TestClient, armory, platfor
     assert response.status_code == 200, response.text
     assert response.json() == {"filename": "notes.md", "text": "# hi", "char_count": 4, "truncated": False,
                                "file_id": "f_1", "kind": "text", "size": 4, "pages": None,
-                               "expires_at": 2000000000, "table": None}
+                               "expires_at": 2000000000, "table": None, "read": None}
     sent = armory.requests[-1]
     assert sent.url.path == "/upload/file" and requester(sent)["username"] == "ana"
     assert caller(sent, "armory") == "stronghold"
@@ -365,6 +382,72 @@ def test_an_image_has_pages_and_no_preview(client: TestClient, armory) -> None:
     result = post(client, "file", "photo.png", b"png").json()
 
     assert (result["kind"], result["pages"], result["text"], result["table"]) == ("image", 1, "", None)
+
+
+def test_a_scan_is_read_by_reader(client: TestClient, armory, tools, platform) -> None:
+    armory.handler = armory_files
+    tools["reader"].handler = reader_answers()
+
+    result = post(client, "file", "scan.pdf", b"%PDF-scan").json()
+
+    assert (result["read"], result["text"], result["file_id"]) == ("reader", "Page one<PAGE>Page two", "f_1")
+    assert [r.url.path for r in tools["reader"].requests] == ["/api/files", "/api/parse"]
+    message = logged(platform)["attachments.file"]
+    assert "read by Reader" in message and "Page one" not in message
+
+
+@pytest.mark.parametrize("handler", [down, lambda r: httpx.Response(422, json={"message": "Too many pages."}),
+                                     reader_answers("<PAGE> ")])
+def test_a_scan_reader_cannot_read_is_marked_for_the_model(client: TestClient, armory, tools, handler) -> None:
+    armory.handler = armory_files
+    tools["reader"].handler = handler
+
+    response = post(client, "file", "scan.pdf", b"%PDF-scan")
+
+    assert response.status_code == 200, response.text
+    assert (response.json()["read"], response.json()["text"]) == ("pages", "")
+
+
+def test_a_pdf_with_text_never_goes_to_reader(client: TestClient, armory, tools, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from src.attachments import routes
+
+    async def extract(filename, content):
+        return SimpleNamespace(text="typed", char_count=5, truncated=False)
+
+    monkeypatch.setattr(routes, "extract_text_async", extract)
+    armory.handler = armory_files
+
+    result = post(client, "file", "a.pdf", b"%PDF").json()
+
+    assert (result["read"], result["text"]) == (None, "typed")
+    assert not tools["reader"].requests
+
+
+def test_audio_is_transcribed_by_scribe_at_upload(client: TestClient, armory, tools, platform) -> None:
+    armory.handler = armory_files
+    tools["scribe"].handler = lambda r: httpx.Response(200, json={"text": "spoken words", "duration_s": 2.0})
+
+    result = post(client, "file", "voice.mp3", b"ID3").json()
+
+    assert (result["read"], result["text"], result["kind"]) == ("scribe", "spoken words", "audio")
+    sent = tools["scribe"].requests[-1]
+    assert sent.url.path == "/api/transcribe" and sent.headers["x-filename"] == "audio.mp3"
+    message = logged(platform)["attachments.file"]
+    assert "transcribed by Scribe" in message and "spoken" not in message
+
+
+@pytest.mark.parametrize("handler", [down, lambda r: httpx.Response(400, json={"message": "Too long."}),
+                                     lambda r: httpx.Response(200, json={"text": " ", "duration_s": 1.0})])
+def test_audio_scribe_cannot_read_is_marked_for_legion(client: TestClient, armory, tools, handler) -> None:
+    armory.handler = armory_files
+    tools["scribe"].handler = handler
+
+    response = post(client, "file", "voice.mp3", b"ID3")
+
+    assert response.status_code == 200, response.text
+    assert (response.json()["read"], response.json()["text"]) == ("listen", "")
 
 
 def test_a_spreadsheet_is_also_registered_as_a_table(client: TestClient, armory) -> None:

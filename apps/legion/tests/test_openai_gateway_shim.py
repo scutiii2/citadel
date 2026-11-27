@@ -133,3 +133,10 @@ def test_a_tier_marker_asks_the_gateway_for_its_own_model_name():
     default = request_body("vllm", base(model="tier:default"))
     assert "tier" not in default and "model" not in default
     assert request_body("vllm", base(model="llama-3"))["model"] == "llama-3"
+
+
+def test_audio_parts_become_audio_blocks():
+    part = {"type": "input_audio", "media_type": "audio/wav", "data": "QUJD"}
+    body = request_body("gpt", base(input=[{"role": "user", "content": [part, {"type": "input_text", "text": "q"}]}]))
+    assert body["messages"][0]["content"] == [
+        {"type": "audio", "media_type": "audio/wav", "data": "QUJD"}, {"type": "text", "text": "q"}]

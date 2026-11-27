@@ -17,6 +17,17 @@ def png(width=10, height=10):
     return stream.getvalue()
 
 
+def pdf(pages=2):
+    import pikepdf
+
+    stream = io.BytesIO()
+    with pikepdf.new() as document:
+        for _ in range(pages):
+            document.add_blank_page(page_size=(612, 792))
+        document.save(stream)
+    return stream.getvalue()
+
+
 @pytest.fixture
 def runtime(tmp_path):
     runtime = FilesRuntime(Settings(store_dir=tmp_path / "store", signing_key=b"x" * 32,
@@ -70,6 +81,28 @@ def test_view_downscales_images_only(runtime):
         assert media_type == "image/png" and shown.width == 1568 and shown.getpixel((0, 0)) == (255, 255, 255)
     with pytest.raises(FileError, match="not an image"):
         runtime.files.view(keep(runtime, "a", "n.txt", b"x"))
+
+
+def test_view_returns_wav_and_mp3_as_they_are(runtime):
+    voice = keep(runtime, "a", "voice.mp3", b"ID3sound")
+    assert runtime.files.view(voice) == (b"ID3sound", "audio/mpeg")
+    with pytest.raises(FileError, match="no pages"):
+        runtime.files.view(voice, 1)
+    with pytest.raises(FileError, match="Only WAV and MP3"):
+        runtime.files.view(keep(runtime, "a", "voice.ogg", b"OggSsound"))
+
+
+def test_view_draws_one_pdf_page_as_jpeg(runtime):
+    stored = keep(runtime, "a", "scan.pdf", pdf(2))
+    data, media_type = runtime.files.view(stored, 2)
+    with Image.open(io.BytesIO(data)) as shown:
+        assert media_type == "image/jpeg" and max(shown.size) == 1568
+        assert shown.getpixel((0, 0)) == (255, 255, 255)
+    for page in (None, 0, 3):
+        with pytest.raises(FileError, match="page from 1 to 2"):
+            runtime.files.view(stored, page)
+    with pytest.raises(FileError, match="no pages"):
+        runtime.files.view(keep(runtime, "a", "p.png", png()), 1)
 
 
 def test_links_are_signed(runtime):

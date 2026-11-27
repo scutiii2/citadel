@@ -82,3 +82,12 @@ def test_limits():
 def test_gateway_is_required():
     with pytest.raises(GatewayError):
         parse_request({"messages": [{"role": "user", "content": "x"}]}, LIMITS)
+
+
+def test_audio_blocks_are_checked():
+    request = chat(messages=[{"role": "user", "content": [{"type": "audio", "media_type": "audio/wav", "data": PNG}]}])
+    assert request.uses == {"audio"}
+    for block in ({"type": "audio", "media_type": "audio/ogg", "data": PNG},
+                  {"type": "audio", "media_type": "audio/wav", "data": ""}):
+        refused(messages=[{"role": "user", "content": [block]}])
+    refused(messages=[{"role": "assistant", "content": [{"type": "audio", "media_type": "audio/wav", "data": PNG}]}])
