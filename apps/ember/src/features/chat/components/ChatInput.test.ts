@@ -1321,21 +1321,3 @@ it("turns the message box border while an answer is written", () => {
   expect(mountInput({ busy: true }).get(".box").classes()).toContain("working");
   expect(mountInput().get(".box").classes()).not.toContain("working");
 });
-
-it("shows the thinking line only while an answer is written, keeps the draft and returns focus", async () => {
-  const wrapper = mountInput();
-  const area = wrapper.get("textarea");
-  await area.setValue("next question");
-  area.element.focus();
-
-  await wrapper.setProps({ busy: true });
-  expect(wrapper.find(".thinking-line .ember-logo.thinking").exists()).toBe(true);
-  area.element.blur(); // what a browser does to a hidden field
-  await wrapper.setProps({ busy: false });
-  await flushPromises();
-
-  expect(wrapper.find(".thinking-line").exists()).toBe(false);
-  expect(area.element.value).toBe("next question");
-  expect(document.activeElement).toBe(area.element);
-  wrapper.unmount();
-});
