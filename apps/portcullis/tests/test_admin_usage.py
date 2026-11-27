@@ -94,6 +94,14 @@ def test_summary_lists_every_account_with_zero_for_those_that_used_nothing(clien
     assert rows[0]["account_id"] == accounts["bob"]
 
 
+def test_summary_says_which_accounts_are_enabled(client, accounts, upstream):
+    assert client.patch(f"/api/admin/accounts/{accounts['bob']}", json={"is_active": False}).status_code == 200
+
+    rows = client.get("/api/admin/usage").json()
+
+    assert {r["username"]: r["is_active"] for r in rows} == {"alice": True, "bob": False, "empty": True, "root": True}
+
+
 def test_target_report_and_records_are_that_accounts_not_the_admins(client, accounts, upstream):
     spend(upstream, uids(client)["alice"], 135)
     spend(upstream, uids(client)["root"], 7)

@@ -71,8 +71,9 @@ async def all_usage(request: Request, admin: Account = Depends(require_admin),
     rows = []
     for account in accounts:
         entry = totals.get(account.uid, {})
-        rows.append({"account_id": account.id, "username": account.username, "tokens": entry.get("tokens", 0),
-                     "turns": entry.get("turns", 0), "last_used_at": entry.get("last_used_at")})
+        rows.append({"account_id": account.id, "username": account.username, "is_active": account.is_active,
+                     "tokens": entry.get("tokens", 0), "turns": entry.get("turns", 0),
+                     "last_used_at": entry.get("last_used_at")})
     rows.sort(key=lambda row: (-row["tokens"], row["username"], row["account_id"]))
     return Response(json.dumps(rows), media_type="application/json")
 
