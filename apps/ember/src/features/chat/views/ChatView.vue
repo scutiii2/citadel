@@ -138,7 +138,8 @@ const input = ref<InstanceType<typeof ChatInput> | null>(null);
 const triageOpen = ref(false);
 // An answer that ends has used tokens: read the limits again, for the header's ring.
 const usageLimits = useUsageLimitsStore();
-watch(busy, (running) => {
+// A Triage Assistant question uses tokens too, and may have spent a free reset.
+watch(() => busy.value || !!working.value, (running) => {
   if (!running) void usageLimits.load();
 });
 const retry = useQuestionRetry({ activeId, messages }, () => input.value);
