@@ -39,6 +39,14 @@ def test_numeric_result_requires_opt_in_and_never_becomes_exact():
     assert result.provenance["approximate_inputs"] is True
 
 
+def test_the_prior_result_stays_out_of_the_definition_sent_to_the_model():
+    from src.capabilities.math.contract import ContinuationInput
+
+    schema = ContinuationInput.model_json_schema()
+    assert schema["properties"]["previous"]["type"] == "object"
+    assert not {"SolveResult", "Solution", "ParameterCase"} & set(schema["$defs"])
+
+
 def test_unitful_outputs_are_converted_back_before_reuse():
     old = previous({"expression": "v=d/t", "output_units": {"v": "km/h"}}, [
         {"type": "constant", "name": "d", "value": 100, "unit": "m"},

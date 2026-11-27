@@ -78,6 +78,42 @@ def test_parameter_domains_are_real_predicates_and_unproven_scope_is_conditional
                for record in result.structured_conditions)
 
 
+@pytest.mark.parametrize("options", [{"operation": "differentiate"}, {"operation": "integrate"}])
+def test_periodic_domains_do_not_crash_calculus(options):
+    result = calculus("tan(x)", **options)
+    assert result.status == "unique" and result.conditions
+
+
+@pytest.mark.parametrize("expression,options,expected", [
+    ("(tan(sin(x)) - sin(tan(x)))/x^7", {"point": 0}, "1/30"),
+    ("((1+x)^(1/x) - E + E*x/2)/x^2", {"point": 0}, "11*E/24"),
+    ("(1 + 1/x)^x", {"point": "oo"}, "E"),
+    ("1/x", {"point": 0, "direction": "right"}, "oo"),
+    ("sqrt(x)", {"point": 0, "direction": "right"}, "0"),
+])
+def test_limits_at_points_sides_and_infinity(expression, options, expected):
+    result = calculus(expression, operation="limit", **options)
+    assert result.status == "unique" and result.value.exact == expected
+    assert result.verification.status == "unverified"
+
+
+@pytest.mark.parametrize("expression,point", [
+    ("1/x", 0), ("abs(x)/x", 0), ("sin(1/x)", 0), ("sqrt(x)", 0), ("log(-x)", "oo"), ("a*x", 1),
+])
+def test_limits_that_do_not_exist_or_leave_the_real_domain_are_refused(expression, point):
+    result = calculus(expression, operation="limit", point=point)
+    assert result.status == "unresolved" and result.value is None
+
+
+@pytest.mark.parametrize("options", [
+    {"operation": "limit"}, {"operation": "limit", "point": 0, "domain": "complex"},
+    {"operation": "differentiate", "point": 0}, {"operation": "integrate", "direction": "left"},
+])
+def test_limit_controls_are_validated(options):
+    with pytest.raises(ValueError):
+        calculus("x", **options)
+
+
 @pytest.mark.parametrize("expression", ["log(x)", "sqrt(x)"])
 def test_complex_derivatives_exclude_principal_branch_cut(expression):
     import sympy as sp
