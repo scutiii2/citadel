@@ -170,3 +170,17 @@ Optional follow-up features, not implemented:
 - **Build**: WebSocket (or SSE plus POST) relay in `portcullis`, kept in memory with the room timer; check nginx upgrade headers for the public path. Host page in `apps/ember`, guest page served without login.
 
 **Revisit when**: user wants it built. Brainstorm after the temporary-folder item, since both need public guest routes.
+
+## Complete code mode in Legion (added 2026-11-27)
+
+**Context**: Part of the idea exists. A round's read-only calls run in parallel (`apps/legion/src/runtime/tool_batch.py`), and specialists get `run_tools` (`runtime/run_tools.py`): a fixed list of up to 10 steps that pass results with `$ref` and return only the steps the model asks to see. The model cannot write code to drive tools.
+
+**To build**:
+- A code step: the model writes a short script that calls its tools, with loops, conditions and filtering of results, and only the script's output returns to the model.
+- A sandbox for that script: no host files, network or secrets; time, memory and output limits.
+- Every tool call from the script goes through the same turn guard, approvals, tool filters, confidentiality check and step events as an ordinary call.
+- Tool definitions loaded when needed, so each round no longer resends them all (the math tools alone are about 31,000 characters).
+- Decide: whether the orchestrator gets it, the script language and runtime, how an approval pauses a running script, and whether `run_tools` stays.
+- Measure token use and rounds before and after on a few real turns.
+
+**Revisit when**: user wants it built. Design and spec first.
