@@ -54,10 +54,10 @@ files are refused; nothing is removed to make room.
 
 ### Stronghold
 
-- One small class finds the file ids (`f_` and 32 hex characters) in a list of messages, skipping the listing tools'
+- One small function finds the file ids (`f_` and 32 hex characters) in a list of messages, skipping the listing tools'
   results.
-- Every transcript save (`put`, `replace_messages`, and so `branch`) queues a hold; every chat removal queues a
-  release. Saving or deleting a chat never waits for Armory and never fails because of it.
+- Every transcript save (`put`, `replace_messages`, and so `branch`) queues a hold; removing a chat that queued one
+  queues a release. Saving or deleting a chat never waits for Armory and never fails because of it.
 - The queue is a collection `chat_file_holds`, added to `schema/catalog.py` and `schema/models.py`: one document per
   chat (and one per account being removed), so a newer call replaces an older one. A hold carries every file id of the
   transcript, sent in groups of 500; a transcript with no file id queues nothing.

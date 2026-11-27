@@ -123,6 +123,7 @@ async def test_unreadable_trust_fails_closed(stack, monkeypatch):
     ("armory", "portcullis", "/pdf/ui/files", True),
     ("armory", "portcullis", "/tickets/tags", True),
     ("armory", "stronghold", "/upload/pdf", True),
+    ("armory", "stronghold", "/holds", True),
     ("treasury", "portcullis", "/instances", False),
     ("treasury", "stronghold", "/instances", False),
     ("treasury", "legion", "/instances", False),
@@ -280,3 +281,10 @@ def test_only_portcullis_reads_stored_files_from_armory():
     assert allowed("armory", "portcullis", "/files/f_1/content")
     assert not allowed("armory", "stronghold", "/files/f_1/content")
     assert not allowed("armory", "legion", "/files/f_1/content")
+
+
+@pytest.mark.parametrize("caller", ["portcullis", "legion"])
+def test_only_stronghold_may_hold_chat_files(caller):
+    from citadel_auth.policy import allowed
+
+    assert not allowed("armory", caller, "/holds") and not allowed("armory", caller, "/holds/release")
