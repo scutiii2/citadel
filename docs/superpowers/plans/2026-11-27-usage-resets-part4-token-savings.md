@@ -24,6 +24,9 @@ item 1 shipped in Part 1).
 - Reviewer allow list, exactly: `tool_math_*`, `tool_tables_*`, `tool_files_list`, `tool_files_inspect`,
   `tool_web_search`, `tool_web_readPage`, `tool_repo_*`, `tool_email_*`, `tool_gen_*`, `u_*`,
   `stronghold__tool_ticket_createTicket`.
+- The Reviewer keeps image viewing. Legion attaches images and PDF pages itself to every delegable agent
+  (`runtime/images.py`), whatever its tool list says. `tool_files_view` is hidden from tool lists and refused to models,
+  so it does not belong in an allow list: there it would match nothing and log a startup warning.
 - Tests run per task only: `cd apps/<service> && UV_CACHE_DIR=D:/User/.uv-cache UV_LINK_MODE=copy uv run python -m pytest -q <files>`
   (Armory math tests also need `-m ""`).
 - `apps/armory/tests/math/test_tool.py` and `test_coverage_tool.py` already fail with `sqlite3.DatabaseError`; leave them
@@ -143,15 +146,16 @@ def _tracked(agent_id):
 
 
 def test_reviewer_is_offered_only_what_it_checks_answers_with():
-    _, scope = _tracked("reviewer")
+    data, scope = _tracked("reviewer")
     kept = ["tool_math_matrix", "tool_tables_rows", "tool_files_list", "tool_files_inspect", "tool_web_search",
             "tool_web_readPage", "tool_repo_grep", "tool_email_sendEmail", "tool_gen_getTotpCode", "u_notes__search",
             "stronghold__tool_ticket_createTicket"]
-    dropped = ["tool_web_crawl", "tool_web_map", "tool_files_view", "tool_srv_listApps", "tool_pdf_merge",
-               "tool_media_download", "extension__anything", "stronghold__tool_brain_write"]
+    dropped = ["tool_web_crawl", "tool_web_map", "tool_srv_listApps", "tool_pdf_merge", "tool_media_download",
+               "extension__anything", "stronghold__tool_brain_write"]
 
     assert [name for name in kept if not scope.allows(name)] == []
     assert [name for name in dropped if scope.allows(name)] == []
+    assert data.get("delegable", True)  # attached images and PDF pages reach delegable agents only
 
 
 def test_analyst_is_offered_three_math_tools():
@@ -252,7 +256,7 @@ derived formulas over owned numeric table pages with `tool_math_solve`,
 token-usage tools. Reviewer checks mathematics independently from the original
 problem. Its tools are limited to mathematics, tables, file listing and
 inspection, web search and page reading, repositories, email, generators,
-private extensions and ticket filing.
+private extensions and ticket filing. Attached images and PDF pages still reach it.
 ```
 
   In `apps/legion/agents/README.md` replace

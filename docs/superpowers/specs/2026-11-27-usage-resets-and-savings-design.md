@@ -145,7 +145,8 @@ Usage settings page: one new field, **Share of cached input counted toward limit
 4. **Reviewer** (`reviewer.json`): allow `tool_math_*`, `tool_tables_*`, `tool_files_list`, `tool_files_inspect`,
    `tool_web_search`, `tool_web_readPage`, `tool_repo_*`, `tool_email_*`, `tool_gen_*`, `u_*` and
    `stronghold__tool_ticket_createTicket`. Email and generator stay because no other agent has them. It loses PDF,
-   media and server tools, which have their own specialists, and Armory's proxied extensions.
+   media and server tools, which have their own specialists, and Armory's proxied extensions. It keeps image viewing:
+   Legion attaches images and PDF pages itself, whatever an agent's tool list says.
 
 A saved Legion Admin override of an agent hides changes 2 and 4 for that agent.
 
