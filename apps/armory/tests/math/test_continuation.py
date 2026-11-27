@@ -43,7 +43,7 @@ def test_the_prior_result_stays_out_of_the_definition_sent_to_the_model():
     from src.capabilities.math.contract import ContinuationInput
 
     schema = ContinuationInput.model_json_schema()
-    assert schema["properties"]["previous"]["type"] == "object"
+    assert schema["properties"]["previous"]["anyOf"] == [{"type": "string"}, {"type": "object"}]
     assert not {"SolveResult", "Solution", "ParameterCase"} & set(schema.get("$defs", {}))
 
 
