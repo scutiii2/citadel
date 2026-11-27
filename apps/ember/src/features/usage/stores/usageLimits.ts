@@ -5,8 +5,8 @@ import { useAuthStore } from "../../../stores/auth";
 import { formatUtc } from "../../../utils/time";
 import { usagePercent } from "../../../utils/analytics/usageFormat";
 
-/** The account's 6-hour and weekly token limits, read once for everything that shows them (the header's ring and
- * the chat list's gauges). A failed read keeps the old numbers; the Usage page is where errors belong. */
+/** The account's 6-hour and weekly token limits, as the header's ring shows them; the chat view reads them again
+ * when an answer ends. A failed read keeps the old numbers; the Usage page is where errors belong. */
 export const useUsageLimitsStore = defineStore("usageLimits", () => {
   const auth = useAuthStore();
   const usage = ref<MyUsage | null>(null);
