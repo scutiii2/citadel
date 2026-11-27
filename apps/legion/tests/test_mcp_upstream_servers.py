@@ -88,6 +88,19 @@ def test_shared_extensions_offers_the_connection_and_the_armory_extension(upstre
     assert "main__bard__tool_bard_speak" in [tool.name for tool in mcp_upstream.list_tools()]
 
 
+@pytest.mark.parametrize("agent_id, names", [
+    ("pdf-assistant", ["tool_pdf_inspect", "tool_pdf_listFiles", "tool_pdf_merge"]),
+    ("shared-extensions", ["tool_media_probe", "tool_media_download", "tool_media_status",
+                           "tool_media_listFiles", "tool_media_package", "tool_media_packages"]),
+])
+def test_an_agent_is_offered_the_armory_tools_it_is_for(upstream, monkeypatch, agent_id, names):
+    spec = agent_spec.load_file(Path(__file__).resolve().parents[1] / "agents" / f"{agent_id}.json")
+    monkeypatch.setattr(agent_spec, "current", lambda: spec)
+    offered = [f"main__{name}" for name in names]
+    monkeypatch.setattr(mcp_upstream.client, "list_tools", lambda: [tool(name) for name in offered])
+    assert [listed_tool.name for listed_tool in mcp_upstream.list_tools()] == offered
+
+
 def test_no_tool_is_blocked_outside_a_turn():
     assert mcp_upstream.tool_filter.is_blocked("bard__tool_bard_speak") is False
 
