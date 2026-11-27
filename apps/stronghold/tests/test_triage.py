@@ -342,5 +342,21 @@ def test_the_usage_limit_blocks_both_routes(make_client, agent: FakeAgent, tmp_p
     assert agent.interprets == []
 
 
+def test_a_blocked_triage_question_spends_a_reset(make_client, agent: FakeAgent, tmp_path: Path, monkeypatch) -> None:
+    client = make_client(usage=UsageSettings(six_hour_token_limit=100))
+    as_admin(client)
+    run_agents(tmp_path)
+    laya_answers(agent, monkeypatch, {"type": "noul", "noul": 0.9, "answer_confidence": 0.9, "uncertain": False})
+    assert "notice" not in client.post(ASK, json=YES_NO).json()
+    client.portal.call(client.app.state.usage.grant, uid_of("root"), "six_hour", 1, None)
+    client.put("/usage/auto-reset", json={"enabled": True})
+    assert client.post(TITLES, json={"descriptions": ["a", "b"]}).status_code == 429  # writing titles never spends
+
+    asked = client.post(ASK, json=YES_NO)
+
+    assert asked.status_code == 200
+    assert asked.json()["notice"] == "A free 6-hour reset was used so this question could run."
+
+
 def test_triage_needs_the_requester_identity(client: TestClient) -> None:
     assert client.post(ASK, json=YES_NO, headers=identity(uid="")).status_code == 400

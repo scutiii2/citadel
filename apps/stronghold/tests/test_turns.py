@@ -395,6 +395,28 @@ def summarizer(tmp_path):
     add_summarizer(tmp_path)
 
 
+def test_a_blocked_turn_spends_a_reset_when_the_account_asked_for_that(
+    make_client, agent: TurnAgent, tmp_path,
+) -> None:
+    client = make_client(usage=UsageSettings(six_hour_token_limit=100))
+    add_summarizer(tmp_path)  # after make_client, which writes the agent registry
+    first = new_id()
+    start(client, first)
+    events(client, first)
+    client.portal.call(client.app.state.usage.grant, IDENTITY["uid"], "six_hour", 1, None)
+
+    blocked = start(client, new_id())
+    assert blocked.status_code == 429 and "free reset" in blocked.json()["detail"]
+    assert client.post(f"/turns/{first}/summarize").status_code == 429  # never spends
+
+    client.put("/usage/auto-reset", json={"enabled": True})
+    second = new_id()
+    assert start(client, second).status_code == 202
+    notices = [n for e in events(client, second) if e["type"] == "notice" for n in e["notices"]]
+    assert [n["message"] for n in notices] == ["A free 6-hour reset was used so this question could run."]
+    assert client.get("/usage").json()["resets"] == []
+
+
 def two_turns(client: TestClient) -> str:
     chat_id = new_id()
     for question in ("first", "second"):

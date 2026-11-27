@@ -45,6 +45,19 @@ async def my_usage_records(request: Request, account: Account = Depends(require_
     return await pass_on(request, stronghold, account, "/usage/records")
 
 
+@router.post("/api/usage/resets/{reset_id}/use")
+async def use_reset(request: Request, reset_id: str = Path(pattern=r"^r_[A-Za-z0-9]{1,40}$"),
+                    account: Account = Depends(require_chat),
+                    stronghold: StrongholdForwarder = Depends(get_stronghold)) -> Response:
+    return await pass_on(request, stronghold, account, f"/usage/resets/{reset_id}/use")
+
+
+@router.put("/api/usage/auto-reset")
+async def set_auto_reset(request: Request, account: Account = Depends(require_chat),
+                         stronghold: StrongholdForwarder = Depends(get_stronghold)) -> Response:
+    return await pass_on(request, stronghold, account, "/usage/auto-reset")
+
+
 @router.get("/api/admin/usage")
 async def all_usage(request: Request, admin: Account = Depends(require_admin),
                     stronghold: StrongholdForwarder = Depends(get_stronghold),
