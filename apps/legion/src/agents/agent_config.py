@@ -329,6 +329,9 @@ async def run_chat(
                 except Exception as error:
                     if position + 1 >= len(protocols) or not protocol_chain.can_move_on(error):
                         raise
+                    # Only the type: the message may carry the user's data.
+                    _log.warning("agent %s: %s protocol failed (%s); running the turn again from the start on %s",
+                                 spec.id, protocol, type(error).__name__, protocols[position + 1])
                     switch = await protocol_chain.announce(on_event, protocol, protocols[position + 1])
                     switches.append(switch.as_dict())
                     position += 1
