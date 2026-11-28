@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from uuid import uuid4
 
 from src.agents import agent_routing, agent_spec
@@ -38,6 +39,10 @@ async def route_turn(question, history, on_event, request_id, depth, explicit_ti
         return None, None, ""
     if cancellation.is_cancelled(request_id):
         raise ChatCancelled()
+    # Review work must not end with a direct specialist answer before another agent can check it.
+    if re.search(r"\b(?:review\w*|check\w*|verif\w*|audit\w*|cross[- ]?check\w*|second opinion)\b", question, re.IGNORECASE):
+        logging.getLogger(__name__).info("Router decision: orchestrator, review requested")
+        return None, None, ""
     roster = auto_route.routable(await agent_routing.roster_for())
     previous = auto_route._last_assistant(history)
     subject = f"Previous assistant message: {previous[-600:]}\n\nUser message: {question}" if previous else question

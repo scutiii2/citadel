@@ -40,12 +40,27 @@ def test_uncertain_agent_with_settled_size_uses_ember_tier(monkeypatch):
     assert result is None and tier == "standard" and "router" in note
 
 
+@pytest.mark.parametrize("question", [
+    "Analyze these numbers, then have a reviewer check them.",
+    "Have another agent verify the calculations.",
+    "Get a second opinion on the results.",
+])
+def test_review_request_reaches_orchestrator_even_when_router_picks_specialist(monkeypatch, caplog, question):
+    import logging
+    setup(monkeypatch, RouteResponse(policy_revision="x", agent=DecisionOutcome(choice="ops", uncertain=False)))
+    monkeypatch.setattr(delegation, "dispatch", lambda *args: pytest.fail("must not dispatch directly"))
+    with caplog.at_level(logging.INFO):
+        result, _, _ = asyncio.run(router_routing.route_turn(question, [], None, "r", 0))
+    assert result is None
+    assert "review" in caplog.text.lower() and question not in caplog.text
+
+
 def test_settled_route_dispatches_once_and_preserves_explicit_tier(monkeypatch):
     setup(monkeypatch, RouteResponse(policy_revision="x", agent=DecisionOutcome(choice="ops", uncertain=False),
         size=DecisionOutcome(choice="tiny", uncertain=False), model_tier="light"))
     calls = []
     monkeypatch.setattr(delegation, "dispatch", lambda args, depth: calls.append(args) or "done")
-    result, tier, _ = asyncio.run(router_routing.route_turn("check server", [], None, "r", 0, "heavy"))
+    result, tier, _ = asyncio.run(router_routing.route_turn("inspect server", [], None, "r", 0, "heavy"))
     assert result.response == "done" and calls[0]["model_tier"] == "heavy" and len(calls) == 1
 
 

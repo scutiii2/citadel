@@ -109,6 +109,20 @@ def test_describe_failure_step_and_log_do_not_expose_error_data(caplog):
     assert "private" not in caplog.text and "private" not in step["result"]
 
 
+@pytest.mark.parametrize("failure, expected", [
+    (FailedToolText("Table not found or expired. private content"), "Table not found or expired"),
+    (FailedToolText("[1003] DEP_TIMEOUT private timed out"), "[1003] DEP_TIMEOUT"),
+    (FailedToolText("private unknown error"), "unrecognized upstream error"),
+])
+def test_describe_diagnostic_preserves_safe_reason_only(failure, expected, caplog):
+    events = []
+    runner, _, _ = make_round(lambda *args: failure, events)
+    asyncio.run(runner.run([Call("1", "tool_tables_describe", {"table_id": "table-private"})]))
+    shown = next(event["result"] for event in events if event["type"] == "step_end")
+    assert expected in shown and expected in caplog.text
+    assert "table_id" in shown and "private" not in shown and "private" not in caplog.text
+
+
 def test_a_failing_call_is_reported_and_does_not_stop_its_neighbour():
     def dispatch(name, arguments, depth):
         if name == "read_a":
