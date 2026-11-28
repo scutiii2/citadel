@@ -242,11 +242,11 @@ def test_reviewer_is_reserved_across_direct_and_nested_calls(monkeypatch, plan_s
     async def provider(*args, **kwargs):
         prompt = agent_roles.system_prompt_for()
         if decision is True:
-            assert "automatically review your completed answer" in prompt
+            assert "reviewer runs automatically after you finish your answer" in prompt
             with pytest.raises(PermissionError):
                 await anyio.to_thread.run_sync(delegation.call, "reviewer", "direct draft", 0)
         else:
-            assert "automatically review your completed answer" not in prompt
+            assert "reviewer runs automatically after you finish your answer" not in prompt
         await anyio.to_thread.run_sync(delegation.call, "architect", "work", 0)
         if decision is not True:
             await anyio.to_thread.run_sync(delegation.call, "reviewer", "direct draft", 0)

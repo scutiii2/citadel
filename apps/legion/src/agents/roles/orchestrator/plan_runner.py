@@ -12,7 +12,7 @@ from src.agents.roles.architect.executor import DagExecutor, call_worker
 from src.agents.roles.architect.types import NodeResult, Plan
 from src.agents.roles.orchestrator import catalog, plan, submit_plan
 from src.providers.base_provider import OnEvent
-from src.runtime import questions
+from src.runtime import questions, tool_filter
 
 
 # Leave room under portcullis's five-minute streaming ask read timeout.
@@ -55,8 +55,11 @@ class PlanSession:
             return error, False
         self.closed = True
         results = await self._execute(submitted, depth, request_id, on_event)
-        return json.dumps({"steps": {key: asdict(value) for key, value in results.items()},
-                           "instruction": "Write the final reply from these results. Report failures and skipped work accurately."},
+        instruction = "Write the final reply from these results. Report failures and skipped work accurately."
+        if tool_filter.REVIEW_RESERVED in tool_filter.blocked():
+            instruction += (" The independent review is not one of these steps: it runs after your reply, "
+                            "so do not report it as skipped or missing.")
+        return json.dumps({"steps": {key: asdict(value) for key, value in results.items()}, "instruction": instruction},
                           ensure_ascii=False), True
 
     async def _execute(self, submitted: Plan, depth: int, request_id: str | None,

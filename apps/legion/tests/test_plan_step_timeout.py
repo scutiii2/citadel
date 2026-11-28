@@ -47,3 +47,22 @@ def test_plan_step_timeout_is_separate_from_architect_unit_timeout(monkeypatch):
     assert expired.status == "failed" and expired.error == "node timed out"
     assert plan_runner.PLAN_STEP_TIMEOUT_SECONDS == 270
     assert ArchitectLimits().unit_timeout_seconds == 120
+
+
+def test_a_reserved_review_is_not_reported_as_skipped(monkeypatch):
+    from src.runtime import tool_filter
+
+    session = plan_runner.PlanSession(catalog.Catalog("", frozenset({"task-architect"})))
+    monkeypatch.setattr(plan_runner.PlanSession, "_execute", lambda *a: asyncio.sleep(0, {}))
+    arguments = {"steps": [{"id": "s1", "architect": "task-architect", "brief": "Add up the attached order rows."}]}
+
+    def instruction() -> str:
+        session.closed = False
+        return asyncio.run(session.handle("submit_plan", arguments, 0, None, None))[0]
+
+    assert "independent review" not in instruction()
+    token = tool_filter.bind({tool_filter.REVIEW_RESERVED})
+    try:
+        assert "runs after your reply" in instruction()
+    finally:
+        tool_filter.reset(token)

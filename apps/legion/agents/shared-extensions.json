@@ -16,6 +16,7 @@
   "tools": {
     "allow": [
       "bard__*",
+      "stronghold__tool_bard_*",
       "scribe__*",
       "tool_media_*",
       "tool_files_list",
