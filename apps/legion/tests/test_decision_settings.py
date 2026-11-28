@@ -14,12 +14,11 @@ def use_section(monkeypatch, section):
     settings.reset_cache()
 
 
-def test_defaults_are_off_and_strategies_are_both(monkeypatch):
+def test_defaults_are_off(monkeypatch):
     use_section(monkeypatch, {})
     config = settings.settings()
     assert config == settings.ClassifierSettings()
     assert not config.auto_tier.enabled and not config.auto_route.enabled
-    assert config.auto_tier.strategy == config.auto_route.strategy == "both"
     assert settings.FEATURES == ("auto_tier", "auto_route")
 
 
@@ -29,9 +28,9 @@ def test_new_strategies_and_thresholds_are_read_when_present(monkeypatch):
         "auto_route": {"enabled": True, "strategy": "jev-only", "min_confidence": 83}})
     config = settings.settings()
     assert config.timeout_seconds == 4 and config.max_input_chars == 9000
-    assert config.auto_tier.strategy == "laya-only" and config.auto_tier.min_confidence == 87
+    assert config.auto_tier.min_confidence == 87
     assert dict(config.auto_tier.tiers)["tiny"] == "standard"
-    assert config.auto_route.strategy == "jev-only" and config.auto_route.min_confidence == 83
+    assert config.auto_route.min_confidence == 83
 
 
 @pytest.mark.parametrize("key", ["chains", "typesafe", "vercel", "triage_" + "enabled", "triage_" + "order",
@@ -42,21 +41,28 @@ def test_retired_keys_are_ignored_without_validation(monkeypatch, caplog, key):
     assert key in caplog.text
 
 
-def test_existing_example_loads_with_default_strategies(monkeypatch):
+def test_existing_example_loads(monkeypatch):
     path = Path(__file__).resolve().parents[1] / "configs" / "config_tuning.json"
     raw = json.loads(path.read_text(encoding="utf-8"))["classifier"]
     use_section(monkeypatch, raw)
     config = settings.settings()
-    assert config.auto_tier.strategy == config.auto_route.strategy == "both"
     assert config.auto_tier.min_confidence == raw.get("auto_tier", {}).get("min_confidence", settings.AutoTierSettings.min_confidence)
     assert config.auto_route.min_confidence == raw.get("auto_route", {}).get("min_confidence", settings.AutoRouteSettings.min_confidence)
 
 
-@pytest.mark.parametrize("value", ["bogus", "", False, 42])
-def test_invalid_strategy_warns_and_uses_both(monkeypatch, caplog, value):
-    use_section(monkeypatch, {"auto_route": {"strategy": value}})
-    assert settings.settings().auto_route.strategy == "both"
-    assert "strategy" in caplog.text and "both" in caplog.text
+def test_a_retired_strategy_is_ignored(monkeypatch):
+    use_section(monkeypatch, {"auto_route": {"strategy": "bogus"}, "auto_tier": {"strategy": "jev-only"}})
+    assert settings.settings() == settings.ClassifierSettings()
+
+
+@pytest.mark.parametrize("names,expected", [(("laya",), False), (("jev",), True), (("laya", "jev"), True)])
+def test_availability_follows_the_routers_list(monkeypatch, names, expected):
+    from src.providers.decision import router_list
+
+    monkeypatch.setattr(router_list, "router_models", lambda: names)
+    monkeypatch.setattr(strategy, "default_gateways", lambda wanted: {
+        name: SimpleNamespace(available=lambda name=name: name == "jev") for name in wanted})
+    assert settings.available() is expected
 
 
 @pytest.mark.parametrize("raw", [{"timeout_seconds": 0}, {"max_input_chars": True},
@@ -66,14 +72,6 @@ def test_known_settings_remain_validated(monkeypatch, raw):
     use_section(monkeypatch, raw)
     with pytest.raises(ValueError):
         settings.settings()
-
-
-@pytest.mark.parametrize("chosen,expected", [("laya-only", False), ("jev-only", True), ("both", True)])
-def test_availability_respects_the_feature_strategy(monkeypatch, chosen, expected):
-    use_section(monkeypatch, {"auto_tier": {"strategy": chosen}})
-    monkeypatch.setattr(strategy, "default_gateways", lambda: {
-        "laya": SimpleNamespace(available=lambda: False), "jev": SimpleNamespace(available=lambda: True)})
-    assert settings.available("auto_tier") is expected
 
 
 def test_tuning_edit_refreshes_settings_reader(monkeypatch, tmp_path):

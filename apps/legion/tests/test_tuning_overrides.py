@@ -64,8 +64,8 @@ def test_save_rejects_unknown_path_on_reset(tuning):
 def test_invalid_entry_in_the_file_is_ignored(tuning):
     _, overlay = tuning
     settings_store.put(overlay, "tuning", "token_limits.default.max_tool_rounds", 999)
-    settings_store.put(overlay, "tuning", "classifier.auto_tier.strategy", "both")
-    assert tuning_overrides.load(overlay) == {"classifier.auto_tier.strategy": "both"}
+    settings_store.put(overlay, "tuning", "classifier.auto_tier.min_confidence", 80)
+    assert tuning_overrides.load(overlay) == {"classifier.auto_tier.min_confidence": 80}
 
 
 def test_unreadable_store_is_empty(tuning):
@@ -103,8 +103,8 @@ def test_every_allowed_extreme_is_accepted_by_the_real_loaders(tuning, monkeypat
         "token_limits.default.max_output_tokens": 200_000, "token_limits.default.max_context_tokens": 1_000,
         "token_limits.default.max_tool_rounds": 100, "token_limits.openai.gateways.ollama.max_context_tokens": 2_000_000,
         "gateway_failover.unavailable_cooldown_seconds": 0, "classifier.timeout_seconds": 60,
-        "classifier.max_input_chars": 1, "classifier.auto_tier.strategy": "laya-only",
-        "classifier.auto_tier.min_confidence": 100, "classifier.auto_route.strategy": "jev-only",
+        "classifier.max_input_chars": 1,
+        "classifier.auto_tier.min_confidence": 100,
         "classifier.auto_route.min_confidence": 1,
     }
     tuning_overrides.save(extremes, overlay)
@@ -115,7 +115,7 @@ def test_every_allowed_extreme_is_accepted_by_the_real_loaders(tuning, monkeypat
     settings.reset_cache()
     try:
         assert token_limits.limits_for("openai", "ollama")["max_context_tokens"] == 2_000_000
-        assert settings.settings().auto_tier.strategy == "laya-only"
+        assert settings.settings().auto_tier.min_confidence == 100
         assert settings.settings().auto_route.min_confidence == 1
     finally:
         token_limits.reset_cache()
@@ -130,7 +130,7 @@ def test_poll_clears_registered_caches_once_per_change(tuning, monkeypatch):
 
     tuning_overrides.poll(overlay)                      # no file: nothing changed
     assert calls == []
-    tuning_overrides.save({"classifier.auto_tier.strategy": "both"}, overlay)
+    tuning_overrides.save({"classifier.auto_tier.min_confidence": 80}, overlay)
     tuning_overrides.poll(overlay)
     tuning_overrides.poll(overlay)                      # same file: no second reset
     assert calls == [1]
@@ -145,7 +145,7 @@ def test_a_failing_reset_does_not_stop_the_others_or_the_turn(tuning, monkeypatc
 
     monkeypatch.setattr(tuning_overrides, "_resets", [boom, lambda: calls.append(1)])
     monkeypatch.setattr(tuning_overrides, "_seen", None)
-    tuning_overrides.save({"classifier.auto_tier.strategy": "both"}, overlay)
+    tuning_overrides.save({"classifier.auto_tier.min_confidence": 80}, overlay)
     tuning_overrides.poll(overlay)
     assert calls == [1]
 
@@ -177,33 +177,24 @@ def test_an_unreadable_store_is_logged_and_ignored(tuning, caplog, body):
     assert any(record.name == tuning_overrides.__name__ and "ignored" in record.getMessage() for record in caplog.records)
 
 
-@pytest.mark.parametrize("feature", ["auto_tier", "auto_route"])
-def test_strategy_enum_saves_valid_value_and_rejects_invalid_without_writing(tmp_path, feature):
+def test_a_retired_strategy_cannot_be_saved(tmp_path):
     path = tmp_path / "overlay.db"
-    key = f"classifier.{feature}.strategy"
-    tuning_overrides.save({key: "laya-only"}, path)
-    assert tuning_overrides.load(path) == {key: "laya-only"}
-    before = path.read_bytes()
-    with pytest.raises(TuningError, match="must be"):
-        tuning_overrides.save({key: "bogus"}, path)
-    assert path.read_bytes() == before
-    missing = tmp_path / "missing.json"
-    with pytest.raises(TuningError):
-        tuning_overrides.save({key: ["both"]}, missing)
-    assert not missing.exists()
+    with pytest.raises(TuningError, match="cannot be edited"):
+        tuning_overrides.save({"classifier.auto_tier.strategy": "both"}, path)
+    assert not path.exists()
 
 
 def test_tuning_view_exposes_feature_strategy_and_confidence_but_not_tier_mapping(tuning):
     path, overlay = tuning
-    tuning_overrides.save({"classifier.auto_tier.strategy": "jev-only"}, overlay)
+    tuning_overrides.save({"classifier.auto_tier.min_confidence": 90}, overlay)
     view = config_files.tuning_view(path)
-    assert view["defaults"]["classifier"]["auto_tier"] == {"strategy": "both", "min_confidence": 80}
-    assert view["effective"]["classifier"]["auto_tier"] == {"strategy": "jev-only", "min_confidence": 80}
-    assert view["defaults"]["classifier"]["auto_route"] == {"strategy": "both", "min_confidence": 80}
+    assert view["defaults"]["classifier"]["auto_tier"] == {"min_confidence": 80}
+    assert view["effective"]["classifier"]["auto_tier"] == {"min_confidence": 90}
+    assert view["defaults"]["classifier"]["auto_route"] == {"min_confidence": 80}
 
 
 @pytest.mark.parametrize("raw", [{}, {"classifier": {"timeout_seconds": 3}}])
 def test_tuning_view_shows_runtime_feature_defaults_for_legacy_file(raw):
     view = config_files._editable(raw)
-    assert view["classifier"]["auto_tier"] == {"strategy": "both", "min_confidence": 60}
-    assert view["classifier"]["auto_route"] == {"strategy": "both", "min_confidence": 60}
+    assert view["classifier"]["auto_tier"] == {"min_confidence": 60}
+    assert view["classifier"]["auto_route"] == {"min_confidence": 60}

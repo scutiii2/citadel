@@ -10,7 +10,7 @@ import pytest
 from src.agents import agent_config, agent_spec
 from src.agents.agent_spec import AgentSpec, LlmSpec, TierInfo
 from src.agents import auto_tier
-from src.providers.decision import settings, strategy, questions
+from src.providers.decision import router_list, settings, strategy, questions
 from src.providers.decision.contract import DecisionError
 from src.providers import model_tiers
 from src.providers.base_provider import ChatResult
@@ -34,10 +34,11 @@ def switch_on(monkeypatch, *, enabled=True, key=True, section=None, size=("every
     )
     monkeypatch.setattr(settings, "settings", lambda: config)
     monkeypatch.setattr(settings, "available", lambda *a, **k: key)
+    monkeypatch.setattr(router_list, "router_models", lambda: ("jev",))
     asked = []
 
     def classify_size(message, criteria, question, **kwargs):
-        assert kwargs["strategy"] == config.auto_tier.strategy
+        assert kwargs["models"] == ("jev",)
         assert kwargs["min_confidence"] == config.auto_tier.min_confidence
         assert criteria == questions.SIZE_CRITERIA and question == questions.SIZE_QUESTION
         asked.append(message)

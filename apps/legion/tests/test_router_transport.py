@@ -15,7 +15,8 @@ from tests.test_private_integration import free_port
 
 
 def test_real_mcp_route_roundtrip_has_token_and_structured_response(monkeypatch, auth_stack):
-    monkeypatch.setattr(agent_spec, "current", lambda: SimpleNamespace(internal_role="router", decision=RouterPolicy()))
+    monkeypatch.setattr(agent_spec, "current", lambda: SimpleNamespace(
+        internal_role="router", decision=RouterPolicy(), llm=SimpleNamespace(gateway_names=("jev",))))
     class Engine:
         def route(self, request, policy, **kwargs):
             return RouteResponse(policy_revision=policy.revision())

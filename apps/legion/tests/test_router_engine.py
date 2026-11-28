@@ -33,7 +33,7 @@ def test_local_success_and_usage():
 def test_policy_isolated_and_uncertainty_never_becomes_execution():
     before = settings.settings()
     engine, _ = router(local(.1))
-    response = engine.route(request(), RouterPolicy(strategy="laya-only"))
+    response = engine.route(request(), RouterPolicy(), models=("laya",))
     assert response.agent.uncertain
     assert settings.settings() is before
 
@@ -69,7 +69,7 @@ def roster(count):
 def route_weighted(weights, count):
     jev = Weighted(weights)
     engine = RouterEngine(gateways={"laya": FakeGateway("laya", True, .9, available=False), "jev": jev})
-    return engine.route(roster(count), RouterPolicy(strategy="jev-only")), jev
+    return engine.route(roster(count), RouterPolicy(), models=("jev",)), jev
 
 
 def test_batches_are_equal_or_differ_by_one():
@@ -117,7 +117,7 @@ def test_rounds_repeat_while_more_than_nine_remain():
 def test_short_roster_is_one_round_and_reports_a_near_tie():
     jev = Weighted({"a1": .9, "a2": .8})
     engine = RouterEngine(gateways={"laya": FakeGateway("laya", True, .9, available=False), "jev": jev})
-    response = engine.route(roster(3), RouterPolicy(strategy="jev-only"))
+    response = engine.route(roster(3), RouterPolicy(), models=("jev",))
     assert len(jev.requests) == 1 and response.agent.choice == "a1" and response.alternatives == ["a2"]
 
 

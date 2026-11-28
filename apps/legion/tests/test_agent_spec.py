@@ -69,7 +69,7 @@ def test_an_agent_holds_at_most_twenty_gateways(tmp_path):
     ("anthropic", [{"gateway": "backup", "typo": True}]),
     ("anthropic", ["backup", "backup"]), ("anthropic", ["claude"]),
     ("anthropic", [True]), ("anthropic", [{"gateway": "backup", "model": 3}]),
-    ("decision", ["backup"]),
+    ("decision", [{"gateway": "backup", "model": "m"}]),
 ])
 def test_invalid_fallback_gateways_name_file_and_field(tmp_path, provider, value):
     path = _write(tmp_path, "calc", {"role": "specialist", "port": 9103, "llm": {
@@ -92,7 +92,6 @@ def test_laya_specialist_is_local_and_needs_no_generation_settings(tmp_path, mon
 
 @pytest.mark.parametrize("extra", [
     {"entry": True}, {"role": 'orchestrator'},
-    {"role": "specialist", "llm": {"provider": "decision", "gateway": "openrouter"}},
     {"role": "specialist", "llm": {"provider": "decision", "model": "gpt-x"}},
     {"role": "specialist", "llm": {"provider": "decision", "max_tokens": 100}},
     {"role": "specialist", "llm": {"provider": "decision", "reasoning_effort": "high"}},

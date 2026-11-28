@@ -15,19 +15,8 @@ def load(tmp_path, llm, **extra):
     return agent_spec.load_file(path)
 
 
-def test_decision_provider_defaults(tmp_path):
-    spec = load(tmp_path, {"provider": "decision"})
-    assert spec.llm.provider == "decision" and spec.llm.strategy == "both" and spec.llm.min_confidence is None
-
-
-def test_decision_strategy_validated(tmp_path):
-    assert load(tmp_path, {"provider": "decision", "strategy": "laya-only"}).llm.strategy == "laya-only"
-    with pytest.raises(AgentSpecError, match="strategy"):
-        load(tmp_path, {"provider": "decision", "strategy": "sometimes"})
-
-
 def test_decision_refuses_language_settings(tmp_path):
-    for key, value in (("gateway", "laya"), ("model", "x"), ("temperature", 0.1), ("fallback_gateways", ["a"])):
+    for key, value in (("model", "x"), ("temperature", 0.1), ("max_tokens", 5)):
         with pytest.raises(AgentSpecError):
             load(tmp_path, {"provider": "decision", key: value})
 
@@ -52,9 +41,9 @@ def test_answer_runs_the_agents_strategy(monkeypatch):
 
     monkeypatch.setattr(strategy, "run", fake_run)
     raw = json.dumps({"text": "hi", "questions": {"q": {"type": "choice", "instructions": "?", "criteria": {"a": "A", "b": "B"}}}})
-    result = provider.answer(raw, "both", 0.9)
+    result = provider.answer(raw, ("laya", "jev"), 0.9)
     body = json.loads(result.response)
-    assert seen == {"name": "both", "minimum": 0.9, "local_only": False}
+    assert seen == {"name": ("laya", "jev"), "minimum": 0.9, "local_only": False}
     assert body["answers"]["q"]["answered_by"] == "laya" and result.total_tokens == 7
 
 
@@ -62,7 +51,7 @@ def test_answer_reports_decision_error(monkeypatch):
     monkeypatch.setattr(strategy, "run", lambda *a, **k: (_ for _ in ()).throw(DecisionError("nothing answered")))
     raw = json.dumps({"text": "hi", "questions": {"q": {"type": "noul", "instructions": "?"}}})
     try:
-        provider.answer(raw, "both", 0.9)
+        provider.answer(raw, ("laya", "jev"), 0.9)
     except ValueError as error:
         assert "nothing answered" in str(error)
     else:
@@ -85,7 +74,7 @@ def test_malformed_questions_fail_before_gateway_dispatch(monkeypatch, question)
     calls = []
     monkeypatch.setattr(strategy, "run", lambda *a, **k: calls.append(a))
     with pytest.raises(ValueError, match="Invalid decision request:.*questions.q"):
-        provider.answer(json.dumps({"text": "hi", "questions": {"q": question}}), "jev-only", 0.9)
+        provider.answer(json.dumps({"text": "hi", "questions": {"q": question}}), ("jev",), 0.9)
     assert calls == []
 
 
@@ -109,7 +98,7 @@ def _detailed(monkeypatch):
 def test_answer_drops_service_detail_unless_trace_is_requested(monkeypatch):
     _detailed(monkeypatch)
     question = {"q": {"type": "choice", "instructions": "?", "criteria": {"a": "A", "b": "B"}}}
-    compact = json.loads(provider.answer(json.dumps({"text": "hi", "questions": question}), "both", 0.9).response)
-    full = json.loads(provider.answer(json.dumps({"text": "hi", "questions": question, "trace": True}), "both", 0.9).response)
+    compact = json.loads(provider.answer(json.dumps({"text": "hi", "questions": question}), ("laya", "jev"), 0.9).response)
+    full = json.loads(provider.answer(json.dumps({"text": "hi", "questions": question, "trace": True}), ("laya", "jev"), 0.9).response)
     assert "rounds" not in compact["answers"]["q"] and compact["answers"]["q"]["choice"] == "a"
     assert full["answers"]["q"]["rounds"] and full["answers"]["q"]["resolved_by"] == "english"

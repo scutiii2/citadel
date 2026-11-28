@@ -234,12 +234,12 @@ def test_a_confidential_turn_skips_untrusted_decision_gateways_and_refuses_when_
     token = confidentiality.bind(True)
     try:
         try:
-            strategy.run("both", request, gateways={"laya": laya, "jev": jev})
+            strategy.run(("laya", "jev"), request, gateways={"laya": laya, "jev": jev})
         except DecisionError:
             pass
         assert laya.calls == 1 and jev.calls == 0
         with pytest.raises(DecisionError, match="no trusted decision gateway"):
-            strategy.run("jev-only", request, gateways={"laya": laya, "jev": jev})
+            strategy.run(("jev",), request, gateways={"laya": laya, "jev": jev})
     finally:
         confidentiality.reset(token)
 
@@ -274,3 +274,24 @@ def test_recalled_notes_and_older_messages_mark_the_turn_only_when_they_hold_a_s
     monkeypatch.setattr(agent_config.router_routing, "route_turn", AsyncMock(return_value=(None, None, "")))
     asyncio.run(agent_config.run_chat("question", history))
     assert seen == [expected]
+
+
+def test_the_checkers_own_turn_is_bound_to_trusted_gateways(monkeypatch):
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from src.agents import agent_config, agent_spec
+
+    monkeypatch.setattr(agent_spec, "_current", replace(agent_spec.current(), id=confidentiality.AGENT_ID,
+                                                        memory_recall=False, skill_recall=False))
+    seen = []
+
+    async def run_chat(question, history, model, request_id, depth, **kw):
+        seen.append(confidentiality.current())
+        return SimpleNamespace(response="ok", delegated_usage=[], model_tier=None, model_note=None, reasoning_effort=None,
+                               effort_note=None, private_extension_errors=[])
+
+    monkeypatch.setattr(agent_config, "_PROVIDER_MODULE", SimpleNamespace(run_chat=run_chat, DEFAULT_MODEL="m"))
+    monkeypatch.setattr(agent_config.router_routing, "route_turn", AsyncMock(return_value=(None, None, "")))
+    asyncio.run(agent_config.run_chat("question", []))
+    assert seen == [True]

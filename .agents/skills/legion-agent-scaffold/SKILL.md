@@ -31,7 +31,7 @@ The enabled agents must hold exactly one orchestrator (the one with `entry: true
 
 ## Decision agents
 
-Provider `decision`: `llm.strategy` (`laya-only`, `jev-only`, `both`) and optional `llm.min_confidence` (above 0, at most 1). Gateway, model, generation and fallback fields are rejected. Laya's internal strategy is `gateways/decision/laya.json`, read on every call. Automatic tier and specialist routing use `classifier.auto_tier` and `classifier.auto_route` in `configs/config_tuning.json`.
+Provider `decision`: `llm.gateway` and `llm.fallback_gateways` name saved decision gateways, asked in order (default `laya`, then `jev`; at most 20; no `model` field), untrusted ones first and at least one trusted at the end; `confidentiality-checker` takes trusted ones only. Optional `llm.min_confidence` (above 0, at most 1). Generation fields are rejected. Laya's internal strategy is `gateways/decision/laya.json`, read on every call. The Router, automatic tier and automatic specialist routing ask the Router's list; their on/off and confidence are `classifier.auto_tier` and `classifier.auto_route` in `configs/config_tuning.json`.
 
 ## Usage log
 

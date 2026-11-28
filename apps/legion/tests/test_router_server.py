@@ -38,7 +38,7 @@ def test_route_requires_router_role(authenticated):
 
 def test_authenticated_route_validates_and_runs_engine(monkeypatch, authenticated):
     monkeypatch.setattr(agent_spec, "current", lambda: SimpleNamespace(
-        internal_role="router", decision=RouterPolicy()))
+        internal_role="router", decision=RouterPolicy(), llm=SimpleNamespace(gateway_names=("jev",))))
     class Engine:
         def route(self, request, policy, **kwargs):
             return RouteResponse(policy_revision=policy.revision())
@@ -50,7 +50,8 @@ def test_authenticated_route_validates_and_runs_engine(monkeypatch, authenticate
 
 def test_deadline_returns_partial_usage_and_freezes_late_worker_records(monkeypatch, authenticated):
     monkeypatch.setattr(agent_spec, "current", lambda: SimpleNamespace(
-        internal_role="router", decision=RouterPolicy(deadline_seconds=1)))
+        internal_role="router", decision=RouterPolicy(deadline_seconds=1),
+        llm=SimpleNamespace(gateway_names=("jev",))))
     release, late = threading.Event(), threading.Event()
     logs = []
     monkeypatch.setattr(router_service.usage_log, "_write", lambda row, directory: logs.append(row))

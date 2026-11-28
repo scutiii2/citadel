@@ -12,7 +12,7 @@ from src.agents.roles.orchestrator import auto_route, delegation
 from src.agents.agent_spec import AgentSpec, LlmSpec, RosterEntry
 from src.runtime import approvals
 from src.providers import cancellation
-from src.providers.decision import settings, strategy, questions
+from src.providers.decision import router_list, settings, strategy, questions
 from src.providers.decision.contract import DecisionError
 from src.providers.base_provider import ChatCancelled, ChatResult
 
@@ -37,10 +37,11 @@ def switch_on(monkeypatch, *, enabled=True, key=True, pick=("researcher", 90), e
     )
     monkeypatch.setattr(settings, "settings", lambda: config)
     monkeypatch.setattr(settings, "available", lambda *a, **k: key)
+    monkeypatch.setattr(router_list, "router_models", lambda: ("jev",))
     asked = []
 
     def ask_choice(subject, criteria, question, **kwargs):
-        assert kwargs["strategy"] == config.auto_route.strategy
+        assert kwargs["models"] == ("jev",)
         assert kwargs["min_confidence"] == config.auto_route.min_confidence
         asked.append((subject, dict(criteria)))
         if error:

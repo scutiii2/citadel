@@ -10,6 +10,7 @@ import pytest
 
 from scripts import check_triage_cases as cases
 from src.providers.decision import provider
+from src.agents.agent_spec import OLD_DECISION_STRATEGIES
 from src.providers.decision.gateways.saved import LAYA_MAX_CHARS as MAX_CHARS
 
 
@@ -195,7 +196,7 @@ def test_rounds_flag_prints_the_tables_after_the_summary_table(monkeypatch, caps
     monkeypatch.setattr(provider, "answer", answer)
 
     assert cases.main(["--case", "vague", "--rounds", *flags]) == 0
-    assert calls == [(chosen, .9)]
+    assert calls == [(OLD_DECISION_STRATEGIES[chosen], .9)]
     out = capsys.readouterr().out
 
     assert out.index("case") < out.index("| # | Step") and "dropped: network" in out

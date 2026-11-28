@@ -340,7 +340,7 @@ def test_definitions_round_trip_and_include_disabled_agents(monkeypatch):
         },
         {
             "id": "laya", "label": "Laya", "focus": "", "entry": False, "role": "specialist", "enabled": True,
-            "llm": {"provider": "decision", "gateway": None, "model": None, "tiers": []},
+            "llm": {"provider": "decision", "gateway": None, "model": None, "tiers": [], "fallbacks": []},
         },
     ]
     # The registry itself is untouched: definitions live in their own file.
