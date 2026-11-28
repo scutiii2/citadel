@@ -22,7 +22,6 @@ async def capability(tmp_path, monkeypatch):
     monkeypatch.setattr(capability_meta, "_BY_FOLDER", {})
     monkeypatch.setattr(commands, "_COMMANDS", {})
     config = tmp_path / "settings.db"
-    config.write_text("{}", encoding="utf-8")
     loader = CapabilityLoader(server, "src.capabilities", config)
     loader.scan()
     await loader.set_online("math", True)
@@ -89,7 +88,7 @@ async def test_table_mcp_identity_and_complete_progress_records(capability, monk
         assert {event["record"]["result"]["solutions"][0]["values"]["y"]["exact"] for event in events} == {"4", "6"}
         identity_context._username.set("bob")
         denied = (await server.call_tool("tool_math_table", args))[1]
-        assert denied["status"] == "invalid" and not denied["records"]
+        assert denied["status"] == "invalid" and "records" not in denied
     finally:
         identity_context._uid.reset(uid_token)
         identity_context._username.reset(token)
