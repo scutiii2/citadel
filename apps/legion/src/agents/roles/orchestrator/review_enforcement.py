@@ -42,20 +42,6 @@ async def requested(question: str, history: list[dict]) -> bool | None:
     return choice.choice == "review"
 
 
-def already_reviewed(result) -> bool:
-    """Only count a successful reviewer that received a draft or an earlier successful result."""
-    outputs = []
-    for call in result.tool_calls:
-        arguments = call.arguments if isinstance(call.arguments, dict) else {}
-        if call.name == delegation.TOOL_NAME and arguments.get("agent_id") == "reviewer":
-            brief = arguments.get("question")
-            if call.ok and isinstance(brief, str) and any(text and text in brief for text in [*outputs, result.response]):
-                return True
-        elif call.ok and isinstance(call.result, str) and call.result.strip():
-            outputs.append(call.result)
-    return False
-
-
 async def finish(question: str, history: list[dict], draft: str, on_event, request_id: str | None, depth: int) -> str:
     """Run the reviewer after the draft, or explicitly report why it could not run."""
     if cancellation.is_cancelled(request_id):

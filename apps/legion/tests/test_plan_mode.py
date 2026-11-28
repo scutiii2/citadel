@@ -207,6 +207,69 @@ def test_review_classification_controls_direct_routing(monkeypatch, plan_spec, d
         assert result.response == "ok" and "undecided" in caplog.text and "private question" not in caplog.text
 
 
+@pytest.mark.parametrize("decision", [True, False, None])
+def test_reviewer_is_reserved_across_direct_and_nested_calls(monkeypatch, plan_spec, decision):
+    import anyio.to_thread
+    from src.agents import agent_roles
+    from src.runtime import tool_filter
+
+    monkeypatch.setattr(agent_config.review_enforcement, "requested", AsyncMock(return_value=decision))
+    monkeypatch.setattr(agent_config.router_routing, "route_turn", AsyncMock(return_value=(None, None, "")))
+    monkeypatch.setattr(agent_registry, "reload", lambda: None)
+    monkeypatch.setattr(agent_registry, "get_agent", lambda agent_id: {"url": agent_id, "label": agent_id})
+    monkeypatch.setattr(agent_config.review_enforcement.agent_routing, "roster_for",
+                        AsyncMock(return_value=[SimpleNamespace(id="reviewer")]))
+    monkeypatch.setattr(agent_config.review_enforcement.approvals, "review", AsyncMock(return_value=None))
+    called = []
+
+    async def peer(url, arguments, on_progress=None):
+        called.append(url)
+        if url == "architect":
+            disabled = arguments["disabled_tools"]
+            token = tool_filter.bind(disabled)
+            try:
+                if decision is True:
+                    assert tool_filter.agent_blocked("reviewer")
+                    with pytest.raises(PermissionError):
+                        delegation.call("reviewer", "nested draft", 1)
+                else:
+                    assert not tool_filter.agent_blocked("reviewer")
+            finally:
+                tool_filter.reset(token)
+        return {"response": "peer result", "status": "done"}
+
+    monkeypatch.setattr(delegation, "_ask_linked", peer)
+    async def provider(*args, **kwargs):
+        prompt = agent_roles.system_prompt_for()
+        if decision is True:
+            assert "automatically review your completed answer" in prompt
+            with pytest.raises(PermissionError):
+                await anyio.to_thread.run_sync(delegation.call, "reviewer", "direct draft", 0)
+        else:
+            assert "automatically review your completed answer" not in prompt
+        await anyio.to_thread.run_sync(delegation.call, "architect", "work", 0)
+        if decision is not True:
+            await anyio.to_thread.run_sync(delegation.call, "reviewer", "direct draft", 0)
+        return ChatResult(response="draft")
+
+    monkeypatch.setattr(agent_config, "_PROVIDER_MODULE", SimpleNamespace(run_chat=provider, DEFAULT_MODEL="model"))
+    result = asyncio.run(agent_config.run_chat("question", []))
+    assert called.count("reviewer") == 1
+    assert ("Independent review:" in result.response) is (decision is True)
+
+
+def test_nested_architect_drops_reserved_reviewer_worker(monkeypatch, plan_spec):
+    from src.agents.roles.architect import pipeline
+    from src.runtime import tool_filter
+    spec = replace(plan_spec, role="architect", entry=False, kind="review", workers=("reviewer", "analyst"))
+    monkeypatch.setattr(agent_spec, "_current", spec)
+    run = AsyncMock(return_value=ChatResult(response="answer"))
+    monkeypatch.setattr(pipeline, "run", run)
+    asyncio.run(agent_config.run_chat("brief", [], depth=1,
+        disabled_tools=[tool_filter.REVIEW_RESERVED, "agent:reviewer"]))
+    assert run.call_args.args[0].workers == ("analyst",)
+
+
 def test_architect_does_not_enter_generic_provider_loop(monkeypatch, plan_spec):
     from src.agents.roles.architect import pipeline, registry
     monkeypatch.setattr(agent_spec, "_current", replace(plan_spec, role="architect", entry=False, kind="code"))

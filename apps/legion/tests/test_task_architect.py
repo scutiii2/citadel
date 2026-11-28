@@ -125,6 +125,22 @@ def test_kind_rules_accept_a_good_plan_and_refuse_a_bad_one(spec, kind, workers,
         handler.parse_plan(plan(*bad), current)
 
 
+def test_review_architect_accepts_answer_without_reserved_reviewer(spec):
+    from src.runtime import tool_filter
+    current = kind_spec(spec, "review", "mathematician")
+    handler = registry.KINDS["review"]
+    token = tool_filter.bind({tool_filter.REVIEW_RESERVED, "agent:reviewer"})
+    try:
+        assert len(handler.parse_plan(plan(unit()), current).units) == 1
+        assert "review follows automatically" in handler.plan_prompt("brief", "", current)
+        with pytest.raises(ValueError):
+            handler.parse_plan(plan(unit(agent="reviewer")), current)
+    finally:
+        tool_filter.reset(token)
+    with pytest.raises(ValueError, match="review plan needs"):
+        handler.parse_plan(plan(unit()), current)
+
+
 def test_operations_refuses_a_write_with_no_read_before_it(spec):
     current = kind_spec(spec, "operations", "mathematician")
     with pytest.raises(ValueError, match="depend on a read unit"):

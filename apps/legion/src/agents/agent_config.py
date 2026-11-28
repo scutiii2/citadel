@@ -224,6 +224,7 @@ async def run_chat(
     limits_token = token_limits.bind_user_limits(limits)
     # The checker reads secrets to judge them, so its own turn asks trusted gateways only.
     confidential_token = confidentiality.bind(confidential or spec.id == confidentiality.AGENT_ID)
+    reserved_filter_token = None
     try:
         if cancellation.is_cancelled(request_id):
             raise ChatCancelled()
@@ -238,6 +239,8 @@ async def run_chat(
             from src.agents.roles.architect import pipeline
 
             model = model_tiers.resolve("heavy", model_tiers.own_tiers(), MODEL, spec.id).model
+            if tool_filter.REVIEW_RESERVED in tool_filter.blocked():
+                spec = dataclasses.replace(spec, workers=tuple(worker for worker in spec.workers if worker != "reviewer"))
             result = await pipeline.run(spec, question, lambda text: _PROVIDER_MODULE.run_interpret(text, model),
                                         request_id=request_id, depth=depth, delegated_by=delegated_by, on_event=on_event)
             delegation.record_usage(result.delegated_usage)
@@ -249,7 +252,9 @@ async def run_chat(
 
             await mcp_upstream.prefetch_private(private)
         review_requested = await review_enforcement.requested(question, history) if depth == 0 and spec.orchestrator else False
-        if review_requested is None:
+        if review_requested is True:
+            reserved_filter_token = tool_filter.bind(tool_filter.blocked() | {tool_filter.REVIEW_RESERVED, "agent:reviewer"})
+        elif review_requested is None:
             _log.warning("Review request classification was undecided; using orchestrator")
         routed, routed_tier, auto_note = await router_routing.route_turn(
             question, history, on_event, request_id, depth, model_tier, allow_dispatch=review_requested is False)
@@ -331,8 +336,9 @@ async def run_chat(
             turn_effects.reset(effects_token)
             images.reset(images_token)
         if review_requested is True:
-            if not review_enforcement.already_reviewed(result):
-                result.response = await review_enforcement.finish(question, history, result.response, on_event, request_id, depth)
+            tool_filter.reset(reserved_filter_token)
+            reserved_filter_token = None
+            result.response = await review_enforcement.finish(question, history, result.response, on_event, request_id, depth)
             if on_event:
                 await on_event({"type": "token", "text": result.response})
         result.delegated_usage = delegated_usage
@@ -348,6 +354,8 @@ async def run_chat(
             skill_reflection.schedule(question, result, request_id)
         return result
     finally:
+        if reserved_filter_token is not None:
+            tool_filter.reset(reserved_filter_token)
         confidentiality.reset(confidential_token)
         token_limits.reset_user_limits(limits_token)
         llm_options.reset_effort(effort_token)
