@@ -248,10 +248,7 @@ async def run_chat(
             from src.tools.mcp_client import mcp_upstream
 
             await mcp_upstream.prefetch_private(private)
-        # A confident classifier pick sends the question straight to a specialist, and this
-        # agent's own model never runs (agents/auto_route.py; off unless configured).
-        # A settled Router pick answers the turn through that specialist, plan mode or not; otherwise it
-        # only picks the model tier of this agent's own call (the planner's, for the orchestrator).
+        # Router may select the model tier; the orchestrator always receives the turn.
         routed, routed_tier, auto_note = await router_routing.route_turn(
             question, history, on_event, request_id, depth, model_tier)
         if routed is not None:
