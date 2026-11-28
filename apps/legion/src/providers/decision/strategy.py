@@ -15,7 +15,6 @@ import anyio.to_thread
 
 from src.providers.decision.contract import DecisionError, DecisionGateway, DecisionRequest
 
-LOCAL_ONLY_MODELS = ("laya",)  # what a `local_only` request asks; goes away with the field
 FALLBACK_SECONDS = 5.0  # the longest wait for one gateway while another one remains
 _EPSILON = 1e-9
 
@@ -57,7 +56,7 @@ def run(models: Sequence[str], request: DecisionRequest, *, gateways: Mapping[st
     from src.providers.decision import gateway_client
     from src.runtime import confidentiality  # imports the providers, so not at the top
 
-    names = LOCAL_ONLY_MODELS if request.local_only else tuple(models)
+    names = tuple(models)
     gateways = gateways if gateways is not None else default_gateways(names)
     if confidentiality.current():
         names = tuple(name for name in names if gateway_client.is_trusted(name))
@@ -67,7 +66,7 @@ def run(models: Sequence[str], request: DecisionRequest, *, gateways: Mapping[st
     usable: list[tuple[str, DecisionGateway]] = []
     for name in names:
         gateway = gateways.get(name)
-        if gateway is None or (request.local_only and not gateway.local) or not gateway.available():
+        if gateway is None or not gateway.available():
             problems.append(f"{name} is not available")
         else:
             usable.append((name, gateway))

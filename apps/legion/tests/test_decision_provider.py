@@ -36,14 +36,14 @@ def test_answer_runs_the_agents_strategy(monkeypatch):
     seen = {}
 
     def fake_run(name, request, **kwargs):
-        seen.update(name=name, minimum=request.min_confidence, local_only=request.local_only)
+        seen.update(name=name, minimum=request.min_confidence)
         return strategy.DecisionResult({"q": {"choice": "a", "answer_confidence": 0.95, "uncertain": False, "answered_by": "laya"}}, 7, ())
 
     monkeypatch.setattr(strategy, "run", fake_run)
     raw = json.dumps({"text": "hi", "questions": {"q": {"type": "choice", "instructions": "?", "criteria": {"a": "A", "b": "B"}}}})
     result = provider.answer(raw, ("laya", "jev"), 0.9)
     body = json.loads(result.response)
-    assert seen == {"name": ("laya", "jev"), "minimum": 0.9, "local_only": False}
+    assert seen == {"name": ("laya", "jev"), "minimum": 0.9}
     assert body["answers"]["q"]["answered_by"] == "laya" and result.total_tokens == 7
 
 
@@ -102,3 +102,9 @@ def test_answer_drops_service_detail_unless_trace_is_requested(monkeypatch):
     full = json.loads(provider.answer(json.dumps({"text": "hi", "questions": question, "trace": True}), ("laya", "jev"), 0.9).response)
     assert "rounds" not in compact["answers"]["q"] and compact["answers"]["q"]["choice"] == "a"
     assert full["answers"]["q"]["rounds"] and full["answers"]["q"]["resolved_by"] == "english"
+
+
+def test_local_only_is_no_longer_a_request_field():
+    question = {"q": {"type": "noul", "instructions": "?"}}
+    with pytest.raises(ValueError, match=r"unknown field\(s\): local_only"):
+        provider.parse_request(json.dumps({"text": "hi", "questions": question, "local_only": True}))

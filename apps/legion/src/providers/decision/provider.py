@@ -19,7 +19,7 @@ DEFAULT_MODEL = "decision"
 VENDOR_LABEL = "Decision (Laya, Jev)"
 SUPPORTS_STREAMING = True
 MAX_INPUT_CHARS = 16000
-_REQUEST_KEYS = {"text", "questions", "min_confidence", "trace", "local_only"}
+_REQUEST_KEYS = {"text", "questions", "min_confidence", "trace"}
 _log = logging.getLogger(__name__)
 
 
@@ -30,8 +30,6 @@ class Request:
     min_confidence: float | None
     # Keep the caller's request for gateway trace details.
     trace: bool = False
-    # Restrict the request to local decision gateways.
-    local_only: bool = False
 
 
 def _fail(message: str) -> ValueError:
@@ -92,10 +90,7 @@ def parse_request(raw: str, max_chars: int = MAX_INPUT_CHARS, default_confidence
     trace = data.get("trace", False)
     if not isinstance(trace, bool):
         raise _fail("trace must be true or false")
-    local_only = data.get("local_only", False)
-    if not isinstance(local_only, bool):
-        raise _fail("local_only must be true or false")
-    return Request(text, questions, None if min_confidence is None else float(min_confidence), trace, local_only)
+    return Request(text, questions, None if min_confidence is None else float(min_confidence), trace)
 
 
 # Per-question detail the Laya service reports; only a `trace` request carries it back to the caller.
@@ -109,8 +104,7 @@ def _compact(answer: dict[str, Any]) -> dict[str, Any]:
 def answer(raw: str, models: Sequence[str], min_confidence: float | None = None) -> ChatResult:
     request = parse_request(raw, default_confidence=min_confidence)
     try:
-        result = strategy.run(tuple(models), DecisionRequest(request.text, request.questions,
-                                                           request.min_confidence, request.local_only))
+        result = strategy.run(tuple(models), DecisionRequest(request.text, request.questions, request.min_confidence))
     except DecisionError as error:
         raise ValueError(f"The decision models could not answer: {error}") from error
     answers = result.answers if request.trace else {qid: _compact(a) for qid, a in result.answers.items()}

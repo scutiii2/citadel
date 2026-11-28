@@ -132,7 +132,7 @@ class RouterEngine:
 
             def ask(asked):
                 return strategy.run(
-                    models, DecisionRequest(request.subject, asked, policy.min_confidence, local_only=False),
+                    models, DecisionRequest(request.subject, asked, policy.min_confidence),
                     gateways=self.gateways, on_usage=observed, check=check, remote_timeout=policy.remote_timeout_seconds)
 
             if batching:

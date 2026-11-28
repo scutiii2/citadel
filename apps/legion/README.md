@@ -347,8 +347,7 @@ Untrusted models come first and trusted ones last, with at least one trusted;
 Saving a list that breaks this is refused, and so is a **Trusted** switch or a delete that would
 break one. A file or saved edit that still has `llm.strategy` or `decision.strategy` is read as the
 matching list: `laya-only` is `laya`, `jev-only` is `jev`, `both` is `laya`, then `jev`.
-`local_only: true` asks only
-`laya`. An uncertain last answer stays marked `uncertain`. A later gateway's answer
+An uncertain last answer stays marked `uncertain`. A later gateway's answer
 replaces an earlier one only when it settles the question or is at least as confident.
 Without `"trace": true` the answers leave out the service's `rounds`, `voters` and
 `options` detail.

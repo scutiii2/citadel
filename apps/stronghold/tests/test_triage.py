@@ -150,7 +150,6 @@ def test_a_choice_question_is_sent_to_laya_and_the_answer_comes_back(
         "text": "SQLite database is locked",
         "questions": {"q": {"type": "choice", "instructions": "Which area?",
                             "criteria": {"database": "SQL and storage", "network": "Connections"}}},
-        "local_only": True,  # Laya answers alone: no fallback to Jev
     }
     assert call["history"] == [] and "enabled_extensions" not in call
 
@@ -228,6 +227,25 @@ def test_ask_is_unavailable_without_laya(client: TestClient, tmp_path: Path) -> 
     run_agents(tmp_path, laya=False)
 
     assert client.post(ASK, json=YES_NO).status_code == 503
+
+
+def test_the_triage_assistant_is_asked_by_name_not_the_first_decision_agent(
+    client: TestClient, agent: FakeAgent, tmp_path: Path, monkeypatch
+) -> None:
+    as_admin(client)
+    run_agents(tmp_path)
+    for name, key, record in (
+        ("config_agents.json", "agents", {"id": "confidentiality-checker", "label": "Checker", "url": "http://checker.internal/mcp"}),
+        ("agent_definitions.json", "defined", {"id": "confidentiality-checker", "label": "Checker", "llm": {"provider": "decision"}}),
+    ):
+        data = json.loads((tmp_path / name).read_text(encoding="utf-8"))
+        data[key].insert(0, record)
+        (tmp_path / name).write_text(json.dumps(data), encoding="utf-8")
+    calls: list = []
+    laya_answers(agent, monkeypatch, {"type": "noul", "noul": 0.9, "answer_confidence": 0.9, "uncertain": False}, calls)
+
+    assert client.post(ASK, json=YES_NO).status_code == 200
+    assert calls[0]["url"] == LAYA_URL
 
 
 def test_laya_refusing_the_text_is_a_422_and_other_failures_a_503(

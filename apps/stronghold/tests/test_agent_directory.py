@@ -39,15 +39,6 @@ def test_router_metadata_is_sanitized_and_kept_for_disabled_definitions(tmp_path
     assert rows[0].decision == {"choose_agent": True, "choose_tier": False, "strategy": "both", "deadline_seconds": 8}
 
 
-def test_router_is_not_discovered_as_triage_assistant(tmp_path):
-    path = tmp_path / "agents.json"
-    path.write_text(json.dumps({"agents": [agent("router", role="router"), agent("triage-assistant")]}))
-    path.with_name("agent_definitions.json").write_text(json.dumps({"defined": [
-        {"id": "router", "label": "Router", "role": "router", "llm": {"provider": "laya"}},
-        {"id": "triage-assistant", "label": "Triage", "llm": {"provider": "laya"}}]}))
-    assert asyncio.run(AgentDirectory(path).find_by_provider("laya")).id == "triage-assistant"
-
-
 def test_entries_without_the_new_keys_read_as_plain_agents(tmp_path: Path) -> None:
     found = asyncio.run(directory(tmp_path, [agent("old")]).all())
 
