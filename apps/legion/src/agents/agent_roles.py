@@ -93,8 +93,10 @@ def system_prompt_for(caveman: bool = False, roster: Sequence[RosterEntry] = (),
                    "Answer directly when no architect is needed. "
                    "Every submitted brief must stand alone. After results arrive, write the final reply.")
     if agent_spec.current().orchestrator and tool_filter.REVIEW_RESERVED in tool_filter.blocked():
-        prompt += ("\n\nAn independent reviewer will automatically review your completed answer. "
-                   "Do not delegate to Reviewer or say Reviewer is unavailable; prepare the answer for that review.")
+        prompt += ("\n\nAn independent reviewer runs automatically after you finish your answer, and its verdict is "
+                   "added below it. Do not delegate to Reviewer or ask for a review step. Never say that a review did "
+                   "or did not happen or that Reviewer is unavailable, and do not re-check results by hand to make up "
+                   "for it; write only the answer.")
     return f"{prompt}\n\n{CAVEMAN_INSTRUCTIONS}" if caveman else prompt
 
 

@@ -70,6 +70,9 @@ Legion can call `tool_ticket_createTicket`, `tool_ticket_listMyTickets`, `tool_t
 
 ## MCP server
 
+Agents speak with `tool_bard_speak` and list voices with `tool_bard_listVoices`. Both use the Bard tool service as the
+signed-in account, so Ember can play the audio. Outside clients cannot call them.
+
 Legion connects to `/mcp` over Streamable HTTP with a signed service assertion. The tools are
 `tool_stack_add`, `tool_stack_list`, `tool_stack_remove`, and `tool_stack_pin`.
 A call carries a signed requester and a `chat_id` hint. Stronghold verifies the requester
@@ -160,7 +163,7 @@ The personal and global BM25 scores come from separate corpora. Personal files c
 
 Stronghold calls Bard for speech, Scribe for dictation and audio attachments, and Reader for document attachments. Configure these three services in **Stronghold Admin → Tool services**. Stronghold stores one record per service in its `settings.db` table `tool_services`. A record holds `enabled`, a Treasury `service_id`, an ordered list of `{origin_id, header_value?}` references, and a parent `token`. Treasury stores the addresses and lists Stronghold in `used_by`. Admin responses expose token-presence flags. Each request sends `X-Internal-Token` only to its selected origin, using that origin's override when present.
 
-REST calls try the next origin on a connection refusal or connect timeout. A transport failure after a connection may have been made fails the call and puts that origin on a 30-second cooldown. An HTTP reply ends the attempt. File requests use the origin recorded when Stronghold received the file ID. The newest 2,000 mappings live in memory and include the account and service. A missing mapping returns 404, including pre-cutover clips, clips generated through MCP, and mappings lost to eviction or restart. Legion selects its MCP origin separately. If the backing stores are separate, an MCP tool can miss an attachment that Stronghold uploaded to a backup. If a Scribe connection cannot open, a new dictation stream can use the backup. The current stream is never replayed.
+REST calls try the next origin on a connection refusal or connect timeout. A transport failure after a connection may have been made fails the call and puts that origin on a 30-second cooldown. An HTTP reply ends the attempt. File requests use the origin recorded when Stronghold received the file ID. The newest 2,000 mappings live in memory and include the account and service. A missing mapping returns 404, including pre-cutover clips, clips made through a Legion MCP connection straight to Bard, and mappings lost to eviction or restart. Stronghold's own speech tools record the mapping. Legion selects its MCP origin separately. If the backing stores are separate, an MCP tool can miss an attachment that Stronghold uploaded to a backup. If a Scribe connection cannot open, a new dictation stream can use the backup. The current stream is never replayed.
 
 A PDF with no readable text is sent to Reader at upload (110 seconds for upload and parse). The reply's `read` field is
 `reader` with the text, or `pages` when Reader is not configured or cannot read it; the model is then shown the pages.

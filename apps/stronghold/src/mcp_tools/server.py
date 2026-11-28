@@ -19,6 +19,7 @@ from src.mcp_tools.brain_tools import BrainTools
 from src.mcp_tools.proposal_tools import ProposalTools
 from src.mcp_tools.scope import ScopeError, resolve_account, resolve_scope
 from src.mcp_tools.skill_tools import SkillTools
+from src.mcp_tools.speech_tools import SpeechTools
 from src.mcp_tools.stack_tools import StackTools
 from src.mcp_tools.ticket_tools import TicketTools
 from src.mcp_tools.usage_tools import UsageTools
@@ -82,6 +83,7 @@ def build_server(app, host: str) -> FastMCP:
     proposals = ProposalTools(app.state.brain_proposals)
     tickets = TicketTools(app.state.tickets)
     usage_tools = UsageTools(app.state.usage)
+    speech = SpeechTools(app.state.connections, app.state.platform)
 
     @guarded("treasury")
     async def treasury_scope(call, *args):
@@ -263,6 +265,21 @@ def build_server(app, host: str) -> FastMCP:
     ) -> dict[str, Any]:
         """Add up the signed-in user's own token usage by agent, model or day. Report token counts only."""
         return await structured(treasury_account(usage_tools.summary, days, group_by))
+
+    @server.tool(meta={"keywords": ["speak", "say", "read aloud", "tts", "voice", "audio"], "display_label": "Generating speech"},
+                     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False))
+    async def tool_bard_speak(
+        text: Annotated[str, Field(description="The text to speak. Markdown is stripped; code blocks are skipped.", min_length=1)],
+        voice: Annotated[str | None, Field(description="An installed voice name. Omit it for the default voice.", max_length=150)] = None,
+    ) -> dict[str, Any]:
+        """Turn text into spoken audio for the signed-in user. The chat shows a player and a download link, so do not paste a link yourself."""
+        return await run_account(speech.speak, text, voice)
+
+    @server.tool(meta={"keywords": ["voices", "tts", "speech"], "display_label": "Listing voices"},
+                     annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+    async def tool_bard_listVoices() -> dict[str, Any]:
+        """List the installed speech voices. Read-only."""
+        return await run_account(speech.voices)
 
     # FastMCP's validation errors can include the original item text.
     @server._mcp_server.call_tool(validate_input=False)
