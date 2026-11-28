@@ -139,6 +139,33 @@ def test_column_names_match_case_insensitively(registry, table_id):
     assert domain.TableDesk(registry, "alice").filter_rows(table_id, [cond("REGION", "=", "US")]).total_matches == 2
 
 
+def test_computed_aggregate_ranks_orders_and_reports_skipped_rows(registry):
+    csv = b"id,units,price\na,2,4\nb,3,5\nc,2,0\nd,,5\ne,1,2\n"
+    table_id = registry.add("alice", "orders.csv", load_table("orders.csv", csv), len(csv)).id
+    result = domain.TableDesk(registry, "alice").aggregate(
+        table_id,
+        [Measure(column="units", fn="sum", operator="*", second_column="price"),
+         Measure(column="units", fn="mean", operator="/", second_column="price")],
+        group_by=["id"], sort_by="sum(units*price)", limit=2,
+    )
+    assert result.measures == ["sum(units*price)", "mean(units/price)"]
+    assert [(g.keys, g.values) for g in result.groups] == [(["b"], [15, 0.6]), (["a"], [8, 0.5])]
+    assert "Skipped 2 rows" in result.message
+
+
+@pytest.mark.parametrize("fields", [{"operator": "*"}, {"second_column": "price"}])
+def test_computed_measure_requires_both_fields(fields):
+    with pytest.raises(ValueError, match="given together"):
+        Measure(column="units", fn="sum", **fields)
+
+
+def test_computed_measure_requires_numeric_columns(registry, table_id):
+    desk = domain.TableDesk(registry, "alice")
+    for left, right in [("region", "units"), ("units", "sold")]:
+        with pytest.raises(ValueError, match="needs two number columns"):
+            desk.aggregate(table_id, [Measure(column=left, fn="count", operator="+", second_column=right)])
+
+
 def test_aggregate_groups_and_sorts_descending_by_the_first_measure(registry, table_id):
     result = domain.TableDesk(registry, "alice").aggregate(table_id, [Measure(column="units", fn="sum")], group_by=["region"])
 
