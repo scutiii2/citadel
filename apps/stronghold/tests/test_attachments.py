@@ -425,6 +425,31 @@ def test_a_pdf_with_text_never_goes_to_reader(client: TestClient, armory, tools,
     assert not tools["reader"].requests
 
 
+@pytest.mark.asyncio
+async def test_scribe_timeout_logs_safe_reason(caplog) -> None:
+    from src.attachments.reading import transcribe_with_scribe
+
+    class TimedOut:
+        async def post_file(self, *args):
+            raise TimeoutError("private audio and token")
+
+    assert await transcribe_with_scribe(TimedOut(), ".mp3", b"private audio") is None
+    assert "status timeout" in caplog.text
+    assert "private audio" not in caplog.text and "token" not in caplog.text
+
+
+def test_failed_scribe_transcription_logs_only_safe_reason(client: TestClient, armory, tools, caplog) -> None:
+    armory.handler = armory_files
+    tools["scribe"].handler = lambda r: httpx.Response(400, json={"message": "private transcript and token"})
+
+    response = post(client, "file", "voice.mp3", b"ID3")
+
+    assert response.json()["read"] == "listen"
+    assert "status 400" in caplog.text
+    assert "private transcript and token" not in caplog.text
+    assert "ID3" not in caplog.text
+
+
 def test_audio_is_transcribed_by_scribe_at_upload(client: TestClient, armory, tools, platform) -> None:
     armory.handler = armory_files
     tools["scribe"].handler = lambda r: httpx.Response(200, json={"text": "spoken words", "duration_s": 2.0})
