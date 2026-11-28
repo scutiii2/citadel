@@ -114,7 +114,7 @@ def test_a_turn_shows_images_to_user_facing_agents_and_keeps_them_on_trusted_gat
     monkeypatch.setattr(agent_config, "_PROVIDER_MODULE",
                         SimpleNamespace(run_chat=provider, DEFAULT_MODEL="m"))
 
-    async def no_route(*_args):
+    async def no_route(*_args, **_kwargs):
         return None, None, ""
 
     monkeypatch.setattr(agent_config.router_routing, "route_turn", no_route)

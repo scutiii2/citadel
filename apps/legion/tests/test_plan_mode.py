@@ -193,6 +193,20 @@ def test_plan_mode_keeps_runtime_recall_and_asks_the_router_first(monkeypatch, p
     assert provider.run_chat.call_args.args[0] == "skills and memory question"
 
 
+@pytest.mark.parametrize("decision,allow", [(False, True), (True, False), (None, False)])
+def test_review_classification_controls_direct_routing(monkeypatch, plan_spec, decision, allow, caplog):
+    monkeypatch.setattr(agent_config.review_enforcement, "requested", AsyncMock(return_value=decision))
+    route = AsyncMock(return_value=(None, None, ""))
+    monkeypatch.setattr(agent_config.router_routing, "route_turn", route)
+    monkeypatch.setattr(agent_config.review_enforcement, "finish", AsyncMock(return_value="reviewed"))
+    monkeypatch.setattr(agent_config, "_PROVIDER_MODULE", SimpleNamespace(
+        run_chat=AsyncMock(return_value=ChatResult(response="ok")), DEFAULT_MODEL="model"))
+    result = asyncio.run(agent_config.run_chat("private question", []))
+    assert route.call_args.kwargs["allow_dispatch"] is allow
+    if decision is None:
+        assert result.response == "ok" and "undecided" in caplog.text and "private question" not in caplog.text
+
+
 def test_architect_does_not_enter_generic_provider_loop(monkeypatch, plan_spec):
     from src.agents.roles.architect import pipeline, registry
     monkeypatch.setattr(agent_spec, "_current", replace(plan_spec, role="architect", entry=False, kind="code"))

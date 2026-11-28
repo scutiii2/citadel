@@ -248,9 +248,11 @@ async def run_chat(
             from src.tools.mcp_client import mcp_upstream
 
             await mcp_upstream.prefetch_private(private)
-        # Router may select the model tier; the orchestrator always receives the turn.
+        review_requested = await review_enforcement.requested(question, history) if depth == 0 and spec.orchestrator else False
+        if review_requested is None:
+            _log.warning("Review request classification was undecided; using orchestrator")
         routed, routed_tier, auto_note = await router_routing.route_turn(
-            question, history, on_event, request_id, depth, model_tier)
+            question, history, on_event, request_id, depth, model_tier, allow_dispatch=review_requested is False)
         if routed is not None:
             routed.delegated_usage = delegated_usage
             return routed
@@ -265,7 +267,6 @@ async def run_chat(
         )
         if auto_note:
             resolution = dataclasses.replace(resolution, note="; ".join(n for n in (auto_note, resolution.note) if n))
-        review_requested = await review_enforcement.requested(question, history) if depth == 0 and spec.orchestrator else False
         provider_question = question
         switches: list[dict[str, str]] = []
         if depth == 0 and agent_spec.current().memory_recall:
@@ -330,14 +331,10 @@ async def run_chat(
             turn_effects.reset(effects_token)
             images.reset(images_token)
         if review_requested is True:
-            result.response = await review_enforcement.finish(question, history, result.response, on_event, request_id, depth)
+            if not review_enforcement.already_reviewed(result):
+                result.response = await review_enforcement.finish(question, history, result.response, on_event, request_id, depth)
             if on_event:
                 await on_event({"type": "token", "text": result.response})
-        elif review_requested is None:
-            warning = "\n\nCould not determine whether independent review was requested; no review was enforced."
-            result.response += warning
-            if on_event:
-                await on_event({"type": "token", "text": warning})
         result.delegated_usage = delegated_usage
         if switches:
             result.gateway_switches = [*switches, *result.gateway_switches]

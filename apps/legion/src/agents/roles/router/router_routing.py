@@ -8,9 +8,9 @@ from src.agents import agent_routing, agent_spec
 from src.agents.roles.orchestrator import auto_route, context_summarizer, delegation
 from src.agents.roles.router import router_client
 from src.agents.roles.router.router_contract import RouteCandidate, RouteRequest, RouteTier
-from src.runtime import counters
+from src.runtime import approvals, counters
 from src.providers import cancellation, model_tiers
-from src.providers.base_provider import ChatCancelled, step_event
+from src.providers.base_provider import ChatCancelled, ChatResult, ToolCallRecord, dispatch_with_progress, step_event
 
 
 def candidate(entry):
@@ -29,7 +29,7 @@ def _summary(result, chosen, tier, roster, spec):
     return text
 
 
-async def route_turn(question, history, on_event, request_id, depth, explicit_tier=None):
+async def route_turn(question, history, on_event, request_id, depth, explicit_tier=None, *, allow_dispatch=True):
     spec = agent_spec.current()
     if depth or not spec.entry or not spec.orchestrator or spec.internal_role:
         return None, None, ""
@@ -52,7 +52,7 @@ async def route_turn(question, history, on_event, request_id, depth, explicit_ti
         tiers=[RouteTier(tier=t.tier, id=t.id, use_for=t.use_for) for t in model_tiers.own_tiers()])
     request = RouteRequest(subject=subject, candidates=[candidate(e) for e in roster], entry=entry,
         explicit_tier=explicit_tier, request_id=request_id or uuid4().hex,
-        choose_agent=False,  # Any phrasing can request multi-agent work; the orchestrator must see every turn.
+        choose_agent=allow_dispatch and not approvals.current().needs_approval(delegation.TOOL_NAME),
         choose_tier=not explicit_tier and not (history and not brief and len(question.strip()) < 20))
     step_id = f"routing-{uuid4().hex[:8]}"
     if on_event:
@@ -68,8 +68,8 @@ async def route_turn(question, history, on_event, request_id, depth, explicit_ti
                 rows[0]["routing"]["trace"] = result.trace
         delegation.record_usage(rows)
     tier = result.model_tier if result and request.choose_tier and not result.size.uncertain else None
-    chosen = None
-    logging.getLogger(__name__).info("Router decision: orchestrator; tier=%s", tier)
+    chosen = result.agent.choice if result and request.choose_agent else None
+    logging.getLogger(__name__).info("Router decision: agent=%s choose_agent=%s tier=%s", chosen, request.choose_agent, tier)
     counters.add("router.turns")
     if result is None:
         counters.add("router.unavailable")
@@ -84,4 +84,33 @@ async def route_turn(question, history, on_event, request_id, depth, explicit_ti
     if result is None:
         return None, None, ""
     note = f"router tier: {result.size.choice} -> {tier}" if tier else ""
-    return None, tier, note
+    if not request.choose_agent or result.agent.uncertain or chosen in (None, "none"):
+        return None, tier, note
+    current = auto_route.routable(await agent_routing.roster_for())
+    target = next((e for e in current if e.id == chosen and any(c.id == e.id for c in request.candidates)), None)
+    if target is None:
+        return None, None, ""
+    if tier and tier not in {t.tier for t in target.tiers}:
+        tier = None
+    counters.add("router.dispatched")
+    arguments = {"agent_id": target.id, "question": auto_route._handoff(question, history)}
+    if selected_tier := explicit_tier or tier:
+        arguments["model_tier"] = selected_tier
+    step_id = f"route-{uuid4().hex[:8]}"
+    if on_event:
+        await on_event(step_event("step_start", id=step_id, tool=delegation.TOOL_NAME,
+                                 label=f"Asking {target.label}", arguments=arguments))
+    try:
+        text = await dispatch_with_progress(delegation.dispatch, on_event, step_id, arguments, depth)
+        ok = True
+    except ChatCancelled:
+        raise
+    except Exception:
+        text, ok = f"I sent this to {target.label}, but it could not finish. Please check that agent's status.", False
+    if on_event:
+        await on_event(step_event("step_end", id=step_id, ok=ok, result=text))
+        await on_event(step_event("token", text=text))
+    return ChatResult(response=text, tools_used=[delegation.TOOL_NAME],
+        tool_calls=[ToolCallRecord(name=delegation.TOOL_NAME, arguments=arguments, result=text)],
+        input_tokens=0, output_tokens=0, total_tokens=0, model_executed=False,
+        model_note=f"router sent request to {target.label}"), tier, note

@@ -95,7 +95,7 @@ def test_a_turn_asks_for_transcripts_and_a_secret_in_them_keeps_it_on_trusted_ga
 
     monkeypatch.setattr(agent_config, "_PROVIDER_MODULE", SimpleNamespace(run_chat=provider, DEFAULT_MODEL="m"))
 
-    async def no_route(*_args):
+    async def no_route(*_args, **_kwargs):
         return None, None, ""
 
     monkeypatch.setattr(agent_config.router_routing, "route_turn", no_route)

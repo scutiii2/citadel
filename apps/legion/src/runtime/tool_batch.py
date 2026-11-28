@@ -129,7 +129,7 @@ class ToolRound:
         return outcome
 
     def _record(self, call: Call, outcome: Outcome) -> None:
-        self.tool_calls.append(ToolCallRecord(name=call.name, arguments=call.arguments, result=outcome.text))
+        self.tool_calls.append(ToolCallRecord(name=call.name, arguments=call.arguments, result=outcome.text, ok=outcome.ok))
 
     async def _run_one(self, call: Call) -> Outcome:
         await self._start(call)

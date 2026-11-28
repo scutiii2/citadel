@@ -1,6 +1,7 @@
 """Detect requests for independent review and enforce a separate reviewer call."""
 from __future__ import annotations
 
+import re
 from uuid import uuid4
 
 import anyio.to_thread
@@ -16,9 +17,15 @@ from src.runtime import approvals
 async def requested(question: str, history: list[dict]) -> bool | None:
     """Return None when the decision service cannot decide; never log the subject."""
     config = settings.settings()
-    subject = auto_route._subject(question, history, config.max_input_chars)
-    if len(question) > config.max_input_chars or len(subject) > config.max_input_chars:
-        return None
+    question = re.sub(r"\[\[ATTACHMENT\b[^\]]*\]\].*?\[\[/ATTACHMENT\]\]", "", question, flags=re.DOTALL)
+    previous = re.sub(r"\[\[ATTACHMENT\b[^\]]*\]\].*?\[\[/ATTACHMENT\]\]", "", auto_route._last_assistant(history), flags=re.DOTALL)
+    prefix = f"Previous assistant message: {previous[-300:]}\n" if previous else ""
+    prefix += "User message: "
+    limit = max(0, config.max_input_chars - len(prefix))
+    if len(question) > limit:
+        start = (limit + 1) // 2
+        question = question[:start] + (question[-(limit - start):] if limit > start else "")
+    subject = (prefix + question)[-config.max_input_chars:]
     try:
         choice = await anyio.to_thread.run_sync(lambda: strategy.ask_choice(
             subject,
@@ -33,6 +40,20 @@ async def requested(question: str, history: list[dict]) -> bool | None:
     if choice.confidence < config.auto_route.min_confidence or choice.choice not in {"review", "ordinary"}:
         return None
     return choice.choice == "review"
+
+
+def already_reviewed(result) -> bool:
+    """Only count a successful reviewer that received a draft or an earlier successful result."""
+    outputs = []
+    for call in result.tool_calls:
+        arguments = call.arguments if isinstance(call.arguments, dict) else {}
+        if call.name == delegation.TOOL_NAME and arguments.get("agent_id") == "reviewer":
+            brief = arguments.get("question")
+            if call.ok and isinstance(brief, str) and any(text and text in brief for text in [*outputs, result.response]):
+                return True
+        elif call.ok and isinstance(call.result, str) and call.result.strip():
+            outputs.append(call.result)
+    return False
 
 
 async def finish(question: str, history: list[dict], draft: str, on_event, request_id: str | None, depth: int) -> str:

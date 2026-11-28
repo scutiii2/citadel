@@ -170,6 +170,7 @@ class ToolCallRecord:
     name: str
     arguments: dict[str, Any]
     result: str
+    ok: bool = True
 
 
 @dataclass

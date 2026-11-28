@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from src.agents.roles.orchestrator import review_enforcement as review
-from src.providers.base_provider import ChatCancelled
+from src.providers.base_provider import ChatCancelled, ChatResult, ToolCallRecord
 from src.providers.decision.contract import DecisionError
 
 
@@ -15,6 +15,32 @@ def test_classifier_understands_decision_and_preserves_uncertainty(monkeypatch):
     assert asyncio.run(review.requested("Have someone else assess this", [])) is True
     monkeypatch.setattr(review.strategy, "ask_choice", lambda *a, **k: (_ for _ in ()).throw(DecisionError("unavailable")))
     assert asyncio.run(review.requested("Have someone else assess this", [])) is None
+
+
+def test_classifier_removes_attachments_and_keeps_question_ends(monkeypatch):
+    monkeypatch.setattr(review.settings, "settings", lambda: SimpleNamespace(max_input_chars=100, timeout_seconds=3,
+                                                                       auto_route=SimpleNamespace(min_confidence=60)))
+    monkeypatch.setattr(review.router_list, "router_models", lambda: ("local",))
+    seen = []
+    def choose(subject, *args, **kwargs):
+        seen.append(subject)
+        return SimpleNamespace(choice="review", confidence=90)
+    monkeypatch.setattr(review.strategy, "ask_choice", choose)
+    question = 'START ' + ('x' * 200) + ' [[ATTACHMENT filename="f" chars="3" truncated="false"]]SECRET[[/ATTACHMENT]] END'
+    assert asyncio.run(review.requested(question, [])) is True
+    assert len(seen[0]) <= 100 and "START" in seen[0] and "END" in seen[0] and "SECRET" not in seen[0]
+
+
+def test_only_successful_reviewer_with_prior_result_counts():
+    worker = ToolCallRecord("delegate_to_agent", {"agent_id": "analyst"}, "total is 123")
+    reviewer = ToolCallRecord("delegate_to_agent", {"agent_id": "reviewer", "question": "Check total is 123"}, "correct")
+    result = ChatResult(response="final", tool_calls=[worker, reviewer])
+    assert review.already_reviewed(result)
+    reviewer.ok = False
+    assert not review.already_reviewed(result)
+    reviewer.ok = True
+    reviewer.arguments["question"] = "Check this"
+    assert not review.already_reviewed(result)
 
 
 def test_review_runs_after_draft_and_emits_step(monkeypatch):
