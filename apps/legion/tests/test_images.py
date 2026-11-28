@@ -100,7 +100,7 @@ def test_a_turn_shows_images_to_user_facing_agents_and_keeps_them_on_trusted_gat
     monkeypatch.setattr(mcp_upstream, "fetch_image", lambda *_: ("image/png", "QUJD"))
     monkeypatch.setattr(confidentiality, "has_untrusted_gateway", lambda: True)
 
-    async def no_check(*_args):
+    async def no_check(*_args, **_kwargs):
         return None
 
     monkeypatch.setattr(confidentiality, "protect_turn", no_check)

@@ -22,6 +22,7 @@ from tests.roster import write_roster
 @pytest.fixture(autouse=True)
 def _no_cooldowns():
     cooldown.reset()
+    confidentiality._public.clear()
     yield
     cooldown.reset()
 
@@ -104,6 +105,31 @@ def test_the_check_fails_closed(monkeypatch):
     monkeypatch.setattr(agent_registry, "get_agent", lambda agent_id: None)  # checker missing or disabled
     assert asyncio.run(real_is_confidential("hello")) is True
     assert asyncio.run(real_is_confidential("   ")) is False
+
+
+def test_a_long_text_is_read_whole_and_a_public_part_is_asked_once(monkeypatch):
+    reply = _checker(monkeypatch, {"choice": "public", "uncertain": False})
+    text = "".join(f"line {number}\n" for number in range(1500))
+    assert 12_000 < len(text) < 15_200
+    assert asyncio.run(real_is_confidential(text)) is False
+    sent = [json.loads(call.args[2]["question"])["text"] for call in reply.call_args_list]
+    assert len(sent) == 4 and all(f"line {number}\n" in "".join(sent) for number in (0, 700, 1499))
+    assert asyncio.run(real_is_confidential(text, "a new message")) is False
+    assert reply.await_count == 5
+
+
+def test_a_secret_in_the_middle_is_found_and_a_text_too_long_to_read_is_not_sent(monkeypatch):
+    async def answer(url, name, arguments):
+        secret = "hunter2" in json.loads(arguments["question"])["text"]
+        verdict = {"choice": "confidential" if secret else "public", "uncertain": False}
+        return {"response": json.dumps({"answers": {"verdict": verdict}})}
+
+    reply = _checker(monkeypatch)
+    reply.side_effect = answer
+    assert asyncio.run(real_is_confidential("a " * 4000 + "password hunter2 " + "b " * 4000)) is True
+    reply.reset_mock()
+    assert asyncio.run(real_is_confidential("x" * (confidentiality.MAX_CHARS + 1))) is True
+    reply.assert_not_awaited()
 
 
 def test_tool_results_are_checked_only_while_an_untrusted_gateway_could_get_them(monkeypatch):
@@ -218,7 +244,14 @@ def test_a_confidential_turn_skips_untrusted_decision_gateways_and_refuses_when_
         confidentiality.reset(token)
 
 
-def test_recall_and_private_extensions_mark_the_turn_when_an_untrusted_gateway_could_get_it(monkeypatch):
+@pytest.mark.parametrize("note,history,expected", [
+    ("note: my bank pin is 1234", [], True),
+    ("note: I like tea", [], False),
+    ("note: I like tea", [{"role": "user", "content": "my bank pin is 1234"},
+                          {"role": "assistant", "content": "ok"}, {"role": "user", "content": "thanks"},
+                          {"role": "assistant", "content": "welcome"}], True),
+])
+def test_recalled_notes_and_older_messages_mark_the_turn_only_when_they_hold_a_secret(monkeypatch, note, history, expected):
     from types import SimpleNamespace
     from unittest.mock import MagicMock
 
@@ -226,7 +259,9 @@ def test_recall_and_private_extensions_mark_the_turn_when_an_untrusted_gateway_c
     from src.agents.roles.orchestrator import memory_recall
 
     _agent_spec(monkeypatch, "omniroute", "claude")
-    monkeypatch.setattr(memory_recall, "with_recall", AsyncMock(return_value="note: my bank pin is 1234\n\nquestion"))
+    monkeypatch.setattr(confidentiality, "is_confidential",
+                        AsyncMock(side_effect=lambda *texts: any("bank pin" in text for text in texts)))
+    monkeypatch.setattr(memory_recall, "with_recall", AsyncMock(return_value=f"{note}\n\nquestion"))
     monkeypatch.setattr(agent_config.agent_spec, "_current", __import__("dataclasses").replace(agent_config.agent_spec.current(), memory_recall=True))
     seen = []
 
@@ -237,5 +272,5 @@ def test_recall_and_private_extensions_mark_the_turn_when_an_untrusted_gateway_c
 
     monkeypatch.setattr(agent_config, "_PROVIDER_MODULE", SimpleNamespace(run_chat=run_chat, DEFAULT_MODEL="m"))
     monkeypatch.setattr(agent_config.router_routing, "route_turn", AsyncMock(return_value=(None, None, "")))
-    asyncio.run(agent_config.run_chat("question", []))
-    assert seen == [True]
+    asyncio.run(agent_config.run_chat("question", history))
+    assert seen == [expected]

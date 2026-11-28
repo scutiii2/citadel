@@ -70,16 +70,16 @@ def test_the_transcriber_never_answers_without_audio(monkeypatch):
 @pytest.mark.parametrize("delegable,blocked,asked", [
     (True, [], [["f"]]), (False, [], []), (True, [images.TOOL_NAME], []),
 ])
-def test_a_turn_asks_for_transcripts_and_stays_on_trusted_gateways(monkeypatch, delegable, blocked, asked):
+def test_a_turn_asks_for_transcripts_and_a_secret_in_them_keeps_it_on_trusted_gateways(monkeypatch, delegable, blocked, asked):
     spec = replace(agent_spec.current(), delegable=delegable, memory_recall=False, skill_recall=False,
                    skill_learning=False)
     monkeypatch.setattr(agent_spec, "_current", spec)
     monkeypatch.setattr(confidentiality, "has_untrusted_gateway", lambda: True)
 
-    async def no_check(*_args):
-        return None
+    async def holds_secret(*texts):
+        return any("words" in text for text in texts)
 
-    monkeypatch.setattr(confidentiality, "protect_turn", no_check)
+    monkeypatch.setattr(confidentiality, "is_confidential", holds_secret)
     calls = []
 
     async def add(question, file_ids):
