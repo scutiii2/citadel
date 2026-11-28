@@ -97,6 +97,18 @@ def test_a_call_needing_approval_is_not_run_beside_others(monkeypatch):
     assert asked == ["read_b"] and peak[0] == 1
 
 
+def test_describe_failure_step_and_log_do_not_expose_error_data(caplog):
+    events = []
+    def dispatch(name, arguments, depth):
+        raise RuntimeError("private file content")
+    runner, _, _ = make_round(dispatch, events)
+    asyncio.run(runner.run([Call("1", "tool_tables_describe", {"table_id": "f_private"})]))
+    step = next(event for event in events if event["type"] == "step_end")
+    assert "tool_tables_describe" in step["result"] and "file_id" in step["result"]
+    assert "tool_tables_describe" in caplog.text and "file_id" in caplog.text
+    assert "private" not in caplog.text and "private" not in step["result"]
+
+
 def test_a_failing_call_is_reported_and_does_not_stop_its_neighbour():
     def dispatch(name, arguments, depth):
         if name == "read_a":

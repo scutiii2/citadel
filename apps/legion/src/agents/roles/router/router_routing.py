@@ -1,6 +1,7 @@
 """Entry-turn routing orchestration; Router recommends, Legion authorizes and dispatches."""
 from __future__ import annotations
 
+import logging
 from uuid import uuid4
 
 from src.agents import agent_routing, agent_spec
@@ -68,6 +69,8 @@ async def route_turn(question, history, on_event, request_id, depth, explicit_ti
         delegation.record_usage(rows)
     tier = result.model_tier if result and request.choose_tier and not result.size.uncertain else None
     chosen = result.agent.choice if result else None
+    logging.getLogger(__name__).info("Router decision: agent=%s uncertain=%s choose_agent=%s tier=%s",
+                                     chosen, result.agent.uncertain if result else True, request.choose_agent, tier)
     counters.add("router.turns")
     if result is None:
         counters.add("router.unavailable")

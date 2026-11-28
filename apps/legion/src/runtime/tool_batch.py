@@ -12,6 +12,7 @@ approval) runs alone, in order, so a write never overlaps a neighbour and approv
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -105,6 +106,12 @@ class ToolRound:
     async def _finish(self, call: Call, outcome: Outcome) -> Outcome:
         if isinstance(outcome.text, FailedToolText):
             outcome.ok = False
+        if call.name == "tool_tables_describe" and not outcome.ok:
+            value = call.arguments.get("table_id") if isinstance(call.arguments, dict) else None
+            kind = "file_id" if isinstance(value, str) and value.startswith("f_") else "table_id"
+            message = f"{call.name} failed ({kind}): tool execution failed; details withheld for privacy."
+            logging.getLogger(__name__).warning(message)
+            outcome.shown = message
         if isinstance(outcome.text, NumberedFailureText):
             self.guard.note_result(call.name, call.arguments, outcome.text)
         await self._emit("step_end", id=call.id, ok=outcome.ok, result=outcome.shown or outcome.text)

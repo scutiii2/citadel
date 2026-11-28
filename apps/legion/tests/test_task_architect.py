@@ -79,6 +79,17 @@ def test_invalid_plans_are_refused(spec, bad, message):
         registry.KINDS["task"].parse_plan(bad, spec)
 
 
+def test_units_limit_is_in_prompt_and_rejection_logs_only_shape(spec, caplog):
+    handler = registry.KINDS["task"]
+    prompt = handler.plan_prompt("brief", "", spec)
+    assert f"1 to {spec.limits.max_units}" in prompt
+    assert "group" in prompt.lower()
+    with pytest.raises(ValueError, match="units must contain"):
+        handler.parse_plan(json.dumps({"units": ["private data"] * (spec.limits.max_units + 1)}), spec)
+    assert "list" in caplog.text and str(spec.limits.max_units + 1) in caplog.text
+    assert "private data" not in caplog.text
+
+
 def test_plan_prompt_lists_only_registered_workers(monkeypatch, spec):
     monkeypatch.setattr(agent_registry, "get_agent",
                         lambda key: {"focus": f"{key} focus"} if key == "mathematician" else None)

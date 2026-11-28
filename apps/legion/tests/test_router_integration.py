@@ -24,6 +24,15 @@ def setup(monkeypatch, response):
     return decide
 
 
+def test_routing_decision_is_logged_without_question(monkeypatch, caplog):
+    import logging
+    setup(monkeypatch, RouteResponse(policy_revision="x", agent=DecisionOutcome(choice="ops", uncertain=False)))
+    monkeypatch.setattr(delegation, "dispatch", lambda args, depth: "done")
+    with caplog.at_level(logging.INFO):
+        asyncio.run(router_routing.route_turn("private question", [], None, "r", 0))
+    assert "ops" in caplog.text and "private question" not in caplog.text
+
+
 def test_uncertain_agent_with_settled_size_uses_ember_tier(monkeypatch):
     setup(monkeypatch, RouteResponse(policy_revision="x", agent=DecisionOutcome(reason="uncertain"),
         size=DecisionOutcome(choice="large", uncertain=False), model_tier="standard"))

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from dataclasses import asdict
 
@@ -52,7 +53,8 @@ class TaskArchitect:
 
     def plan_prompt(self, brief: str, prefetch: str, spec: AgentSpec) -> str:
         return (
-            "Plan how specialist agents answer the brief. Return ONLY a JSON object with a units list. "
+            f"Plan how specialist agents answer the brief. Return ONLY a JSON object with a units list of 1 to {spec.limits.max_units} entries. "
+            "If there are more parts, group related parts into units while preserving every part. "
             "Each unit needs id, agent, spec, depends_on, effect, tier_hint. agent must be one id from the "
             "workers list, chosen by what it is for. Use one unit when one specialist covers the brief; add "
             "more only when the work has separate parts or one result feeds the next. "
@@ -77,6 +79,8 @@ class TaskArchitect:
             raise ValueError("plan must be a JSON object with units only")
         entries = raw["units"]
         if not isinstance(entries, list) or not 1 <= len(entries) <= spec.limits.max_units:
+            logging.getLogger(__name__).warning("Rejected units: type=%s length=%s", type(entries).__name__,
+                                                len(entries) if isinstance(entries, (list, dict, str)) else None)
             raise ValueError(f"units must contain 1 to {spec.limits.max_units} entries")
         units = []
         for index, entry in enumerate(entries):
