@@ -175,3 +175,27 @@ def test_plan_prompt_keeps_table_arithmetic_with_the_analyst():
 
     assert "belongs to data-analyst" in prompt("data-analyst", "mathematician")
     assert "belongs to data-analyst" not in prompt("mathematician")
+
+
+def _registered_elsewhere(*ids):
+    """Another process's registrations: written to the shared file, this process's copy untouched."""
+    agent_registry._CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    agent_registry._write(agent_registry._CONFIG_PATH, [
+        {"id": key, "label": key, "url": f"http://{key}/mcp", "role": "specialist", "focus": f"{key} focus"}
+        for key in ids])
+
+
+def test_a_worker_that_started_after_the_architect_is_planned_with(spec):
+    _registered_elsewhere("mathematician")
+    result, prompts = run(spec, [plan()], lambda *a, **k: "42")
+    assert "mathematician focus" in prompts[0] and result.response == "42"
+
+
+def test_no_running_worker_is_reported_without_asking_the_model(spec):
+    _registered_elsewhere("task-architect")
+
+    def never(*args, **kwargs):
+        raise AssertionError("must not dispatch")
+
+    with pytest.raises(pipeline.ArchitectError, match="running yet"):
+        run(spec, [], never)

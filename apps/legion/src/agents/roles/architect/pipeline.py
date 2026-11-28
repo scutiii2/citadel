@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import anyio.to_thread
 
-from src.agents import agent_events
+from src.agents import agent_events, agent_registry
 from src.agents.agent_spec import AgentSpec
 from src.agents.roles.architect import registry
 from src.agents.roles.architect.executor import DagExecutor, call_worker
@@ -85,6 +85,11 @@ async def run(spec: AgentSpec, brief: str, complete: Callable[[str], ChatResult]
                 except Exception as error:
                     _log.warning("Architect prefetch failed: %s", error)
             _check(request_id)
+            # Workers are other processes: one that registered after this one started is only in the shared file.
+            await anyio.to_thread.run_sync(agent_registry.reload, abandon_on_cancel=True)
+            if (agent_registry.all_agents() and spec.workers
+                    and not any(agent_registry.get_agent(worker) for worker in spec.workers)):
+                raise RuntimeError("No specialist for this request is running yet. Try again in a moment.")
             prompt = handler.plan_prompt(brief, prefetch, spec) + f"\nMaximum units: {spec.limits.max_units}."
             for attempt in range(2):
                 answer = await interpret(prompt)
