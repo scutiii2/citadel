@@ -211,6 +211,19 @@ def test_the_admin_lookup_and_clear_do_not_return_tokens(client, as_service, mon
     assert "parent" not in removed.text
 
 
+def test_scribe_unready_health_fails_connection_test(client, tools, as_service):
+    ToolStore(client.app.state.settings.data_dir / "settings.db").put(
+        "scribe", {"enabled": True, "service_id": "s", "token": "parent", "origins": [{"origin_id": "scribe"}]})
+    tools["scribe"].handler = lambda request: httpx.Response(200, json={"ok": True, "ready": False})
+
+    result = as_service("portcullis").post("/admin/tool-services/scribe/test").json()
+
+    assert result["ok"] is False
+    assert result["origins"][0]["code"] == "NOT_READY"
+    assert "speech engine" in result["origins"][0]["message"]
+    assert [request.url.path for request in tools["scribe"].requests] == ["/health"]
+
+
 def test_the_admin_probes_the_saved_origin_without_returning_the_token(client, tools, as_service):
     seed(client.app.state)
     seen = []
