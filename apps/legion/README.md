@@ -487,7 +487,8 @@ when the agent has none. An image that expired (Armory keeps uploads for an hour
 the model as unavailable. A gateway without image support refuses the turn. Images are sent again on each follow-up turn,
 and the context estimate counts about 1,600 tokens for each.
 
-A PDF without readable text is named as `[File file_id: <id> | pdf | <n> pages | scan | ...]`. Legion then fetches its
+A PDF whose pages are wanted is named as `[File file_id: <id> | pdf | <n> pages | scan | ...]`; ember marks every stored
+PDF this way, with or without readable text. Legion then fetches its
 pages through the same tool, at most 10 pages per turn in total (newest file first, from page 1), apart from the four
 image slots. The model is told which pages it cannot see. The rules above for images apply to these pages.
 
