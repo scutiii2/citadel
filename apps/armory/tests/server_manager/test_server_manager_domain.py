@@ -210,7 +210,7 @@ def test_the_log_is_offered_as_a_download_to_the_asker(requester):
     got = requester.store.get(download_id, "alice")
     assert got is not None and got.data.startswith(b"2026-01-01T00:00:00Z started")
     assert requester.store.get(download_id, "bob") is None
-    assert "2 lines" in result.message and "10 minutes" in result.message
+    assert "2 lines" in result.message and "60 minutes" in result.message
 
 
 def test_the_default_is_five_hundred_lines(requester):
