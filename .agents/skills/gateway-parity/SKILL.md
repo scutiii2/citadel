@@ -11,7 +11,7 @@ Legion runs its own copy of both gateways in `apps/legion/src/gateway/{conversat
 
 | Standalone | Legion copy |
 |---|---|
-| `service.py`, `store.py`, `contract.py`, `presets.py`, `failure.py`, `errors.py` | same names |
+| `service.py`, `store.py`, `contract.py`, `tool_schema.py`, `presets.py`, `failure.py`, `errors.py` | same names |
 | `gateways/*.py` (adapters) | `gateways/*.py` |
 | `answers.py`, `cache.py` (decision only) | same names |
 | `config.py`, `options.py`, `runtime.py` | `settings.py`: only the limits (`Settings` dataclass); no env, no admin-editable options |

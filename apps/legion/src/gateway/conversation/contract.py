@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from src.gateway.conversation.errors import GatewayError
-from src.providers.tool_schema import model_schema
+from src.gateway.conversation.tool_schema import model_schema
 
 TIERS = ("light", "standard", "heavy", "extreme")
 TOP = {"gateway", "model", "tier", "system", "messages", "tools", "tool_choice", "schema", "reasoning", "max_tokens",

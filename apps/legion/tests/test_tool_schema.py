@@ -1,6 +1,6 @@
 from copy import deepcopy
 
-from src.providers.tool_schema import model_schema
+from src.gateway.conversation.tool_schema import model_schema
 
 
 def test_model_schema_removes_ui_hints_only_from_schema_nodes():

@@ -21,7 +21,7 @@ from src.providers.turn_guard import TurnStopped
 from src.agents import agent_routing, agent_spec
 from src.agents.roles.orchestrator import ask_user, delegation, plan, plan_runner, submit_plan
 from src.providers.gateway_failover import GatewayRoute, classify
-from src.providers.tool_schema import model_schema
+from src.gateway.conversation.tool_schema import model_schema
 
 from src.runtime import approvals, questions
 from src.runtime import confidentiality, images, run_tools
