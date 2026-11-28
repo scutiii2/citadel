@@ -18,7 +18,7 @@ import anyio
 from dotenv import dotenv_values
 
 from src.agents import agent_spec
-from src.agents.roles.orchestrator import auto_route, delegation, memory_recall, skill_recall, skill_reflection
+from src.agents.roles.orchestrator import auto_route, delegation, memory_recall, review_enforcement, skill_recall, skill_reflection
 from src.agents.roles.router import router_routing
 from src.agents.roles.orchestrator import plan as plan_policy
 
@@ -265,6 +265,7 @@ async def run_chat(
         )
         if auto_note:
             resolution = dataclasses.replace(resolution, note="; ".join(n for n in (auto_note, resolution.note) if n))
+        review_requested = await review_enforcement.requested(question, history) if depth == 0 and spec.orchestrator else False
         provider_question = question
         switches: list[dict[str, str]] = []
         if depth == 0 and agent_spec.current().memory_recall:
@@ -292,9 +293,13 @@ async def run_chat(
             provider_question = await transcripts.add(provider_question, audio_files)
             await confidentiality.protect_turn(provider_question[heard_from:], "audio")
         images_token = images.bind(attached)
+        async def draft_event(event):
+            if on_event and event.get("type") != "token":
+                await on_event(event)
+        provider_events = draft_event if review_requested is True and on_event else on_event
         async def call(module: Any, model: str | None) -> ChatResult:
             if inspect.iscoroutinefunction(module.run_chat):
-                return await module.run_chat(provider_question, history, model, request_id, depth, on_event=on_event, caveman=caveman)
+                return await module.run_chat(provider_question, history, model, request_id, depth, on_event=provider_events, caveman=caveman)
             # Phase 1: openai_provider is still sync - run it off the event
             # loop thread so a slow completion doesn't block other requests
             # this ai_agent process is serving. on_event is dropped here on
@@ -324,6 +329,15 @@ async def run_chat(
         finally:
             turn_effects.reset(effects_token)
             images.reset(images_token)
+        if review_requested is True:
+            result.response = await review_enforcement.finish(question, history, result.response, on_event, request_id, depth)
+            if on_event:
+                await on_event({"type": "token", "text": result.response})
+        elif review_requested is None:
+            warning = "\n\nCould not determine whether independent review was requested; no review was enforced."
+            result.response += warning
+            if on_event:
+                await on_event({"type": "token", "text": warning})
         result.delegated_usage = delegated_usage
         if switches:
             result.gateway_switches = [*switches, *result.gateway_switches]
