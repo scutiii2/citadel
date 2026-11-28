@@ -79,16 +79,19 @@ async def test_table_mcp_identity_and_complete_progress_records(capability, monk
         events.append(json.loads(message))
     monkeypatch.setattr(Context, "report_progress", progress)
     token = identity_context._username.set("alice")
+    uid_token = identity_context._uid.set("u-1")
     try:
         args = {"equation": "y=2*x", "data": {"table_id": attached.id, "columns": {"x": "Input"}}}
         result = (await server.call_tool("tool_math_table", args))[1]
         assert result["success_count"] == 2 and result["progress_delivered"] == 2, result
+        assert [row["values"]["y"]["exact"] for row in result["records"]] == ["4", "6"]
         assert [event["completed"] for event in events] == [1, 2]
         assert {event["record"]["result"]["solutions"][0]["values"]["y"]["exact"] for event in events} == {"4", "6"}
         identity_context._username.set("bob")
         denied = (await server.call_tool("tool_math_table", args))[1]
         assert denied["status"] == "invalid" and not denied["records"]
     finally:
+        identity_context._uid.reset(uid_token)
         identity_context._username.reset(token)
 
 

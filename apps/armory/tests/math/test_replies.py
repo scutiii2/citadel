@@ -95,9 +95,11 @@ async def test_the_tools_reply_short_and_continue_from_the_id_alone():
             "equation": "z=y+1", "data": {"previous": first["result_id"]}}))[1]
         assert following["solutions"][0]["values"]["z"]["exact"] == "3/2"
         batch = (await mcp.call_tool("tool_math_batch", {"equation": "y = n + 1", "data": [
-            {"id": "a", "data": [{"type": "constant", "name": "n", "value": 1}]}]}))[1]
-        row = batch["records"][0]["result"]
-        assert "structured_conditions" not in row
+            {"id": "a", "data": [{"type": "constant", "name": "n", "value": 1}]}, None]}))[1]
+        assert batch["records"][1]["result"]["status"] == "invalid"
+        row = batch["records"][0]
+        assert set(row) == {"id", "values", "result_id"}
+        assert row["id"] == "a" and row["values"]["y"]["exact"] == "2"
         from_row = (await mcp.call_tool("tool_math_continue", {
             "equation": "z=y*3", "data": {"previous": row["result_id"]}}))[1]
         assert from_row["solutions"][0]["values"]["z"]["exact"] == "6"
