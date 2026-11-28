@@ -334,7 +334,7 @@ class TableDesk:
             key = tuple(table.data[index][row] for index in group_indexes)
             accumulators = groups.get(key)
             if accumulators is None:
-                accumulators = groups[key] = [_Accumulator() for _ in plan]
+                accumulators = groups[key] = [_Accumulator() for _ in measures]
             row_skipped = False
             for accumulator, (left, right, op) in zip(accumulators, operands, strict=True):
                 value = left[row]
