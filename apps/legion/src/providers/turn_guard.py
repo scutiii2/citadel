@@ -19,6 +19,7 @@ class TurnGuard:
 
     Count cache-read input tokens at one tenth for the budget only. Usage
     arrives at round boundaries, so the cap may overshoot by one response.
+    Check before running tools or retrying, not before returning a final answer.
     Timeouts interrupt async waits; synchronous tools already running on a
     worker cannot be forcibly undone.
     """

@@ -93,6 +93,34 @@ def test_provider_stops_before_executing_more_tools(monkeypatch, provider, reaso
         cancellation.clear("budgeted-turn")
 
 
+@pytest.mark.parametrize("provider", [anthropic_provider, openai_provider])
+def test_provider_returns_finished_answer_over_budget(monkeypatch, provider):
+    from src.providers.llm_options import LlmOptions
+
+    options = LlmOptions(provider.PROVIDER_ID, "test", agent_spec.LlmSpec(
+        provider=provider.PROVIDER_ID, max_turn_tokens=14,
+    ))
+    monkeypatch.setattr(provider.llm_options, "for_provider", lambda _: options)
+    monkeypatch.setattr(provider, "_tool_schemas", lambda *args: [])
+    monkeypatch.setattr(provider.agent_routing, "roster_for", AsyncMock(return_value=[]))
+    client = MagicMock()
+    usage = SimpleNamespace(input_tokens=10, output_tokens=5, total_tokens=15)
+    if provider is anthropic_provider:
+        answer = SimpleNamespace(type="text", text="Finished answer")
+        stream = client.messages.stream
+        stream.return_value = _round_cm([], SimpleNamespace(stop_reason="end_turn", content=[answer], usage=usage))
+    else:
+        stream = client.responses.stream
+        stream.return_value = _fake_stream([], SimpleNamespace(output=[], output_text="Finished answer", usage=usage))
+    monkeypatch.setattr(provider, "_get_client", lambda: client)
+
+    result = asyncio.run(provider.run_chat("go", []))
+
+    assert result.response == "Finished answer"
+    assert result.total_tokens == 15
+    assert stream.call_count == 1
+
+
 def test_agent_accepts_turn_caps(tmp_path):
     path = tmp_path / "bounded.json"
     path.write_text(json.dumps({"role": "specialist", "port": 9103, "llm": {"provider": "openai", "max_turn_tokens": 1000, "max_turn_seconds": 2.5}}))

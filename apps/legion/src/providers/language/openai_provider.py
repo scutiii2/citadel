@@ -404,12 +404,12 @@ async def run_chat(
                     output_tokens = (output_tokens or 0) + round_output
                 await meter.round_done(round_tokens)
                 context_tokens = getattr(usage, "input_tokens", None) if usage is not None else None
-                guard.check_tokens(total_tokens, budget_cached_tokens)
 
                 function_calls = [item for item in response.output if getattr(item, "type", "") == "function_call"]
                 if not function_calls:
                     return await result("".join(text_parts) or response.output_text)
 
+                guard.check_tokens(total_tokens, budget_cached_tokens)
                 if text_parts and on_event:
                     await on_event(step_event("token_reset"))
 
