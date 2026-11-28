@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from src.agents.roles.orchestrator import review_enforcement as review
-from src.providers.base_provider import ChatCancelled
+from src.providers.base_provider import ChatCancelled, ToolCallRecord
 from src.providers.decision.contract import DecisionError
 
 
@@ -64,3 +64,23 @@ def test_cancellation_stops_review(monkeypatch):
     monkeypatch.setattr(review.cancellation, "is_cancelled", lambda _: True)
     with pytest.raises(ChatCancelled):
         asyncio.run(review.finish("request", [], "draft", None, "request-id", 0))
+
+
+def test_stop_notice_is_not_sent_to_the_reviewer(monkeypatch):
+    dispatched = []
+    monkeypatch.setattr(review.delegation, "dispatch", lambda *a: dispatched.append(a))
+    result = asyncio.run(review.finish("request", [], "stop notice", None, None, 0, no_answer=True))
+    assert result.startswith("stop notice") and "there is no answer to review" in result and not dispatched
+
+
+def test_reviewer_gets_size_limited_specialist_results_only(monkeypatch):
+    monkeypatch.setattr(review.agent_routing, "roster_for", AsyncMock(return_value=[SimpleNamespace(id="reviewer")]))
+    monkeypatch.setattr(review.approvals, "review", AsyncMock(return_value=None))
+    questions = []
+    monkeypatch.setattr(review.delegation, "dispatch", lambda args, depth: questions.append(args["question"]) or "ok")
+    records = [ToolCallRecord("submit_plan", {}, "FOUND " + "x" * review.MAX_EVIDENCE_CHARS),
+               ToolCallRecord("stronghold__tool_brain_read", {}, "PRIVATE NOTE")]
+    asyncio.run(review.finish("request", [], "draft", None, None, 0, records=records))
+    question = questions[0]
+    assert "FOUND" in question and "Truncated:" in question and "PRIVATE NOTE" not in question
+    assert len(question) < review.MAX_EVIDENCE_CHARS + 1_000

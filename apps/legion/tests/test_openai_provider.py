@@ -344,3 +344,13 @@ def test_run_chat_sends_agent_llm_options_and_retries_without_a_rejected_one(mon
     assert first.kwargs["temperature"] == 0.0
     assert first.kwargs["max_output_tokens"] == 321
     assert "temperature" not in second.kwargs
+
+
+def test_blank_reply_is_marked_as_no_answer(monkeypatch):
+    final = SimpleNamespace(usage=SimpleNamespace(total_tokens=2), output=[], output_text="")
+    client = SimpleNamespace(responses=SimpleNamespace(stream=Mock(return_value=_fake_stream([], final))))
+    with patch("src.providers.language.openai_provider._get_client", return_value=client), \
+         patch("src.providers.language.openai_provider.list_tools", return_value=[]):
+        result = asyncio.run(openai_provider.run_chat("hello", []))
+
+    assert result.no_answer and "no visible answer" in result.response

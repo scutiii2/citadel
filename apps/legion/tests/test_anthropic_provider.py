@@ -438,3 +438,44 @@ def test_run_chat_sends_agent_llm_options_and_retries_without_a_rejected_one(mon
     assert "temperature" not in first.kwargs
     assert first.kwargs["max_tokens"] == 321
     assert "extra_body" not in second.kwargs
+
+
+@pytest.mark.parametrize("rejected", [False, True])
+def test_output_limit_retry_lowers_effort_unless_the_model_refuses_it(monkeypatch, rejected):
+    from src.agents.agent_spec import LlmSpec
+    from src.providers.gateway_client import GatewayCallError
+    from src.providers.llm_options import LlmOptions
+
+    class _RejectingCM:
+        async def __aenter__(self):
+            raise GatewayCallError(422, "invalid_request", "output_config is not supported")
+
+        async def __aexit__(self, *exc):
+            return False
+
+    cut = SimpleNamespace(usage=_usage(), stop_reason="max_tokens", content=[])
+    rounds = [_stream_cm([], cut), *([_RejectingCM()] if rejected else []), _stream_cm(["Done"])]
+    stream = Mock(side_effect=rounds)
+    options = LlmOptions("anthropic", "test", LlmSpec(provider="anthropic"))
+    with patch.object(anthropic_provider, "_get_client",
+                      return_value=SimpleNamespace(messages=SimpleNamespace(stream=stream))), \
+         patch.object(anthropic_provider, "list_tools", return_value=[]), \
+         patch.object(anthropic_provider.llm_options, "for_provider", return_value=options):
+        result = asyncio.run(anthropic_provider.run_chat("hello", []))
+
+    assert result.response == "Done" and not result.no_answer
+    assert "output_config" not in stream.call_args_list[0].kwargs
+    assert stream.call_args_list[1].kwargs["output_config"] == {"effort": "low"}
+    if rejected:
+        assert "output_config" not in stream.call_args_list[2].kwargs
+
+
+def test_unanswered_turn_is_marked(monkeypatch):
+    cut = SimpleNamespace(usage=_usage(), stop_reason="max_tokens", content=[])
+    client = SimpleNamespace(messages=SimpleNamespace(stream=Mock(side_effect=[
+        _stream_cm([], cut), _stream_cm([], cut)])))
+    with patch.object(anthropic_provider, "_get_client", return_value=client), \
+         patch.object(anthropic_provider, "list_tools", return_value=[]):
+        result = asyncio.run(anthropic_provider.run_chat("hello", []))
+
+    assert result.no_answer and "output limit" in result.response

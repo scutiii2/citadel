@@ -79,7 +79,7 @@ def test_read_section_merges_the_overlay_next_to_the_tuning_file(tuning):
     tuning_overrides.save({"token_limits.default.max_tool_rounds": 20}, overlay)
     limits = config_files.read_section(path, "token_limits")
     assert limits["default"]["max_tool_rounds"] == 20
-    assert limits["default"]["max_output_tokens"] == 2048
+    assert limits["default"]["max_output_tokens"] == 8192
 
 
 def test_tuning_view_hides_file_only_keys(tuning):

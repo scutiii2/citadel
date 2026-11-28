@@ -162,3 +162,16 @@ def test_data_flags_figures_no_specialist_produced(spec):
     assert "Figures not found" not in kept
     flagged, _ = handler.review_assembly("Total 9999 over 8 rows.", None, "sum the table", results)
     assert "Figures not found in any specialist result" in flagged and "9999" in flagged and "1250" not in flagged.split("result")[-1]
+
+
+def test_plan_prompt_keeps_table_arithmetic_with_the_analyst():
+    from types import SimpleNamespace
+
+    from src.agents.roles.architect.task import TaskArchitect
+
+    def prompt(*workers):
+        spec = SimpleNamespace(kind="task", workers=workers, limits=SimpleNamespace(max_units=6))
+        return TaskArchitect().plan_prompt("brief", "", spec)
+
+    assert "belongs to data-analyst" in prompt("data-analyst", "mathematician")
+    assert "belongs to data-analyst" not in prompt("mathematician")
