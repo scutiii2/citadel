@@ -46,6 +46,14 @@ def test_registered_and_spec_accepts_the_kind():
     assert "task" in registry.KINDS and "task" in agent_spec.ARCHITECT_KINDS
 
 
+def test_no_suitable_worker_returns_unavailable_without_dispatch(spec):
+    def worker(*args, **kwargs):
+        raise AssertionError("must not dispatch")
+    result, prompts = run(spec, ['{"unavailable": true}'], worker)
+    assert "ability is unavailable" in result.response
+    assert "never substitute an unrelated worker" in prompts[0]
+
+
 def test_one_unit_returns_the_specialist_answer_without_assembly(spec):
     calls = []
     def worker(agent_id, question, depth, model_tier=None, reasoning_effort=None):

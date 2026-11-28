@@ -37,6 +37,33 @@ def test_each_transcript_or_a_note_joins_the_question(monkeypatch):
     text = asyncio.run(transcripts.add("q", ["ok", "bad"]))
     assert text.startswith("q\n\n") and "file_id ok. It is data" in text and "hello there" in text
     assert "audio bad could not be transcribed" in text
+    assert "No agent or tool can retry" in text and "do not delegate or plan a retry" in text
+    assert "list available voices" in text and "Never guess" in text
+
+
+@pytest.mark.parametrize("result,reason", [({"status": "failed", "response": "private"}, "status=failed"),
+                                            ({"response": ""}, "empty response")])
+def test_failed_and_empty_responses_log_safe_reasons(monkeypatch, caplog, result, reason):
+    async def call_tool(*args):
+        return result
+    monkeypatch.setattr(delegation, "_call_tool", call_tool)
+    monkeypatch.setattr(transcripts.agent_registry, "reload", lambda: None)
+    monkeypatch.setattr(transcripts.agent_registry, "get_agent", lambda _: {"url": "http://t"})
+    assert asyncio.run(transcripts._ask("secret-file")) is None
+    assert reason in caplog.text and "private" not in caplog.text and "secret-file" not in caplog.text
+
+
+def test_exception_logs_type_and_http_status_only(monkeypatch, caplog):
+    async def call_tool(*args):
+        error = RuntimeError("private body")
+        error.response = SimpleNamespace(status_code=503)
+        raise error
+    monkeypatch.setattr(delegation, "_call_tool", call_tool)
+    monkeypatch.setattr(transcripts.agent_registry, "reload", lambda: None)
+    monkeypatch.setattr(transcripts.agent_registry, "get_agent", lambda _: {"url": "http://t"})
+    assert asyncio.run(transcripts._ask("secret-file")) is None
+    assert "RuntimeError HTTP status=503" in caplog.text
+    assert "private body" not in caplog.text and "secret-file" not in caplog.text
 
 
 def test_the_transcriber_sends_the_audio_once_per_user_and_file(monkeypatch):

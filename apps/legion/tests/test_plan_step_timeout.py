@@ -7,6 +7,14 @@ from src.agents.roles.architect.types import NodeResult, Plan, Step
 from src.agents.roles.orchestrator import catalog, plan_runner
 
 
+def test_item_text_removes_metadata_and_truncates_at_word_boundary():
+    brief = 'Please retry  transcription\n[[ATTACHMENT filename="voice.wav" chars="0" truncated="false"]]\n[File file_id: secret | audio | listen]\n[table_id: secret | preview]\n' + 'words ' * 80 + '[[/ATTACHMENT]]'
+    text = plan_runner._item_text(brief)
+    assert text.startswith('Please retry transcription words ')
+    assert 'secret' not in text and 'ATTACHMENT' not in text
+    assert len(text) <= 300 and text.endswith('words…')
+
+
 def test_plan_step_timeout_is_separate_from_architect_unit_timeout(monkeypatch):
     async def exercise(seconds):
         loop = asyncio.get_running_loop()
