@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import sys
+import traceback
 from uuid import uuid4
 from pathlib import Path
 from src import ready
@@ -163,6 +164,27 @@ def _cancelled_result() -> dict[str, Any]:
     }
 
 
+def _log_failed_ask(error: BaseException, request_id: str | None, depth: int) -> None:
+    """Record why a turn failed: Stronghold drops the reason once a chat has read memory. Message text can hold the
+    user's data, so only error types, a gateway's status and code, and where the root error was raised are logged."""
+    kinds: list[str] = []
+    root = error
+    cause: BaseException | None = error
+    while cause is not None and len(kinds) < 6:
+        root = cause
+        detail = (f" status={cause.status} code={cause.code}"
+                  if isinstance(cause, gateway_client.GatewayCallError) else "")
+        kinds.append(type(cause).__name__ + detail)
+        # A task group wraps the real failure; follow its first member.
+        cause = (cause.exceptions[0] if isinstance(cause, BaseExceptionGroup)
+                 else cause.__cause__ or cause.__context__)
+    # No source lines: reading them is file I/O on the event loop, and file and line are enough.
+    frames = traceback.StackSummary.extract(traceback.walk_tb(root.__traceback__), lookup_lines=False)[-8:]
+    logging.getLogger(__name__).error(
+        "agent %s: ask %s (depth %d) failed: %s; raised at %s", _AGENT_ID, request_id, depth, " from ".join(kinds),
+        " > ".join(f"{Path(frame.filename).name}:{frame.lineno} {frame.name}" for frame in frames))
+
+
 @mcp.tool()
 async def ask(
     question: str,
@@ -284,8 +306,12 @@ async def ask(
         result = ChatResult(response=str(error), status="failed", model_executed=False,
                             delegated_usage=error.agent_usage, provider_id=SPEC.llm.provider)
     except gateway_client.GatewayCallError as error:
+        _log_failed_ask(error, request_id, depth)
         # The SDK hides any other exception's text; this one is scrubbed by the gateway and says why the turn failed.
         raise ToolError(str(error)) from error
+    except Exception as error:
+        _log_failed_ask(error, request_id, depth)
+        raise
     finally:
         internal_auth.reset_requester(requester_token)
     # A tier model has its own window, not the pinned model's.

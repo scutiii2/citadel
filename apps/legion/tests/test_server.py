@@ -51,6 +51,29 @@ def test_ask_says_why_the_model_gateway_refused_a_turn(monkeypatch):
         asyncio.run(server.ask("hello"))
 
 
+def test_a_failed_ask_logs_its_cause_without_the_message(monkeypatch, caplog):
+    async def explode(*args, **kwargs):
+        try:
+            raise KeyError("private note")
+        except KeyError as error:
+            raise ExceptionGroup("private group", [RuntimeError("private words")]) from error
+
+    monkeypatch.setattr(server.agent_config, "run_chat", explode)
+    with pytest.raises(ExceptionGroup):
+        asyncio.run(server.ask("hello", request_id="req-9"))
+    assert "ask req-9 (depth 0) failed: ExceptionGroup from RuntimeError" in caplog.text
+    assert "private" not in caplog.text
+
+
+def test_a_refused_turn_logs_the_gateway_status_and_code(monkeypatch, caplog):
+    refusal = server.gateway_client.GatewayCallError(422, "gateway_refused", "private words")
+    monkeypatch.setattr(server.agent_config, "run_chat", AsyncMock(side_effect=refusal))
+    with pytest.raises(server.ToolError):
+        asyncio.run(server.ask("hello"))
+    assert "GatewayCallError status=422 code=gateway_refused" in caplog.text
+    assert "private words" not in caplog.text
+
+
 def test_ask_returns_the_result_shape_chat_app_expects():
     """ask is now async and forwards the ChatResult from run_chat."""
     async def _run():
