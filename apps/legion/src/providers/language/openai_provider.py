@@ -302,6 +302,7 @@ async def run_chat(
     # never reported usage should say "unknown" (see ChatResult.total_tokens),
     # not "zero tokens".
     total_tokens: int | None = None
+    budget_cached_tokens = 0
     input_tokens: int | None = None
     output_tokens: int | None = None
     meter = LiveUsage(on_event)
@@ -393,6 +394,8 @@ async def run_chat(
                 round_tokens = getattr(usage, "total_tokens", None) if usage is not None else None
                 if round_tokens is not None:
                     total_tokens = (total_tokens or 0) + round_tokens
+                    details = getattr(usage, "input_tokens_details", None)
+                    budget_cached_tokens += getattr(details, "cached_tokens", None) or 0
                 round_input = getattr(usage, "input_tokens", None) if usage is not None else None
                 if round_input is not None:
                     input_tokens = (input_tokens or 0) + round_input
@@ -401,7 +404,7 @@ async def run_chat(
                     output_tokens = (output_tokens or 0) + round_output
                 await meter.round_done(round_tokens)
                 context_tokens = getattr(usage, "input_tokens", None) if usage is not None else None
-                guard.check_tokens(total_tokens)
+                guard.check_tokens(total_tokens, budget_cached_tokens)
 
                 function_calls = [item for item in response.output if getattr(item, "type", "") == "function_call"]
                 if not function_calls:

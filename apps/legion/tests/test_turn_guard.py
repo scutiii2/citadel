@@ -15,13 +15,14 @@ from tests.test_openai_provider import _fake_stream
 
 
 @pytest.mark.parametrize("provider", [anthropic_provider, openai_provider])
-@pytest.mark.parametrize("reason", ["tokens", "repeat", "time", "numbered", "lookalike"])
+@pytest.mark.parametrize("reason", ["tokens", "cached", "repeat", "time", "numbered", "lookalike"])
 def test_provider_stops_before_executing_more_tools(monkeypatch, provider, reason):
     llm_options.reset_cache()
     monkeypatch.setattr(provider.token_limits, "_config", None)
     original = agent_spec.current()
     from dataclasses import replace
-    limits = {"max_turn_tokens": 15} if reason == "tokens" else {"max_turn_seconds": 0.01} if reason == "time" else {}
+    limits = {"tokens": {"max_turn_tokens": 15}, "cached": {"max_turn_tokens": 50},
+              "time": {"max_turn_seconds": 0.01}}.get(reason, {})
     monkeypatch.setattr(agent_spec, "current", lambda: replace(original, llm=agent_spec.LlmSpec(provider=provider.PROVIDER_ID, **limits)))
     monkeypatch.setattr(provider.agent_routing, "roster_for", AsyncMock(return_value=[]))
     monkeypatch.setattr(provider, "_tool_schemas", lambda *args: [])
@@ -44,10 +45,18 @@ def test_provider_stops_before_executing_more_tools(monkeypatch, provider, reaso
         if provider is anthropic_provider:
             call = SimpleNamespace(type="tool_use", id=str(index), name="read", input=arguments)
             response = SimpleNamespace(stop_reason="tool_use", content=[call], usage=SimpleNamespace(input_tokens=10, output_tokens=5))
+            if reason == "cached":
+                response.usage.cache_read_input_tokens = 100
             rounds.append(_round_cm([], response))
         else:
             call = SimpleNamespace(type="function_call", call_id=str(index), name="read", arguments=json.dumps(arguments), model_dump=lambda **kwargs: {})
             response = SimpleNamespace(output=[call], output_text="", usage=SimpleNamespace(total_tokens=15, input_tokens=10, output_tokens=5))
+            if reason == "cached":
+                from src.providers.language.openai_gateway_shim import response as gateway_response
+                response = gateway_response({
+                    "content": [{"type": "tool_call", "id": str(index), "name": "read", "arguments": arguments}],
+                    "usage": {"input_tokens": 110, "output_tokens": 5, "cached_input_tokens": 100},
+                })
             rounds.append(_fake_stream([], response))
     stream = client.messages.stream if provider is anthropic_provider else client.responses.stream
     stream.side_effect = rounds
@@ -64,11 +73,14 @@ def test_provider_stops_before_executing_more_tools(monkeypatch, provider, reaso
         cancellation.link("budgeted-turn", "budgeted-child")
     try:
         result = asyncio.run(provider.run_chat("go", [], request_id="budgeted-turn", on_event=emit))
-        counts = {"repeat": 2, "numbered": 1, "lookalike": 2}
-        messages = {"tokens": "token budget", "repeat": "repeated", "time": "time budget",
+        counts = {"cached": 1, "repeat": 2, "numbered": 1, "lookalike": 2}
+        messages = {"tokens": "token budget", "cached": "token budget", "repeat": "repeated", "time": "time budget",
                     "numbered": "1004", "lookalike": "repeated"}
         assert len(executed) == counts.get(reason, 0)
         assert messages[reason] in result.response.lower()
+        if reason == "cached":
+            assert stream.call_count == 2
+            assert (result.total_tokens, result.input_tokens, result.output_tokens) == (230, 220, 10)
         if reason == "numbered":
             assert any(event.get("ok") is False and "1004" in event.get("result", "") for event in events)
         assert events[-1] == {"type": "token", "text": result.response}

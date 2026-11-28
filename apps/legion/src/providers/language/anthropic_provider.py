@@ -451,7 +451,7 @@ async def run_chat(
                 cached_input_tokens += _usage_count(response.usage, "cache_read_input_tokens")
                 await meter.round_done(prompt_tokens + response.usage.output_tokens)
                 context_tokens = prompt_tokens
-                guard.check_tokens(total_tokens)
+                guard.check_tokens(total_tokens, cached_input_tokens)
 
                 if response.stop_reason != "tool_use":
                     answer = "".join(block.text for block in response.content if block.type == "text")
