@@ -673,7 +673,9 @@ and the `auto_tier` / `auto_route` helper settings (`enabled`,
 model list; an old `strategy` value is ignored. These helper confidence thresholds use
 percentages from 0 to 100. Admin Tuning edits confidence; enable
 flags and tier mappings stay in the file. Router uses its agent's separate
-`decision` policy and does not mutate these helper settings.
+`decision` policy and does not mutate these helper settings. Auto route hands a
+question to one specialist; a question about the user's memory, notes or lists is
+never routed, because those tools belong to the entry agent.
 
 Laya and Jev connections and model presets are saved in DecisionGateway under the ids `laya`
 and `jev`; `gateways/decision/` keeps only their labels.
