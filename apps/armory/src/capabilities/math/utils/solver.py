@@ -564,9 +564,12 @@ def solve_request(request: SolveRequest) -> SolveResult:
     if result.status == "unresolved" and not evidence.diagnostics:
         evidence.diagnose("unsupported_symbolic", result.message,
                           "Try method auto or numeric with initial guesses or bounds; supply missing parameter values when needed.")
-    elif result.status in {"invalid", "limited"}:
-        evidence.diagnose("invalid_input" if result.status == "invalid" else "resource_limit", result.message,
-                          "Check syntax, target names, and documented input limits; split large problems into smaller constraints.")
+    elif result.status == "invalid":
+        evidence.diagnose("invalid_input", result.message,
+                          "Correct the input and call again once. Write every multiplication explicitly, e.g. 5*x.")
+    elif result.status == "limited":
+        evidence.diagnose("resource_limit", result.message,
+                          "Check documented input limits; split large problems into smaller constraints.")
     result.engine = EngineInfo(version=sp.__version__)
     result.normalization = normalization
     result.assumptions = request.options.assumptions

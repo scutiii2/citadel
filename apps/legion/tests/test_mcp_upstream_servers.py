@@ -125,6 +125,21 @@ def test_an_error_result_is_marked_as_failed(upstream, monkeypatch, name):
     assert not isinstance(text, mcp_upstream.NumberedFailureText)
 
 
+@pytest.mark.parametrize("name, sent, failed", [
+    ("stronghold__tool_ticket_createTicket", '{"ok": false, "id": 0, "message": "refused"}', True),
+    ("stronghold__tool_ticket_createTicket", '{"ok": true, "id": 7}', False),
+    ("stronghold__tool_ticket_createTicket", "{not json", False),
+    ("tool_ticket_create", '{"ok": false}', False),  # elsewhere "ok" is the tool's own data
+])
+def test_a_stronghold_refusal_is_marked_as_failed(upstream, monkeypatch, name, sent, failed):
+    monkeypatch.setattr(mcp_upstream.client, "call_tool", lambda *args, **kwargs: types.CallToolResult(
+        content=[types.TextContent(type="text", text=sent)]))
+    monkeypatch.setattr(mcp_upstream.internal_auth, "requester_meta", lambda: None)
+    monkeypatch.setattr(mcp_upstream, "_injection_detected", lambda provider, sample: False)
+    text = call(name, allow=("tool_*", "stronghold__*"))
+    assert isinstance(text, mcp_upstream.FailedToolText) is failed
+
+
 def test_no_tool_is_blocked_outside_a_turn():
     assert mcp_upstream.tool_filter.is_blocked("bard__tool_bard_speak") is False
 
