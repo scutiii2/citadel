@@ -210,6 +210,7 @@ async def run_chat(
     tuning_overrides.poll()
     request_token = cancellation.bind_request(request_id)
     delegated_usage, usage_token = delegation.bind_usage()
+    delegated_tools, tools_token = delegation.bind_tools()
     attachment_token = delegation.bind_attachments(question, history)
     caveman_token = delegation.bind_caveman(caveman)
     approval_token = approvals.bind(policy)
@@ -234,6 +235,7 @@ async def run_chat(
             model = model_tiers.clamp_default(MODEL, getattr(_PROVIDER_MODULE, "DEFAULT_MODEL", None), spec.id).model
             result = await transcripts.write_down(question, _one_model_call(model, request_id, depth))
             result.delegated_usage = delegated_usage
+            result.delegated_tool_calls = delegated_tools
             return result
         if getattr(spec, "role", None) == "architect":
             from src.agents.roles.architect import pipeline
@@ -245,6 +247,7 @@ async def run_chat(
                                         request_id=request_id, depth=depth, delegated_by=delegated_by, on_event=on_event)
             delegation.record_usage(result.delegated_usage)
             result.delegated_usage = delegated_usage
+            result.delegated_tool_calls = delegated_tools
             return result
         if private and not plan_mode:
             # Imported here: laya agents never load mcp_upstream.
@@ -322,10 +325,11 @@ async def run_chat(
             reserved_filter_token = None
             result.response = await review_enforcement.finish(
                 question, history, result.response, on_event, request_id, depth,
-                no_answer=result.no_answer, records=result.tool_calls)
+                no_answer=result.no_answer, records=result.tool_calls, delegated_calls=delegated_tools)
             if on_event:
                 await on_event({"type": "token", "text": result.response})
         result.delegated_usage = delegated_usage
+        result.delegated_tool_calls = delegated_tools
         result.model_tier = resolution.tier
         result.model_note = resolution.note
         result.reasoning_effort = effort.effort
@@ -350,6 +354,7 @@ async def run_chat(
         approvals.reset(approval_token)
         delegation.reset_caveman(caveman_token)
         delegation.reset_attachments(attachment_token)
+        delegation.reset_tools(tools_token)
         delegation.reset_usage(usage_token)
         cancellation.clear(request_id)
         cancellation.reset_request(request_token)

@@ -331,8 +331,9 @@ async def ask(
         "response": result.response,
         "tools_used": result.tools_used,
         "tool_calls": [
-            {"name": c.name, "arguments": c.arguments, "result": c.result} for c in result.tool_calls
+            {"name": c.name, "arguments": c.arguments, "result": c.result, "ok": c.ok} for c in result.tool_calls
         ],
+        "delegated_tool_calls": result.delegated_tool_calls,
         "total_tokens": result.total_tokens,
         # Own usage first, then every delegated agent's, so callers can
         # break tokens down per agent (who, which provider/gateway, when).

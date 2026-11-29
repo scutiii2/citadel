@@ -46,6 +46,28 @@ TOOL_NAME = "delegate_to_agent"
 # call() runs on a worker thread that inherits the context, so it appends
 # to that same list. None outside a bound turn (usage is then just dropped).
 _usage_sink: ContextVar[list[dict[str, Any]] | None] = ContextVar("delegation_usage_sink", default=None)
+_tool_sink: ContextVar[list[dict[str, Any]] | None] = ContextVar("delegation_tool_sink", default=None)
+
+
+def bind_tools() -> tuple[list[dict[str, Any]], Token]:
+    calls: list[dict[str, Any]] = []
+    return calls, _tool_sink.set(calls)
+
+
+def reset_tools(token: Token) -> None:
+    _tool_sink.reset(token)
+
+
+def record_tools(agent_id: str, result: dict[str, Any]) -> None:
+    if (sink := _tool_sink.get()) is not None:
+        for call in result.get("tool_calls") or []:
+            if isinstance(call, dict) and isinstance(call.get("name"), str):
+                ok = call.get("ok")
+                sink.append({"agent": agent_id, "name": call["name"], "ok": ok if type(ok) is bool else None})
+        for call in result.get("delegated_tool_calls") or []:
+            if isinstance(call, dict) and isinstance(call.get("agent"), str) and isinstance(call.get("name"), str):
+                ok = call.get("ok")
+                sink.append({"agent": call["agent"], "name": call["name"], "ok": ok if type(ok) is bool else None})
 
 
 def bind_usage() -> tuple[list[dict[str, Any]], Token]:
@@ -340,6 +362,7 @@ def call(
             )
         )
         record_usage(result.get("agent_usage") or [])
+        record_tools(agent_id, result)
         if result.get("status") == "failed":
             raise RuntimeError(result.get("response") or "Architect failed")
         ok = True
