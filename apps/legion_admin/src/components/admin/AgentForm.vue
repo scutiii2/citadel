@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ActionMessage } from "@citadel/ui";
+import { ActionMessage, ListInput } from "@citadel/ui";
 import { computed, ref, watch } from "vue";
 import type { AgentConfig, AgentFile, ProviderCatalog } from "../../api/AgentsAdminClient";
 import { ToggleSwitch } from "@citadel/ui";
@@ -69,8 +69,8 @@ const previewCaveman = ref(false);
 const persona = ref("");
 const instructions = ref("");
 const focus = ref("");
-const allow = ref("");
-const deny = ref("");
+const allow = ref<string[]>([]);
+const deny = ref<string[]>([]);
 const localError = ref("");
 
 const isDecision = computed(() => provider.value === "decision");
@@ -125,10 +125,6 @@ function showErrorTab(): void {
   else if (message) tab.value = isRouter.value ? "behaviour" : "limits";
 }
 
-function joined(globs: string[] | undefined): string {
-  return (globs ?? []).join(", ");
-}
-
 /** What a decision agent asks when nothing else is chosen. */
 const defaultRows = (): GatewayRow[] => isDecision.value
   ? [{ key: 0, gateway: "laya", model: "" }, { key: 1, gateway: "jev", model: "" }]
@@ -142,7 +138,7 @@ function draftSignature(): string {
     gatewayRows.value.map(({ gateway, model }) => [gateway, model]),
     effort.value, minTier.value, maxTier.value, identity.value, temperature.value,
     maxTokens.value, maxToolRounds.value, maxTurnTokens.value, maxTurnSeconds.value, maxEffort.value, persona.value,
-    instructions.value, focus.value, allow.value, deny.value,
+    instructions.value, focus.value, globs(allow.value), globs(deny.value),
     decision.value,
   ]);
 }
@@ -189,8 +185,8 @@ watch(
     persona.value = a?.persona ?? "";
     instructions.value = a?.instructions ?? "";
     focus.value = a?.focus ?? "";
-    allow.value = joined(a?.tools?.allow);
-    deny.value = joined(a?.tools?.deny);
+    allow.value = [...(a?.tools?.allow ?? [])];
+    deny.value = [...(a?.tools?.deny ?? [])];
     initialDraft.value = draftSignature();
   },
   { immediate: true },
@@ -210,8 +206,9 @@ watch(provider, () => {
   }
 }, { flush: "sync" });
 
-function globs(text: string): string[] {
-  return text.split(/[,\n]/).map((g) => g.trim()).filter(Boolean);
+/** The globs to save: blank rows dropped, a row still holding "a, b" split. */
+function globs(rows: string[]): string[] {
+  return rows.flatMap((row) => row.split(",")).map((g) => g.trim()).filter(Boolean);
 }
 
 /** A blank box is "not set" (undefined); text that is not a number in range is null, with the reason in localError. */
@@ -501,10 +498,8 @@ function previewPrompt(): void {
         <div class="group">
         <h3>Tools</h3>
         <ToolScopePicker v-model="allow" :capabilities="capabilities" />
-        <div class="grid">
-          <label class="field"><span>Allowed tools</span><input v-model="allow" data-test="allow" type="text" autocomplete="off" placeholder="All tools, or e.g. calc_*, convert_*" /></label>
-          <label class="field"><span>Denied tools</span><input v-model="deny" data-test="deny" type="text" autocomplete="off" placeholder="None" /></label>
-        </div>
+        <ListInput v-model="allow" data-test="allow" label="Allowed tools" add-label="Add allowed tool" empty-text="All tools" placeholder="e.g. calc_*" :disabled="busy" />
+        <ListInput v-model="deny" data-test="deny" label="Denied tools" add-label="Add denied tool" empty-text="None" placeholder="e.g. convert_*" :disabled="busy" />
         </div>
       </template>
 

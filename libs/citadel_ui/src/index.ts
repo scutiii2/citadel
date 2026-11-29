@@ -16,6 +16,7 @@ export { default as AdminSearch } from "./components/admin/AdminSearch.vue";
 export { default as ConfirmModal } from "./components/admin/ConfirmModal.vue";
 export { default as DraftActions } from "./components/admin/DraftActions.vue";
 export { default as FieldLabel } from "./components/admin/FieldLabel.vue";
+export { default as ListInput } from "./components/admin/ListInput.vue";
 export { default as PanelHelp } from "./components/admin/PanelHelp.vue";
 export { default as RecordDrawer } from "./components/admin/RecordDrawer.vue";
 export { default as StatTile } from "./components/admin/StatTile.vue";

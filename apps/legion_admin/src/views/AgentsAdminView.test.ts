@@ -251,7 +251,9 @@ describe("AgentsAdminView", () => {
     await wrapper.find("[data-test=gateway]").setValue("openai|gpt");
     await wrapper.find("[data-test=url]").setValue("http://10.0.0.5:29606/mcp");
     await wrapper.find("[data-test=persona]").setValue("Be brief.");
-    await wrapper.find("[data-test=allow]").setValue("docs_*, wiki_*");
+    await wrapper.find("[data-test=allow] .add").trigger("click");
+    await wrapper.find("[data-test=allow] input").setValue("docs_*, wiki_*");
+    await wrapper.find("[data-test=allow] .add").trigger("click"); // a blank row is not saved
     await submit(wrapper);
     await flushPromises();
 

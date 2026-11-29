@@ -3,13 +3,13 @@ import { computed } from "vue";
 import { ToggleSwitch } from "@citadel/ui";
 import type { CapabilityInfo } from "../../api/CommandsClient";
 
-/** Picks the built-in capabilities an agent may call. It edits the same comma-separated
- * `tools.allow` text the form keeps: ticking a capability adds its exact tool names,
- * unticking removes them. Globs typed by hand stay as they are. */
-const props = defineProps<{ modelValue: string; capabilities: CapabilityInfo[] }>();
-const emit = defineEmits<{ "update:modelValue": [value: string] }>();
+/** Picks the built-in capabilities an agent may call. It edits the same `tools.allow`
+ * list the form keeps: ticking a capability adds its exact tool names, unticking
+ * removes them. Globs typed by hand stay as they are. */
+const props = defineProps<{ modelValue: string[]; capabilities: CapabilityInfo[] }>();
+const emit = defineEmits<{ "update:modelValue": [value: string[]] }>();
 
-const globs = computed(() => props.modelValue.split(",").map((g) => g.trim()).filter(Boolean));
+const globs = computed(() => props.modelValue.map((g) => g.trim()).filter(Boolean));
 
 function matches(glob: string, name: string): boolean {
   const source = glob.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".");
@@ -31,7 +31,7 @@ const inPrompt = computed(() => props.capabilities.reduce((n, c) => n + c.tools.
 function toggle(capability: CapabilityInfo, on: boolean): void {
   // From "all tools" the first tick starts an explicit list instead of narrowing nothing.
   const kept = unrestricted.value ? [] : globs.value.filter((g) => !capability.tools.includes(g));
-  emit("update:modelValue", (on ? [...kept, ...capability.tools] : kept).join(", "));
+  emit("update:modelValue", on ? [...kept, ...capability.tools] : kept);
 }
 </script>
 
