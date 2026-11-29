@@ -257,13 +257,13 @@ def test_refresh_load_help_tools_and_reload_preserve_runtime(tmp_path, monkeypat
         assert client.patch("/capabilities/media", json={"enabled": True}).json()["load_error"] is None
         tool = importlib.import_module("src.capabilities.media_downloader.tool")
         monkeypatch.setattr(tool.domain, "settings", domain.settings)
-        assert asyncio.run(tool.tool_media_status(job_id)).state != "done"
+        assert asyncio.run(tool.tool_media_status(job_id))["state"] != "done"
         assert media_downloads.get_runtime() is native
         fake_extractor.hold.set()
         async def wait(service):
             await service.wait(service.get_job(domain.caller(), job_id))
         native.call(wait)
-        assert asyncio.run(tool.tool_media_status(job_id)).state == "done"
+        assert asyncio.run(tool.tool_media_status(job_id))["state"] == "done"
 
 
 def test_tool_surfaces_stable_error_code(native, monkeypatch):
