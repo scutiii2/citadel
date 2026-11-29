@@ -84,10 +84,11 @@ async def finish(question: str, history: list[dict], draft: str, on_event, reque
                  delegated_calls: Sequence[dict] = ()) -> str:
     """Run the reviewer after the draft, or explicitly report why it could not run. `no_answer` says `draft` is a
     stop notice, not an answer; `records` are the turn's tool calls, the source of the reviewer's evidence."""
-    if cancellation.is_cancelled(request_id):
-        raise ChatCancelled()
+    # Before the cancel check: a turn that ran out of time cancels its own request, and its notice must survive.
     if no_answer:
         return draft + "\n\nIndependent review was not completed: there is no answer to review."
+    if cancellation.is_cancelled(request_id):
+        raise ChatCancelled()
     roster = await agent_routing.roster_for()
     if not any(entry.id == "reviewer" for entry in roster):
         return draft + "\n\nIndependent review was not completed: Reviewer is unavailable."

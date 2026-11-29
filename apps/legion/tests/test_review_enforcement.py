@@ -66,6 +66,12 @@ def test_cancellation_stops_review(monkeypatch):
         asyncio.run(review.finish("request", [], "draft", None, "request-id", 0))
 
 
+def test_a_turn_that_cancelled_itself_on_its_time_budget_keeps_its_stop_notice(monkeypatch):
+    monkeypatch.setattr(review.cancellation, "is_cancelled", lambda _: True)
+    result = asyncio.run(review.finish("request", [], "time budget notice", None, "request-id", 0, no_answer=True))
+    assert result.startswith("time budget notice") and "there is no answer to review" in result
+
+
 def test_stop_notice_is_not_sent_to_the_reviewer(monkeypatch):
     dispatched = []
     monkeypatch.setattr(review.delegation, "dispatch", lambda *a: dispatched.append(a))
