@@ -107,7 +107,7 @@ server's copies, including `EMBER_SECRETS_KEY`, so do not push over secrets the 
 
    | File | Keys to fill in |
    |---|---|
-   | `apps/armory/.env` | Nothing is needed. Set the capability keys you use (Tavily, Firecrawl), `LAYA_URL` (`http://legion:29611/mcp` to group tickets with the triage agent) and the email account in Armory Admin (Settings and Email pages) |
+   | `apps/armory/.env` | Nothing is needed. Set the capability keys you use (Tavily, Firecrawl), `LAYA_URL` (`http://legion:29611/mcp` to group tickets with the triage agent) and the email account in Armory Admin (Settings and Email pages). A Firecrawl Local stack on the same server is `http://host.docker.internal:29653` |
    | `apps/legion/.env` | `HF_TOKEN` if used. Model provider keys are saved with the gateway entries in Legion's database, not here |
    | `apps/treasury/.env` | Connection secrets such as Postgres DSNs, if a connection saved in Treasury Admin references any |
    | `apps/portcullis/.env` | `BOOTSTRAP_ADMIN_*` (first admin account) |
