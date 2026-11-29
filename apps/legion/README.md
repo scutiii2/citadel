@@ -140,7 +140,7 @@ through linked internal request IDs and their MCP `cancel` tool.
 | `kind` | architect only, required | none | Registered kind: `code`, `task`, `review`, `writing` or `operations`. At most one enabled architect per kind. |
 | `workers` | architect only, required | none | Non-empty list of existing specialist ids. |
 | `prefetch` | architect only | `[]` | Specialist ids allowed for pre-planning reads. Code uses the first only when a brief names a code file or conservative path. |
-| `limits` | architect only | see meaning | `max_units: 12`, `max_parallel: 3`, `unit_timeout_seconds: 120`, `max_retries: 1`. Counts are positive integers; retries may be zero; timeout is a finite positive number. Unknown fields are errors. |
+| `limits` | architect only | see meaning | `max_units: 12`, `max_parallel: 3`, `unit_timeout_seconds: 120`, `max_retries: 1`. Counts are positive integers; retries may be zero; timeout is a finite positive number. Unknown fields are errors. A retry runs the specialist's whole turn again; each failed unit logs a `unit ... failed` warning with the error type and where it was raised, never its message. |
 | `memory_recall` | no | `false` | At the start of each top-level turn, search the user's long-term Brain notes with the question (`stronghold__tool_brain_search`, up to 5) and put matching snippets in front of it. Needs the Stronghold connection and `stronghold__tool_brain_*` in the agent's allow list. Orchestrator role only. Only `ember` has it on. |
 | `skill_recall` | no | `false` | At the start of each top-level turn, search the user's **approved** skills with the question (`stronghold__tool_skill_search`, up to 3) and put the matches in front of it, after any recalled notes. A proposal never loads before the user approves it on Ember's Skills page. Needs the Stronghold connection and `stronghold__tool_skill_*` in the agent's allow list. Orchestrator role only. Only `ember` has it on. |
 | `skill_learning` | no | `false` | After a top-level turn that made at least 3 real tool calls and none failed, draft a reusable skill in the background and propose it (`stronghold__tool_skill_propose`) for the user's approval. One extra call to the tool-free `context-summarizer` agent per qualifying turn, so it is billed: switch it on per agent, no tracked agent has it. The drafting model sees only the user's request and the tool names with argument names, never results, values or the answer. A turn that used web, email or a private extension tool never qualifies. Calls made by delegated specialists are not seen, so it fits agents that call tools themselves. Needs `stronghold__tool_skill_*` allowed and `context-summarizer` running. Orchestrator role only. |
@@ -235,7 +235,8 @@ more specialists as extra files.
 `task-architect` (port 29622) is the general fallback. It plans one unit, or a short chain, over any
 specialist in its `workers` list; each unit names its `agent`, effect and tier. A single finished unit is returned
 as the reply with no assembly completion; chains are assembled from the results. Add a specialist to `workers`
-to make it reachable from Ember.
+to make it reachable from Ember. `data-analyst` units that nothing from another specialist separates are joined
+into one before the plan runs, because a second turn repeats the first one's table discovery.
 
 The other task-shaped kinds share the `task` plan format and add one rule each, checked when the plan is parsed:
 `review` (answering units, one per part of the question, checked by a reviewer unit that depends on them and cites sources),
