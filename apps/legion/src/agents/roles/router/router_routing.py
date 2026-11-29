@@ -112,6 +112,6 @@ async def route_turn(question, history, on_event, request_id, depth, explicit_ti
         await on_event(step_event("step_end", id=step_id, ok=ok, result=text))
         await on_event(step_event("token", text=text))
     return ChatResult(response=text, tools_used=[delegation.TOOL_NAME],
-        tool_calls=[ToolCallRecord(name=delegation.TOOL_NAME, arguments=arguments, result=text)],
+        tool_calls=[ToolCallRecord(name=delegation.TOOL_NAME, arguments=arguments, result=text, ok=ok)],
         input_tokens=0, output_tokens=0, total_tokens=0, model_executed=False,
         model_note=f"router sent request to {target.label}"), tier, note

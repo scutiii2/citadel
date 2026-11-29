@@ -5,7 +5,7 @@ provider+model per instance (see agent_config.py) rather than routing
 between several, so ProviderSpec/ModelOption/ModelAvailability* and the
 Ollama-only RecursiveRoundRecord - all built for chat_app's per-request
 provider dropdown - have no equivalent need here. ChatCancelled,
-ToolCallRecord and ChatResult carry over unchanged. SYSTEM_PROMPT moved to
+ToolCallRecord and ChatResult carry over. SYSTEM_PROMPT moved to
 agent_roles.py, which composes it from the agent file
 instead of a fixed string.
 """
@@ -165,11 +165,12 @@ async def cancel_on_stop(request_id: str | None):
 @dataclass
 class ToolCallRecord:
     """One tool invocation's full detail - name, the arguments the model
-    supplied, and the result text that went back to it."""
+    supplied, the result text that went back to it, and its outcome if known."""
 
     name: str
     arguments: dict[str, Any]
     result: str
+    ok: bool | None = None
 
 
 @dataclass
