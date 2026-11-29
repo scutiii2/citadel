@@ -19,6 +19,7 @@ import { hideDownloadMarkers, parseDownloads } from "../../../utils/content/down
 import { clockTime, dayDividers, fullTime } from "../utils/messageTime";
 import { toolTitle } from "../../../utils/tools/toolTitles";
 import { bardClips } from "../../../utils/tools/bardAudio";
+import { fileDownloads } from "../../../utils/tools/fileDownloads";
 import { compactNumber } from "../../../utils/analytics/usageFormat";
 import BardAudio from "./BardAudio.vue";
 import ReadAloudButton from "./ReadAloudButton.vue";
@@ -208,6 +209,7 @@ const { hasNew, stickToBottom, flashIndex, onScroll, jumpToNew } = useMessageScr
         <div v-else class="assistant">
           <ToolSteps v-if="m.steps?.length" :steps="m.steps" class="saved-steps" />
           <BardAudio v-for="clip in bardClips(m.steps)" :key="clip.fileId" v-bind="clip" />
+          <DownloadCards :downloads="fileDownloads(m.steps)" />
           <MarkdownContent :text="parseDownloads(m.content).text" />
           <DownloadCards :downloads="parseDownloads(m.content).downloads" />
           <div class="actions">
@@ -271,6 +273,7 @@ const { hasNew, stickToBottom, flashIndex, onScroll, jumpToNew } = useMessageScr
         <PlanPanel :plans="plans ?? []" />
         <ToolSteps v-if="steps.length" :steps="steps" live />
         <BardAudio v-for="clip in bardClips(steps)" :key="clip.fileId" v-bind="clip" />
+        <DownloadCards :downloads="fileDownloads(steps)" />
         <!-- A tool the agent wants to run waits here; nothing runs until the
              user answers (or a few minutes pass, which counts as no). What is
              shown is the tool's real name and arguments, not the model's words. -->
