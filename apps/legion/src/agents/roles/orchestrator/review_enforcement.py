@@ -1,7 +1,6 @@
 """Detect requests for independent review and enforce a separate reviewer call."""
 from __future__ import annotations
 
-import re
 from collections.abc import Sequence
 from uuid import uuid4
 
@@ -33,8 +32,8 @@ def _evidence(records: Sequence[ToolCallRecord]) -> str:
 async def requested(question: str, history: list[dict]) -> bool | None:
     """Return None when the decision service cannot decide; never log the subject."""
     config = settings.settings()
-    question = re.sub(r"\[\[ATTACHMENT\b[^\]]*\]\].*?\[\[/ATTACHMENT\]\]", "", question, flags=re.DOTALL)
-    previous = re.sub(r"\[\[ATTACHMENT\b[^\]]*\]\].*?\[\[/ATTACHMENT\]\]", "", auto_route._last_assistant(history), flags=re.DOTALL)
+    question = auto_route.without_attachments(question)
+    previous = auto_route.without_attachments(auto_route._last_assistant(history))
     prefix = f"Previous assistant message: {previous[-300:]}\n" if previous else ""
     prefix += "User message: "
     limit = max(0, config.max_input_chars - len(prefix))

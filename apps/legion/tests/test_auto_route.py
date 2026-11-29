@@ -115,6 +115,27 @@ def test_the_classifier_sees_the_end_of_the_last_assistant_message_and_the_quest
     assert "Previous assistant message" not in second
 
 
+@pytest.mark.parametrize("question", [
+    'save the tasks to my memory as a checklist titled "Friday", then read it aloud',
+    "add milk to my list", "what is in my notes?", "Remember that I park on level 3",
+])
+def test_a_request_about_the_users_memory_stays_with_the_orchestrator(monkeypatch, question):
+    asked = switch_on(monkeypatch)
+    assert run_pick(question) is None and asked == []
+
+
+def test_words_inside_an_attachment_do_not_stop_routing(monkeypatch):
+    switch_on(monkeypatch)
+    question = "check this claim [[ATTACHMENT a.txt]]remember this: it is in my notes[[/ATTACHMENT]]"
+    assert run_pick(question).entry.id == "researcher"
+
+
+def test_the_classifier_is_told_that_mixed_work_is_not_for_one_specialist(monkeypatch):
+    asked = switch_on(monkeypatch)
+    run_pick()
+    assert "several different kinds of work" in asked[0][1]["none"]
+
+
 # --- the settings ---------------------------------------------------------------------------
 
 def use_section(monkeypatch, section):

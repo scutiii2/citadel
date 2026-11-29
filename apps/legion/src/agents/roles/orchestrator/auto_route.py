@@ -11,6 +11,7 @@ Only specialists with tools of their own are offered (a tool-less one such as th
 reviewer is a helper the orchestrator chooses itself), and only when the turn needs
 no approval to delegate: with "ask" the orchestrator asks the user the usual way.
 A specialist that fails is reported, not retried: it may already have acted.
+A request about the user's memory, notes or lists is never routed.
 The text sent to the classifier is the question and the last assistant message
 (clipped); a remote backend sends it off this machine and bills each call.
 """
@@ -18,6 +19,7 @@ The text sent to the classifier is the question and the last assistant message
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -42,6 +44,9 @@ _FOCUS_CHARS = 160
 _CLASSIFIER_CONTEXT_CHARS = 300
 # What the specialist gets of it, since a specialist never sees the chat.
 _HANDOFF_CONTEXT_CHARS = 600
+# Memory, notes and lists are the orchestrator's own tools: a specialist given such a request cannot finish it.
+_OWN_MEMORY = re.compile(r"\b(?:my (?:memory|notes?|lists?)|remember (?:this|that))\b", re.IGNORECASE)
+_ATTACHMENT = re.compile(r"\[\[ATTACHMENT\b[^\]]*\]\].*?\[\[/ATTACHMENT\]\]", re.DOTALL)
 
 
 @dataclass(frozen=True)
@@ -69,6 +74,11 @@ def _last_assistant(history: list[dict[str, Any]]) -> str:
     return ""
 
 
+def without_attachments(text: str) -> str:
+    """`text` as the user wrote it: what their files say is not what they asked for."""
+    return _ATTACHMENT.sub("", text)
+
+
 def _subject(question: str, history: list[dict[str, Any]], cap: int) -> str:
     lines = []
     previous = _last_assistant(history)
@@ -89,11 +99,12 @@ async def pick(question: str, history: list[dict[str, Any]], roster: list[Roster
     """The specialist `question` belongs to, or None to let the orchestrator answer."""
     candidates = routable(roster)
     text = question.strip()
-    if not candidates or not text:
+    if not candidates or not text or _OWN_MEMORY.search(without_attachments(text)):
         return None
     config = settings.settings()
     criteria = {entry.id: (entry.focus or entry.label)[:_FOCUS_CHARS] for entry in candidates}
-    criteria[NONE] = "no specialist is needed: a general assistant should answer"
+    criteria[NONE] = ("a general assistant should answer: no specialist is needed, or the message asks for several "
+                      "different kinds of work that one specialist cannot all do")
     try:
         picked = await anyio.to_thread.run_sync(
             lambda: strategy.ask_choice(
