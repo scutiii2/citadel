@@ -18,7 +18,8 @@ the cooldown durations, and enables no backups by itself.
   per provider and gateway (`src/providers/token_limits.py`). `classifier` supplies
   `timeout_seconds`, `max_input_chars`, and `auto_tier` / `auto_route` settings:
   `enabled` and `min_confidence` (both features ask the Router agent's model list)
-  (0-100). Auto tier also maps request sizes to model tiers. Features default off;
+  (0-100). Auto tier also maps request sizes to model tiers. `auto_route.enabled` has no
+  effect (the Router picks specialists); its `min_confidence` serves the review-request check. Features default off;
   the example selects confidence 80. Gateway endpoints/models live in
   `gateways/decision/`, and Laya's internal service strategy is read there on
   every call. It has no account or admin override.

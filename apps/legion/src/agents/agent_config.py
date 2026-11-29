@@ -18,7 +18,7 @@ import anyio
 from dotenv import dotenv_values
 
 from src.agents import agent_spec
-from src.agents.roles.orchestrator import auto_route, delegation, memory_recall, review_enforcement, skill_recall, skill_reflection
+from src.agents.roles.orchestrator import delegation, memory_recall, review_enforcement, skill_recall, skill_reflection
 from src.agents.roles.router import router_routing
 from src.agents.roles.orchestrator import plan as plan_policy
 

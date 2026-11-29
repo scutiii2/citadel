@@ -6,7 +6,7 @@ checks the Laya service strategy when used, and manages the child processes.
 - `agents/`: definitions (`agent_spec.py`), transport/provider integration
   (`agent_config.py`), registry, store, prompts, events and automatic tier helper.
 - `agents/roles/orchestrator/`: delegation, plans, user questions, memory/skill
-  recall and reflection, context summarization and automatic specialist routing.
+  recall and reflection, context summarization, review enforcement and specialist hand-off helpers.
 - `agents/roles/router/`: typed routing contract, routing engine, service,
   trusted client and turn integration. Specialists need no separate package.
 - `providers/`: shared language limits, options, tiers, reasoning, cancellation,
