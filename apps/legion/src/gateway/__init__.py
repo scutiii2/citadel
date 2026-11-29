@@ -89,12 +89,24 @@ def call_sync(awaitable: Awaitable[T], timeout: float | None = None) -> T:
 async def stream(items: AsyncIterator[T]) -> AsyncIterator[T]:
     """Pull `items` (an async generator of a service) from the gateways' loop, one event at a time."""
     done = object()
+    running: asyncio.Task | None = None
 
     async def step() -> Any:
+        nonlocal running
+        running = asyncio.current_task()
         try:
             return await items.__anext__()
         except StopAsyncIteration:
             return done
+
+    async def finish() -> None:
+        # A cancelled caller gets here before the step it was waiting for has unwound on this loop, and a
+        # generator that is still running cannot be closed (that error would replace the cancel).
+        if running is not None and running is not asyncio.current_task():
+            await asyncio.wait([running])
+        aclose = getattr(items, "aclose", None)
+        if aclose is not None:
+            await aclose()
 
     try:
         while True:
@@ -103,9 +115,7 @@ async def stream(items: AsyncIterator[T]) -> AsyncIterator[T]:
                 return
             yield item
     finally:
-        aclose = getattr(items, "aclose", None)
-        if aclose is not None:
-            await call(aclose())
+        await call(finish())
 
 
 async def _as_coroutine(awaitable: Awaitable[T]) -> T:

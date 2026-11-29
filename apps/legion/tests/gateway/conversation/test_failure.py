@@ -21,6 +21,7 @@ def test_scrub_hides_secrets_and_shortens():
     (404, "no such model", (422, None)),
     (413, "big", (413, None)),
     (418, "teapot", (502, None)),
+    (200, "all models failed", (502, "unavailable")),  # an error sent inside a stream that had started
 ])
 def test_status_mapping(status, text, expect):
     error = upstream_error(status, text)

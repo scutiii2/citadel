@@ -37,6 +37,7 @@ def upstream_error(status: int, text: str, retry_after: str | None = None, secre
         return GatewayError(413, "too_large", message)
     if status in (400, 404, 422):
         return GatewayError(422, "gateway_refused", message)
-    if status >= 500:
+    # A status below 400 means the service failed inside a stream it had started: another gateway may answer.
+    if status >= 500 or status < 400:
         return GatewayError(502, "gateway_unavailable", message, kind="unavailable")
     return GatewayError(502, "gateway_error", message)

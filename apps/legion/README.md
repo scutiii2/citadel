@@ -183,7 +183,8 @@ Each turn starts with the first credentialed gateway outside cooldown and
 stays on it until it fails. A switch retries only the failed model round;
 completed tools and their results are retained. Signed thinking/reasoning
 from earlier rounds is removed before sending to another gateway. Partial
-answer text is reset before retrying. Ordinary bad requests and cancellation
+answer text is reset before retrying. An error a gateway sends inside a stream
+it had already started counts as `unavailable`. Ordinary bad requests and cancellation
 do not trigger failover. If every candidate fails, the last error is raised;
 if all are cooling down at turn start, the primary is attempted once.
 

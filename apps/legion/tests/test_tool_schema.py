@@ -9,6 +9,7 @@ def test_model_schema_removes_ui_hints_only_from_schema_nodes():
         "properties": {
             "input": {"type": "string", "input": "password", "default": {"input": "keep"}},
             "nested": {"items": {"anyOf": [{"input": "range", "type": "integer"}]}},
+            "discriminator": {"type": "array", "items": {"discriminator": {"propertyName": "type"}, "oneOf": []}},
         },
         "$defs": {"input": {"input": "tags", "type": "array"}},
         "examples": [{"input": "keep"}],
@@ -18,6 +19,7 @@ def test_model_schema_removes_ui_hints_only_from_schema_nodes():
         "properties": {
             "input": {"type": "string", "default": {"input": "keep"}},
             "nested": {"items": {"anyOf": [{"type": "integer"}]}},
+            "discriminator": {"type": "array", "items": {"oneOf": []}},
         },
         "$defs": {"input": {"type": "array"}},
         "examples": [{"input": "keep"}],
