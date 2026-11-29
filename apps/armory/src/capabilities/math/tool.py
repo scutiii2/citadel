@@ -47,6 +47,7 @@ async def tool_math_solve(
     completeness separately states whether additional solutions may exist.
     Report verification.status. exact/certified are already verified.
     Recheck only unverified/conditional results or as specifically requested.
+    On invalid, correct the input (write 5*x, not 5x) and call again once.
     Parametric results retain conditions; unresolved or timeout results do not
     establish absence of solutions. No input is executed as code. Replies leave
     out empty fields and internal evidence, and carry a result_id (kept 30
@@ -75,6 +76,7 @@ async def tool_math_batch(
     aggregate input/output caps apply; retry unfinished records in smaller batches.
     Report clean rows as exact and other rows' verification.status. exact/certified are already verified.
     Recheck only unverified/conditional results or as specifically requested.
+    On invalid, correct the input (write 5*x, not 5x) and call again once.
     """
     async def progress(event):
         await ctx.report_progress(event.completed, event.total, event.model_dump_json())
@@ -138,6 +140,7 @@ async def tool_math_matrix(
     be inconsistent or parametric; no inverse is returned for singular matrices.
     Report verification.status. exact/certified are already verified.
     Recheck only unverified/conditional results or as specifically requested.
+    On invalid, correct the input (write 5*x, not 5x) and call again once.
     """
     return replies.reply(await domain.desk.matrix(operation, data), current_uid())
 
@@ -157,5 +160,6 @@ async def tool_math_calculus(expression: str, data: CalculusOptions) -> dict[str
     integrals unsupported.
     Report verification.status. exact/certified are already verified.
     Recheck only unverified/conditional results or as specifically requested.
+    On invalid, correct the input (write 5*x, not 5x) and call again once.
     """
     return replies.reply(await domain.desk.calculus(expression, data), current_uid())

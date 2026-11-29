@@ -285,7 +285,19 @@ def _dispatch_tool(name: str, arguments: dict[str, Any], elicit: Any) -> str:
     if citadel_tool:
         text = _compact_json(text)
     text = _screen_result(name, text, result, citadel_tool)
-    return FailedToolText(text) if result.is_error else text
+    # Stronghold refuses with {"ok": false} on a successful call: marked failed, so nothing reports the action as done.
+    failed = result.is_error or (name.startswith(_STRONGHOLD_PREFIX) and _refused(text))
+    return FailedToolText(text) if failed else text
+
+
+def _refused(text: str) -> bool:
+    if not text.startswith("{"):
+        return False
+    try:
+        reply = json.loads(text)
+    except (ValueError, RecursionError):
+        return False
+    return isinstance(reply, dict) and reply.get("ok") is False
 
 
 def _screen_result(name: str, text: str, result: Any, citadel_tool: bool) -> str:
