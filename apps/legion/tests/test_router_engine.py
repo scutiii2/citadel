@@ -1,5 +1,5 @@
 from src.agents.roles.router.router_contract import RouteRequest, RouteCandidate, RouterPolicy
-from src.agents.roles.router.router_engine import RouterEngine, _batches
+from src.agents.roles.router.router_engine import RouterEngine, _agent_question, _batches
 from src.providers.decision import settings
 from src.providers.decision.contract import DecisionError, GatewayResult
 from tests.decision_fakes import Fake as FakeGateway
@@ -184,3 +184,7 @@ def test_both_falls_back_on_low_confidence_without_executing_uncertain_choice():
     response = engine.route(request(), RouterPolicy())
     assert response.agent.choice == "ops" and response.agent.answered_by == "jev"
     assert not response.agent.uncertain and len(response.usage) == 2
+
+
+def test_the_router_is_told_that_mixed_work_is_not_for_one_specialist():
+    assert "several different kinds of work" in _agent_question([])["criteria"]["none"]

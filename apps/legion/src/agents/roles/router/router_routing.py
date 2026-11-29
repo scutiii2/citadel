@@ -52,7 +52,8 @@ async def route_turn(question, history, on_event, request_id, depth, explicit_ti
         tiers=[RouteTier(tier=t.tier, id=t.id, use_for=t.use_for) for t in model_tiers.own_tiers()])
     request = RouteRequest(subject=subject, candidates=[candidate(e) for e in roster], entry=entry,
         explicit_tier=explicit_tier, request_id=request_id or uuid4().hex,
-        choose_agent=allow_dispatch and not approvals.current().needs_approval(delegation.TOOL_NAME),
+        choose_agent=(allow_dispatch and not auto_route.asks_for_own_memory(question)
+                      and not approvals.current().needs_approval(delegation.TOOL_NAME)),
         choose_tier=not explicit_tier and not (history and not brief and len(question.strip()) < 20))
     step_id = f"routing-{uuid4().hex[:8]}"
     if on_event:

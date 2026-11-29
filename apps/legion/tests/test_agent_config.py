@@ -757,7 +757,6 @@ def test_run_interpret_runs_on_the_clamped_default_model(monkeypatch):
 
 def test_a_turns_caveman_flag_is_visible_to_delegation_only_during_the_turn(monkeypatch):
     import asyncio
-    from unittest.mock import AsyncMock
 
     from src.agents import agent_config
     from src.agents.roles.orchestrator import delegation
@@ -770,7 +769,6 @@ def test_a_turns_caveman_flag_is_visible_to_delegation_only_during_the_turn(monk
         return ChatResult(response="x")
 
     monkeypatch.setattr(agent_config._PROVIDER_MODULE, "run_chat", provider)
-    monkeypatch.setattr(agent_config.auto_route, "try_route", AsyncMock(return_value=None))
 
     asyncio.run(agent_config.run_chat("q", [], caveman=True))
     asyncio.run(agent_config.run_chat("q", []))

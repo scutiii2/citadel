@@ -14,7 +14,8 @@ BATCH_LIMIT = 9        # most options one agent question carries
 PRUNE_RATIO = 0.25     # a batch keeps options at least this fraction as likely as its pick
 NEAR_TIE_RATIO = 0.8   # a runner-up this close to the winner is reported as an alternative
 _AGENT_QUESTION = "Which specialist best fits, or none for the general assistant?"
-_NONE_OPTION = "The general assistant should answer; no specialist needed"
+_NONE_OPTION = ("The general assistant should answer: no specialist is needed, or the message asks for several "
+                "different kinds of work that one specialist cannot all do")
 
 
 def _agent_question(candidates):

@@ -353,7 +353,7 @@ Confidence scales differ on purpose: agents and the router use a fraction (above
 unset by default); `classifier.auto_tier` and `classifier.auto_route` use a whole percentage
 (1 to 100). Zero is refused because the Laya service needs a value above zero. A router
 takes its `min_confidence` from `llm` unless its `decision` block sets it. The Router, automatic model
-tier and automatic specialist routing ask the Router's list.
+tier and the review-request check ask the Router's list.
 
 Send `{"text": "...", "questions": {...}}`. Each question has a `type`, optional
 `instructions`, and `criteria`: a map of options for `choice`, an ordered list of
@@ -667,9 +667,11 @@ and the `auto_tier` / `auto_route` helper settings (`enabled`,
 model list; an old `strategy` value is ignored. These helper confidence thresholds use
 percentages from 0 to 100. Admin Tuning edits confidence; enable
 flags and tier mappings stay in the file. Router uses its agent's separate
-`decision` policy and does not mutate these helper settings. Auto route hands a
-question to one specialist; a question about the user's memory, notes or lists is
-never routed, because those tools belong to the entry agent.
+`decision` policy and does not mutate these helper settings. The Router picks
+specialists, so `auto_route.enabled` has no effect; `auto_route.min_confidence` is
+what the review-request check needs. The Router never picks a specialist when the
+user's own words mention their memory, notes or lists (attached files do not
+count), because those tools belong to the entry agent. It still picks the model tier.
 
 Laya and Jev connections and model presets are saved in DecisionGateway under the ids `laya`
 and `jev`; `gateways/decision/` keeps only their labels.

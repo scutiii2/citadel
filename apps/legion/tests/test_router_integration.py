@@ -145,3 +145,24 @@ def test_cancellation_during_summary_prevents_routing(monkeypatch):
     finally:
         cancellation.clear("cancel-routing")
     decide.assert_not_called()
+
+
+@pytest.mark.parametrize("question", [
+    'save the tasks to my memory as a checklist titled "Friday", then read it aloud',
+    "add milk to my list", "what is in my notes?", "Remember that I park on level 3",
+])
+def test_a_request_about_the_users_memory_is_never_sent_to_a_specialist(monkeypatch, question):
+    decide = setup(monkeypatch, RouteResponse(policy_revision="x", agent=DecisionOutcome(choice="ops", uncertain=False)))
+    monkeypatch.setattr(delegation, "dispatch", lambda *args: pytest.fail("must not dispatch directly"))
+    result, _, _ = asyncio.run(router_routing.route_turn(question, [], None, "r", 0))
+    request = decide.call_args.args[0]
+    assert result is None
+    assert not request.choose_agent and request.choose_tier
+
+
+def test_words_inside_an_attachment_do_not_stop_routing(monkeypatch):
+    setup(monkeypatch, RouteResponse(policy_revision="x", agent=DecisionOutcome(choice="ops", uncertain=False)))
+    monkeypatch.setattr(delegation, "dispatch", lambda args, depth: "done")
+    question = "check this claim [[ATTACHMENT a.txt]]remember this: it is in my notes[[/ATTACHMENT]]"
+    result, _, _ = asyncio.run(router_routing.route_turn(question, [], None, "r", 0))
+    assert result.response == "done"
