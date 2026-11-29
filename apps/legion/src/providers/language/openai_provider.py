@@ -30,7 +30,7 @@ from src.agents.agent_spec import RosterEntry
 from src.providers import cancellation, cooldown, gateway_client, gateway_protocols, llm_config, llm_options, token_limits
 from src.providers.gateway_client import GatewayCallError
 from src.providers.language.openai_gateway_shim import GatewayShim
-from src.agents.agent_roles import SYSTEM_PROMPT, roster_block, system_prompt_for
+from src.agents.agent_roles import roster_block, system_prompt_for
 from src.providers.context_breakdown import ProviderCounter, breakdown_fields
 from src.runtime.chat_history import validate_history
 from src.providers.base_provider import (
@@ -463,7 +463,7 @@ def run_interpret(text: str, model: str | None = None) -> ChatResult:
     anthropic_provider.run_interpret."""
     route = _route_for_turn()
     messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": system_prompt_for()},
         {"role": "user", "content": text},
     ]
     while True:
