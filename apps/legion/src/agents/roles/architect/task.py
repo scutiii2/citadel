@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 from src.agents import agent_registry
 from src.agents.agent_spec import AgentSpec
@@ -17,6 +17,9 @@ _FIELDS = {"id", "agent", "spec", "depends_on", "effect", "tier_hint"}
 
 
 _NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
+# A second unit of these workers repeats the first one's table discovery in a new turn.
+_ONE_UNIT_WORKERS = ("data-analyst",)
+_TIERS = ("light", "standard", "heavy")
 
 
 def _numbers(text: str) -> set[str]:
@@ -27,6 +30,35 @@ def _text(value, field: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{field} must be a non-empty string")
     return value.strip()
+
+
+def _mergeable(first: Unit, second: Unit) -> bool:
+    """Whether `second` can run inside `first` without making a cycle: both wait for the same units, or `second`
+    waits for `first` and for nothing `first` does not wait for."""
+    if first is second or first.agent_id != second.agent_id or first.agent_id not in _ONE_UNIT_WORKERS:
+        return False
+    waits, needs = set(first.depends_on), set(second.depends_on)
+    return needs == waits or (first.id in needs and needs - {first.id} <= waits)
+
+
+def _merge_units(units: list[Unit]) -> list[Unit]:
+    """`units` with every mergeable pair joined; what waited for the second unit then waits for the first."""
+    while pair := next(((a, b) for a in units for b in units if _mergeable(a, b)), None):
+        first, second = pair
+        joined = replace(first, spec=f"{first.spec}\n\nAlso, in the same task:\n{second.spec}",
+                         effect="write" if "write" in (first.effect, second.effect) else "read",
+                         tier_hint=max(first.tier_hint, second.tier_hint, key=_TIERS.index))
+        rest = []
+        for unit in units:
+            if unit is second:
+                continue
+            if unit is first:
+                rest.append(joined)
+                continue
+            waits = tuple(dict.fromkeys(first.id if key == second.id else key for key in unit.depends_on))
+            rest.append(replace(unit, depends_on=waits, needs_body_of=waits))
+        units = rest
+    return units
 
 
 class TaskArchitect:
@@ -114,6 +146,7 @@ class TaskArchitect:
                               depends_on=depends_on, needs_body_of=depends_on, effect=entry["effect"],
                               tier_hint=entry["tier_hint"], agent_id=agent))
         validate_dag(units)
+        units = _merge_units(units)
         self.check_plan(units)
         return UnitPlan("text", tuple(units))
 

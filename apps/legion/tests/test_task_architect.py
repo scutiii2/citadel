@@ -8,6 +8,7 @@ import pytest
 
 from src.agents import agent_registry, agent_spec
 from src.agents.roles.architect import pipeline, registry
+from src.agents.roles.architect.task import TaskArchitect
 from src.agents.roles.orchestrator import delegation
 from src.providers.base_provider import ChatResult
 
@@ -199,3 +200,37 @@ def test_no_running_worker_is_reported_without_asking_the_model(spec):
 
     with pytest.raises(pipeline.ArchitectError, match="running yet"):
         run(spec, [], never)
+
+
+def test_a_chain_of_analyst_units_runs_as_one_turn(spec):
+    calls = []
+    def worker(agent_id, question, depth, model_tier=None, reasoning_effort=None):
+        calls.append((question, model_tier))
+        return "figures"
+    nodes = plan(unit("a", "data-analyst"), unit("b", "data-analyst", depends_on=["a"], tier_hint="standard"))
+    result, prompts = run(replace(spec, workers=("data-analyst",)), [nodes], worker)
+    assert result.response == "figures" and len(prompts) == 1
+    (question, tier), = calls
+    assert "Do a." in question and "Do b." in question and tier == "standard"
+
+
+@pytest.mark.parametrize("units,expected", [
+    # Independent Analyst units merge too.
+    ([unit("a", "data-analyst"), unit("b", "data-analyst")], {"a": ()}),
+    # A unit that depended on the merged one now waits for the one that stays.
+    ([unit("a", "data-analyst"), unit("b", "data-analyst", depends_on=["a"]),
+      unit("c", "researcher", depends_on=["b"])], {"a": (), "c": ("a",)}),
+    # Another specialist's result comes between them, so both stay.
+    ([unit("a", "data-analyst"), unit("r", "researcher", depends_on=["a"]),
+      unit("b", "data-analyst", depends_on=["r"])], {"a": (), "r": ("a",), "b": ("r",)}),
+    # Merging here would make a cycle (b -> r -> x -> a).
+    ([unit("b", "data-analyst"), unit("r", "researcher", depends_on=["b"]),
+      unit("x", "researcher", depends_on=["r"]), unit("a", "data-analyst", depends_on=["x"])],
+     {"b": (), "r": ("b",), "x": ("r",), "a": ("x",)}),
+    # Other specialists keep the plan as written.
+    ([unit("a", "researcher"), unit("b", "researcher", depends_on=["a"])], {"a": (), "b": ("a",)}),
+])
+def test_only_analyst_units_with_nothing_between_them_merge(spec, units, expected):
+    planned = TaskArchitect().parse_plan(plan(*units), replace(spec, workers=("data-analyst", "researcher")))
+    assert {u.id: u.depends_on for u in planned.units} == expected
+    assert all(u.needs_body_of == u.depends_on for u in planned.units)

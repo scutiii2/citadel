@@ -235,7 +235,8 @@ more specialists as extra files.
 `task-architect` (port 29622) is the general fallback. It plans one unit, or a short chain, over any
 specialist in its `workers` list; each unit names its `agent`, effect and tier. A single finished unit is returned
 as the reply with no assembly completion; chains are assembled from the results. Add a specialist to `workers`
-to make it reachable from Ember.
+to make it reachable from Ember. `data-analyst` units that nothing from another specialist separates are joined
+into one before the plan runs, because a second turn repeats the first one's table discovery.
 
 The other task-shaped kinds share the `task` plan format and add one rule each, checked when the plan is parsed:
 `review` (answering units, one per part of the question, checked by a reviewer unit that depends on them and cites sources),
