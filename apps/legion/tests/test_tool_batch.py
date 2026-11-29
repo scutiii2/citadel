@@ -7,8 +7,8 @@ import pytest
 from src.agents.roles.orchestrator import plan
 from src.providers.turn_guard import TurnGuard, TurnStopped
 from src.runtime import approvals, tool_batch
-from src.runtime.tool_batch import Call, ToolRound
-from src.tools.mcp_client.mcp_upstream import FailedToolText
+from src.runtime.tool_batch import NOT_CONFIGURED_HINT, Call, ToolRound
+from src.tools.mcp_client.mcp_upstream import FailedToolText, NumberedFailureText
 
 READ_ONLY = {"read_a", "read_b", "read_c"}
 
@@ -137,6 +137,17 @@ def test_a_failing_call_is_reported_and_does_not_stop_its_neighbour():
     assert sorted(e["id"] for e in events if e["type"] == "step_end") == ["1", "2"]
     assert [r.result for r in records] == ["Tool 'read_a' failed: boom", "fine"]
     assert [r.ok for r in records] == [False, True]
+
+
+def test_an_unconfigured_tool_tells_the_model_not_to_call_it_again():
+    failure = "[1001] DEP_NOT_CONFIGURED web not configured"
+    events = []
+    runner, _, records = make_round(lambda *args: NumberedFailureText(failure), events)
+    outcome = asyncio.run(runner.run([Call("1", "read_a", {"q": "x"})]))[0]
+
+    assert outcome.ok is False
+    assert outcome.text == f"{failure}\n{NOT_CONFIGURED_HINT}" == records[0].result
+    assert next(event["result"] for event in events if event["type"] == "step_end") == failure
 
 
 def test_the_guard_stops_the_round_before_any_tool_runs():

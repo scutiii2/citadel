@@ -7,6 +7,8 @@ patched into agent_spec._current rather than reloading the module.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from src.agents import agent_spec
 from src.agents.agent_spec import AgentSpec, LlmSpec, RosterEntry
 from src.agents import agent_roles
@@ -42,7 +44,7 @@ def test_empty_instructions_fall_back_to_the_default():
 
 
 def test_system_prompt_for_appends_caveman_instructions_only_when_asked():
-    assert agent_roles.system_prompt_for(False) == agent_roles.SYSTEM_PROMPT
+    assert agent_roles.CAVEMAN_INSTRUCTIONS not in agent_roles.system_prompt_for(False)
     on = agent_roles.system_prompt_for(True)
     assert on.startswith(agent_roles.SYSTEM_PROMPT)
     assert agent_roles.CAVEMAN_INSTRUCTIONS in on
@@ -59,8 +61,11 @@ def test_system_prompt_for_adds_the_roster_before_instructions(monkeypatch):
     assert prompt.index("calc - Calculator") < prompt.index(agent_roles.DEFAULT_INSTRUCTIONS)
 
 
-def test_system_prompt_for_without_roster_is_unchanged():
-    assert agent_roles.system_prompt_for() == agent_roles.SYSTEM_PROMPT
+def test_system_prompt_for_without_roster_adds_only_the_current_date():
+    prompt = agent_roles.system_prompt_for()
+
+    assert prompt == "\n\n".join((agent_roles.SYSTEM_PROMPT, agent_roles._today_line()))
+    assert f"{datetime.now(timezone.utc):%Y-%m-%d}" in prompt
 
 
 def test_custom_instructions_and_preview_keep_the_fixed_instruction_boundary(monkeypatch):

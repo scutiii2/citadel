@@ -31,7 +31,7 @@ from src.agents.agent_spec import RosterEntry
 from src.providers import cancellation, cooldown, gateway_client, gateway_protocols, llm_config, llm_options, token_limits
 from src.providers.gateway_client import GatewayCallError
 from src.providers.language.anthropic_gateway_shim import GatewayShim
-from src.agents.agent_roles import SYSTEM_PROMPT, roster_block, system_prompt_for
+from src.agents.agent_roles import roster_block, system_prompt_for
 from src.providers.context_breakdown import ProviderCounter, breakdown_fields
 from src.providers.base_provider import (
     BaseProvider, ChatCancelled, ChatResult, LiveUsage, OnEvent, ToolCallRecord, cancel_on_stop, step_event,
@@ -560,8 +560,9 @@ def run_interpret(text: str, model: str | None = None) -> ChatResult:
     coroutine, not a response)."""
     route = _route_for_turn()
     messages = [{"role": "user", "content": text}]
+    system_prompt = system_prompt_for()
     while True:
-        token_limits.enforce_context_limit(_protocol(route.current), [SYSTEM_PROMPT, *messages], route.current)
+        token_limits.enforce_context_limit(_protocol(route.current), [system_prompt, *messages], route.current)
         client = _get_sync_client() if route.current == _Anthropic._gateway_name() else _get_sync_client(route.current)
         model_name = _model_for_route(route, model)
         try:
@@ -569,7 +570,7 @@ def run_interpret(text: str, model: str | None = None) -> ChatResult:
                 model=model_name,
                 max_tokens=llm_options.for_provider(PROVIDER_ID).max_tokens(
                     token_limits.max_output_tokens(_protocol(route.current), route.current)),
-                system=SYSTEM_PROMPT,
+                system=system_prompt,
                 messages=messages,
             )
         except Exception as error:

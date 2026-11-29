@@ -5,7 +5,8 @@ SYSTEM_PROMPT (imported by anthropic_provider.py/openai_provider.py) is
 built from, in order: an identity line ("Your name is Ember: <role>", the
 role being "Orchestrator" for an orchestrator and the file's label for any
 other agent), a fixed instruction-priority rule, the file's persona, the orchestrator roster (per request, see
-system_prompt_for) and the file's instructions. An agent file with no
+system_prompt_for) and the file's instructions. system_prompt_for also ends
+each prompt with the current date. An agent file with no
 instructions gets DEFAULT_INSTRUCTIONS. The identity wording, the default
 instructions, the roster intro and the caveman rule are editable shared text
 (prompt_config.py); an agent file's `identity` replaces its identity line.
@@ -13,6 +14,7 @@ instructions, the roster intro and the caveman rule are editable shared text
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Mapping, Sequence
 
 from src.agents import agent_spec, prompt_config
@@ -97,7 +99,16 @@ def system_prompt_for(caveman: bool = False, roster: Sequence[RosterEntry] = (),
                    "added below it. Do not delegate to Reviewer or ask for a review step. Never say that a review did "
                    "or did not happen or that Reviewer is unavailable, and do not re-check results by hand to make up "
                    "for it; write only the answer.")
-    return f"{prompt}\n\n{CAVEMAN_INSTRUCTIONS}" if caveman else prompt
+    if caveman:
+        prompt = f"{prompt}\n\n{CAVEMAN_INSTRUCTIONS}"
+    # Last, so only the tail of the cached prompt changes from day to day.
+    return f"{prompt}\n\n{_today_line()}"
+
+
+def _today_line() -> str:
+    """The current date, read on every turn: a model otherwise assumes its training year."""
+    return (f"Today's date is {datetime.now(timezone.utc):%Y-%m-%d} (UTC). It can be later than your training "
+            "data, so a recent date is not by itself an error.")
 
 
 def preview(spec: AgentSpec, roster: Sequence[RosterEntry], prompts: Mapping[str, str], caveman: bool = False) -> str:

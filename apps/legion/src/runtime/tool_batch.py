@@ -17,11 +17,16 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from src.citadel_auth.failure import parse as parse_failure
+from src.citadel_auth.failure import Code, parse as parse_failure
 from src.providers.base_provider import OnEvent, ToolCallRecord, dispatch_with_progress, step_event
 from src.providers.turn_guard import TurnGuard
 from src.runtime import approvals, counters, questions, run_tools, tool_batch_settings
 from src.tools.mcp_client.mcp_upstream import FailedToolText, NumberedFailureText, is_read_only_builtin
+
+NOT_CONFIGURED_HINT = (
+    "This is not set up on the server, so new arguments will fail too. Do not call this tool again in this "
+    "turn. Use another way or say that it needs setup."
+)
 
 
 @dataclass(frozen=True)
@@ -123,6 +128,11 @@ class ToolRound:
             outcome.shown = message
         if isinstance(outcome.text, NumberedFailureText):
             self.guard.note_result(call.name, call.arguments, outcome.text)
+            failure = parse_failure(outcome.text)
+            if failure and failure.code is Code.DEP_NOT_CONFIGURED:
+                # New arguments pass the guard, so the model is told. The step card keeps the plain failure.
+                outcome.shown = outcome.shown or str(outcome.text)
+                outcome.text = FailedToolText(f"{outcome.text}\n{NOT_CONFIGURED_HINT}")
         await self._emit("step_end", id=call.id, ok=outcome.ok, result=outcome.shown or outcome.text)
         return outcome
 
