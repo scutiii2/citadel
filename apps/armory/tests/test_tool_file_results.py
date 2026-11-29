@@ -30,6 +30,9 @@ async def test_pdf_and_files_tools_strip_urls_without_mutating_domain(monkeypatc
                await files.tool_files_list(), await files.tool_files_inspect("f_1")]
     assert all("download_url" not in str(result) and URL not in str(result) for result in results)
     assert entry.download_url == merge.download_url == account_entry.download_url == URL
+    assert results[2]["expires_at"] == 100
+    assert results[2]["expires_at_utc"] == "1970-01-01 00:01 UTC"
+    assert results[0]["files"][0]["expires_at_utc"] == "1970-01-01 00:01 UTC"
 
 
 @pytest.mark.asyncio
