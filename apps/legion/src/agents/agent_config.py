@@ -241,7 +241,7 @@ async def run_chat(
             model = model_tiers.resolve("heavy", model_tiers.own_tiers(), MODEL, spec.id).model
             if tool_filter.REVIEW_RESERVED in tool_filter.blocked():
                 spec = dataclasses.replace(spec, workers=tuple(worker for worker in spec.workers if worker != "reviewer"))
-            result = await pipeline.run(spec, question, lambda text: _PROVIDER_MODULE.run_interpret(text, model),
+            result = await pipeline.run(spec, question, lambda text: _complete(text, model, "heavy"),
                                         request_id=request_id, depth=depth, delegated_by=delegated_by, on_event=on_event)
             delegation.record_usage(result.delegated_usage)
             result.delegated_usage = delegated_usage
@@ -385,7 +385,35 @@ def run_interpret(text: str) -> ChatResult:
     could need to interrupt mid-way."""
     model = model_tiers.clamp_default(MODEL, getattr(_PROVIDER_MODULE, "DEFAULT_MODEL", None), agent_spec.current().id).model
     confidentiality.protect_text_sync(text)
-    return _PROVIDER_MODULE.run_interpret(text, model)
+    return _complete(text, model)
+
+
+def _complete(text: str, model: str | None, tier: str | None = None) -> ChatResult:
+    """One completion on this agent's gateways, moving to the next protocol as a turn does. It changes nothing, so
+    it may be asked again elsewhere even after the turn's tools have acted. Blocking."""
+    spec = agent_spec.current()
+    protocols = protocol_chain.protocols_for(PROVIDER_ID)
+    position = protocol_chain.first(protocols) if len(protocols) > 1 else 0
+    switches = []
+    while True:
+        protocol = protocols[position]
+        own = protocol == PROVIDER_ID
+        try:
+            module = _PROVIDER_MODULE if own else protocol_chain.module_for(protocol)
+            result = module.run_interpret(text, model if own else protocol_chain.model_for(
+                protocol, tier, spec.llm.min_tier, spec.llm.max_tier, spec.id))
+            break
+        except Exception as error:
+            if position + 1 >= len(protocols) or not protocol_chain.used_up(error):
+                raise
+            # Only the type: the message may carry the user's data.
+            _log.warning("agent %s: %s protocol failed (%s); asking %s instead",
+                         spec.id, protocol, type(error).__name__, protocols[position + 1])
+            switches.append(protocol_chain.record_switch(protocol, protocols[position + 1]).as_dict())
+            position += 1
+    if switches:
+        result.gateway_switches = [*switches, *result.gateway_switches]
+    return result
 
 
 def cancel(request_id: str) -> bool:

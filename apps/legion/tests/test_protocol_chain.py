@@ -10,9 +10,11 @@ from unittest.mock import AsyncMock
 import pytest
 
 from src.agents import agent_config, agent_spec, protocol_chain
+from src.agents.roles.architect import pipeline
 from src.providers import cooldown, gateway_client, gateway_protocols
 from src.providers.gateway_client import GatewayCallError
-from src.runtime import turn_effects
+from src.providers.gateway_failover import NoTrustedGateway
+from src.runtime import confidentiality, turn_effects
 
 PROTOCOLS = {"gpt": "openai"}
 
@@ -109,3 +111,60 @@ def test_the_turn_starts_on_a_protocol_that_has_a_usable_gateway(monkeypatch):
     monkeypatch.setattr(cooldown, "is_in_cooldown", lambda key: key in down)
     answer, calls = run(fine, fine)
     assert [name for name, _ in calls] == ["openai"]
+
+
+def complete(first, second):
+    """The single-completion path (planning, assembly, summaries) with a fake provider for each protocol."""
+    calls = []
+
+    def provider(protocol, outcome):
+        def run_interpret(text, model):
+            calls.append((protocol, model))
+            return outcome()
+
+        return SimpleNamespace(run_interpret=run_interpret, DEFAULT_MODEL="m")
+
+    agent_config._PROVIDER_MODULE = provider("anthropic", first)
+    protocol_chain.module_for = lambda protocol: provider("openai", second)
+    return calls
+
+
+def no_trusted_gateway():
+    raise NoTrustedGateway()
+
+
+def test_a_single_completion_moves_to_the_next_protocol_even_after_the_turn_changed_something(monkeypatch):
+    monkeypatch.setattr(confidentiality, "protect_text_sync", lambda text: None)
+    calls = complete(no_trusted_gateway, result)
+    token = turn_effects.bind()
+    try:
+        turn_effects.mark()  # a completion changes nothing, so it can always be asked again elsewhere
+        answer = agent_config.run_interpret("q")
+    finally:
+        turn_effects.reset(token)
+    assert [name for name, _ in calls] == ["anthropic", "openai"] and calls[1][1] == "gpt-x"
+    assert answer.gateway_switches == [{"from": "omniroute", "to": "gpt", "reason": "protocol"}]
+
+
+def test_a_single_completion_does_not_move_on_an_error_that_is_not_a_gateway_failure(monkeypatch):
+    monkeypatch.setattr(confidentiality, "protect_text_sync", lambda text: None)
+
+    def broken():
+        raise ValueError("bad request")
+
+    calls = complete(broken, result)
+    with pytest.raises(ValueError):
+        agent_config.run_interpret("q")
+    assert [name for name, _ in calls] == ["anthropic"]
+
+
+def test_an_architect_plans_on_the_next_protocol(monkeypatch):
+    monkeypatch.setattr(agent_spec, "_current", replace(agent_spec.current(), role="architect", kind="task"))
+
+    async def plan(spec, question, ask_model, **kwargs):
+        return await asyncio.to_thread(ask_model, "plan this")
+
+    monkeypatch.setattr(pipeline, "run", plan)
+    calls = complete(no_trusted_gateway, result)
+    asyncio.run(agent_config.run_chat("q", []))
+    assert [name for name, _ in calls] == ["anthropic", "openai"]

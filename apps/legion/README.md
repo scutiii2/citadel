@@ -206,6 +206,8 @@ saved entry): each provider module runs only its own protocol's gateways, in lis
   The count is `failover.protocol_switch` on the Insights page.
 - The other protocol runs with that gateway's own pinned `model`, else the requested tier on that gateway's tiers, else
   its default model; the agent's pinned `model` belongs to the primary protocol and is not used there.
+- Single completions (an architect's planning and assembly, and `interpret`) move to the next protocol the same way.
+  They change nothing, so they move even after the turn's tools have acted.
 
 Backups use their explicit `model` first, otherwise the matching primary tier,
 then their gateway's default model, then the provider default. The advertised

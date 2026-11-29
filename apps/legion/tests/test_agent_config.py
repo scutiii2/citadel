@@ -747,7 +747,9 @@ def test_run_interpret_runs_on_the_clamped_default_model(monkeypatch):
         DEFAULT_MODEL="sonnet", run_interpret=lambda text, model: seen.setdefault("model", model),
     ))
     monkeypatch.setattr(agent_config.model_tiers, "clamp_default", lambda m, d, a: SimpleNamespace(model="haiku"))
-    monkeypatch.setattr(agent_config.agent_spec, "current", lambda: SimpleNamespace(id="ember"))
+    llm = SimpleNamespace(provider=agent_config.PROVIDER_ID, gateway="claude", fallback_gateways=(),
+                          min_tier=None, max_tier=None)
+    monkeypatch.setattr(agent_config.agent_spec, "current", lambda: SimpleNamespace(id="ember", llm=llm))
     monkeypatch.setattr(agent_config.confidentiality, "has_untrusted_gateway", lambda: False)
     agent_config.run_interpret("text")
     assert seen["model"] == "haiku"

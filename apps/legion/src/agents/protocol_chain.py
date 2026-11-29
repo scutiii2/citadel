@@ -44,9 +44,14 @@ def first(protocols: tuple[str, ...]) -> int:
     return next((index for index, protocol in enumerate(protocols) if usable(protocol)), 0)
 
 
+def used_up(error: Exception) -> bool:
+    """Every gateway of a protocol failed in a way failover handles, or none is trusted."""
+    return isinstance(error, NoTrustedGateway) or classify(error) is not None
+
+
 def can_move_on(error: Exception) -> bool:
-    """A protocol is used up (every gateway failed in a way failover handles, or none is trusted) and nothing was done."""
-    return (isinstance(error, NoTrustedGateway) or classify(error) is not None) and not turn_effects.happened()
+    """A turn may be run again on the next protocol: this one is used up and nothing was done."""
+    return used_up(error) and not turn_effects.happened()
 
 
 def model_for(protocol: str, tier: str | None, min_tier: str | None, max_tier: str | None, agent_id: str) -> str | None:
@@ -60,13 +65,19 @@ def model_for(protocol: str, tier: str | None, min_tier: str | None, max_tier: s
     return model_tiers.resolve(tier, model_tiers.effective_tiers(protocol, names[0], min_tier, max_tier), None, agent_id).model
 
 
+def record_switch(old: str, new: str) -> SwitchInfo:
+    """Count a move between protocols and describe it by the first gateway of each."""
+    switch = SwitchInfo(gateway_protocols.order(old)[0] if gateway_protocols.order(old) else old,
+                        gateway_protocols.order(new)[0], "protocol")
+    counters.add("failover.protocol_switch")
+    return switch
+
+
 async def announce(on_event: Any, old: str, new: str) -> SwitchInfo:
     """Clear the text already streamed and tell the client the turn moved protocols."""
     from src.providers.base_provider import step_event
 
-    switch = SwitchInfo(gateway_protocols.order(old)[0] if gateway_protocols.order(old) else old,
-                        gateway_protocols.order(new)[0], "protocol")
-    counters.add("failover.protocol_switch")
+    switch = record_switch(old, new)
     if on_event:
         await on_event(step_event("token_reset"))
         await on_event(step_event("gateway_switch", **switch.as_dict()))
