@@ -31,6 +31,7 @@ class Spec:
     help: str = ""
     secret: bool = False
     restart: bool = False  # read once at startup or when a capability first starts
+    api_key: bool = False  # sent in an HTTP header: visible ASCII only
 
 
 SPECS: tuple[Spec, ...] = (
@@ -43,13 +44,13 @@ SPECS: tuple[Spec, ...] = (
     Spec("media_signing_key", "Video link signing key", "PDF and video links", "text",
          "Signs the links. Blank: video links stop working after a restart.", secret=True, restart=True),
     Spec("tavily_api_key", "Tavily API key", "Web research and scraping", "text",
-         "Tried first by the web tools. Get one at app.tavily.com.", secret=True),
+         "Tried first by the web tools. Get one at app.tavily.com.", secret=True, api_key=True),
     Spec("firecrawl_api_key", "Firecrawl API key", "Web research and scraping", "text",
-         "The hosted Firecrawl service, tried second. Get one at firecrawl.dev.", secret=True),
+         "The hosted Firecrawl service, tried second. Get one at firecrawl.dev.", secret=True, api_key=True),
     Spec("firecrawl_local_url", "Firecrawl Local address", "Web research and scraping", "url",
          "Your own Firecrawl Local server, tried third. Blank: not used."),
     Spec("firecrawl_local_token", "Firecrawl Local token", "Web research and scraping", "text",
-         "The token that server asks for.", secret=True),
+         "The token that server asks for.", secret=True, api_key=True),
     Spec("db_gateway_instance", "Treasury instance name", "Services Armory calls", "text",
          "The name Armory registers itself under in Treasury.", restart=True),
     Spec("db_gateway_connection", "Treasury connection", "Services Armory calls", "text",
@@ -77,6 +78,9 @@ def coerce(spec: Spec, raw: Any) -> Any:
     if not isinstance(raw, str) or not raw.strip():
         raise SettingError(f"{spec.label}: enter a value, or reset it.")
     text = raw.strip()
+    # Pasted terminal text would otherwise fail later, inside the request, as an unreadable reply.
+    if spec.api_key and not all("!" <= char <= "~" for char in text):
+        raise SettingError(f"{spec.label}: that is not a key. Paste only the key, without spaces or other text.")
     if spec.kind == "url":
         parts = urlsplit(text)
         if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
