@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+import time
+import traceback
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from pathlib import Path
 from uuid import uuid4
 
 from src.agents import agent_events
@@ -17,6 +21,15 @@ from src.providers.base_provider import ChatCancelled, OnEvent, dispatch_with_pr
 
 Runner = Callable[[Node, str, dict[str, NodeResult]], Awaitable[NodeResult | object]]
 _TIERS = ("light", "standard", "heavy")
+_log = logging.getLogger(__name__)
+
+
+def _failure_site(error: BaseException) -> str:
+    """The error's type and where it was raised. Never its message, which can hold the user's data."""
+    # No source lines: reading them is file I/O on the event loop.
+    frames = traceback.StackSummary.extract(traceback.walk_tb(error.__traceback__), lookup_lines=False)
+    where = f" at {Path(frames[-1].filename).name}:{frames[-1].lineno} {frames[-1].name}" if frames else ""
+    return type(error).__name__ + where
 
 
 def validate_dag(nodes: Sequence[Node]) -> None:
@@ -75,6 +88,7 @@ class DagExecutor:
                         if self.emit_agent_events:
                             agent_events.emit({"type": "agent_start", **event, "at": agent_events.now_iso()})
                         result = NodeResult("cancelled")
+                        began, reason = time.monotonic(), "reported failed"
                         try:
                             async with deadlines.deadline(self.limits.unit_timeout_seconds):
                                 output = await runner(node, _TIERS[tier],
@@ -85,6 +99,7 @@ class DagExecutor:
                         except TimeoutError:
                             cancellation.cancel(node_request)
                             result = NodeResult("failed", error="node timed out")
+                            reason = f"unit timeout of {self.limits.unit_timeout_seconds:g} s"
                         except ChatCancelled:
                             cancellation.cancel(node_request)
                             result = NodeResult("cancelled")
@@ -93,6 +108,7 @@ class DagExecutor:
                             raise
                         except Exception as error:
                             result = NodeResult("failed", error=str(error))
+                            reason = _failure_site(error)
                         finally:
                             if self.emit_agent_events:
                                 agent_events.emit({"type": "agent_end", **event, "ok": result.status == "done",
@@ -102,8 +118,14 @@ class DagExecutor:
                         result.agent_usage = list(rows)
                         if cancellation.is_cancelled(request_id):
                             result.status = "cancelled"
-                        if (result.status != "failed" or node.effect == "write"
-                                or attempt == self.limits.max_retries):
+                        retrying = (result.status == "failed" and node.effect != "write"
+                                    and attempt < self.limits.max_retries)
+                        if result.status == "failed":
+                            # A retry runs the specialist's whole turn again, so say why it happens.
+                            _log.warning("unit %s (%s) failed on attempt %d after %.0f s: %s; %s", node.id,
+                                         event["agent_id"], attempt + 1, time.monotonic() - began, reason,
+                                         "retrying" if retrying else "not retrying")
+                        if not retrying:
                             return result
                         cancellation.clear(node_request)
                         cancellation.reset_request(token)

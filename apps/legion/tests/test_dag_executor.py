@@ -92,6 +92,16 @@ def test_write_is_never_retried_and_failure_skips_transitive_dependents():
     asyncio.run(exercise())
 
 
+def test_a_failed_unit_is_logged_with_its_site_and_without_its_message(caplog):
+    async def run(*_):
+        raise ValueError("private detail")
+    asyncio.run(DagExecutor(ArchitectLimits(max_retries=1)).run([Unit("a", "one", agent_id="worker")], run))
+    lines = [record.getMessage() for record in caplog.records if record.getMessage().startswith("unit a (worker)")]
+    assert len(lines) == 2 and "ValueError at test_dag_executor.py" in lines[0]
+    assert lines[0].endswith("; retrying") and lines[1].endswith("; not retrying")
+    assert "private detail" not in caplog.text
+
+
 def test_timeout_fails_node():
     async def run(*_):
         await asyncio.sleep(10)
