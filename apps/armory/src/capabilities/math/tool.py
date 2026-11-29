@@ -103,7 +103,8 @@ async def tool_math_table(equation: SharedEquation, data: TableFormulaInput, ctx
     """Map variables to exact numeric column names from an attached table_id.
     data includes columns, shared bindings, offset, and limit (1–32). Set
     data.total=true to also get the exact sum of the page's row values in
-    `total`, instead of adding them with another call.
+    `total`, instead of adding them with another call. Not for re-checking a
+    sum or product of columns that tool_tables_aggregate already returned.
     Only current caller's tables are accessible. Raw stored cells bypass display
     rounding. Partial row results stream through MCP progress when requested.
     Clean final records contain id, values and result_id; other rows carry
