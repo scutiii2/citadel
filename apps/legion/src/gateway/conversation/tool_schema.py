@@ -1,4 +1,4 @@
-"""Remove presentation annotations from model-bound JSON schemas."""
+"""Remove annotations that some providers reject from model-bound JSON schemas."""
 
 from typing import Any
 
@@ -7,6 +7,8 @@ _SCHEMA_MAPS = {"properties", "patternProperties", "$defs", "definitions", "depe
 _SCHEMA_LISTS = {"allOf", "anyOf", "oneOf", "prefixItems"}
 _SCHEMA_NODES = {"items", "additionalItems", "additionalProperties", "unevaluatedProperties", "unevaluatedItems",
                  "contains", "propertyNames", "not", "if", "then", "else", "contentSchema"}
+# `input` is a UI hint; `discriminator` is OpenAPI's (Gemini refuses it, and `oneOf` already says the same).
+_ANNOTATIONS = {"input", "discriminator"}
 
 
 def model_schema(schema: Any) -> Any:
@@ -15,7 +17,7 @@ def model_schema(schema: Any) -> Any:
         return schema
     result = {}
     for key, value in schema.items():
-        if key == "input":
+        if key in _ANNOTATIONS:
             continue
         if key in _SCHEMA_MAPS and isinstance(value, dict):
             value = {name: model_schema(node) for name, node in value.items()}
