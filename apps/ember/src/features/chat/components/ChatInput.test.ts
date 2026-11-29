@@ -1224,7 +1224,7 @@ describe("reading a stored document", () => {
 
   it("attaches a text PDF's pages by itself and keeps its preview", async () => {
     const wrapper = await attach({ text: "typed", char_count: 5 });
-    expect(wrapper.find(".attachments li").text()).toContain("pages attached");
+    expect(wrapper.find(".attachments li").text()).toContain("(2 pages attached · available for PDF tools)");
     expect(wrapper.find("button.ocr").exists()).toBe(false);
     const question = await sent(wrapper);
     expect(question).toContain("| pdf | 2 pages | scan |");
@@ -1241,6 +1241,11 @@ describe("reading a stored document", () => {
     const question = await sent(wrapper);
     expect(question).toContain("preserve this file_id when delegating]\nOCR words");
     expect(question).not.toContain("old preview");
+  });
+
+  it("counts a single page in the singular", async () => {
+    const wrapper = await attach({ filename: "photo.png", kind: "image", pages: 1 });
+    expect(wrapper.find(".attachments li").text()).toContain("(1 page · available for PDF tools)");
   });
 
   it("offers no button on an image without Reader", async () => {

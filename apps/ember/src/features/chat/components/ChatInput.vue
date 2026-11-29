@@ -161,8 +161,11 @@ const {
 } = useComposerAttachments();
 
 // shortcut: counts one file; Legion shares the limit across a turn's PDFs and tells the model what it left out.
-function pagesNote(pages = 0): string {
-  return pages > MAX_SCAN_PAGES ? `first ${MAX_SCAN_PAGES} of ${pages} pages attached` : "pages attached";
+function pagesNote(pages: number, attached: boolean): string {
+  const unit = pages === 1 ? "page" : "pages";
+  if (!attached) return `${pages} ${unit} · available for PDF tools`;
+  const count = pages > MAX_SCAN_PAGES ? `first ${MAX_SCAN_PAGES} of ${pages}` : `${pages}`;
+  return `${count} ${unit} attached · available for PDF tools`;
 }
 
 const isCommand = computed(() => draft.value.trimStart().startsWith("/"));
@@ -522,10 +525,9 @@ function onKeydown(event: KeyboardEvent): void {
           <span class="name">
             <template v-if="!showsPicture(a)">{{ a.state === "reading" ? `Reading ${a.filename} …` : a.state === "error" ? `${a.filename}: ${a.error}` : a.filename }}</template>
             <small v-if="a.state === 'ready' && a.truncated">(cut to {{ a.chars.toLocaleString() }} characters)</small>
-            <small v-if="a.state === 'ready' && a.pages">({{ a.pages }} pages · available for PDF tools)</small>
+            <small v-if="a.state === 'ready' && a.pages">({{ pagesNote(a.pages, a.read === "pages") }})</small>
             <small v-if="a.state === 'ready' && a.rows">({{ a.rows.toLocaleString() }} rows, {{ a.columns }} columns)</small>
             <small v-if="a.state === 'ready' && a.read === 'reader'">(read by Reader)</small>
-            <small v-if="a.state === 'ready' && a.read === 'pages'">({{ pagesNote(a.pages) }})</small>
             <small v-if="a.state === 'ready' && a.read === 'scribe'">(read by Scribe)</small>
             <small v-if="a.state === 'ready' && a.read === 'listen'">(will be transcribed)</small>
             <small v-if="a.ocr === 'error'">(OCR failed: {{ a.error }})</small>
@@ -870,6 +872,8 @@ button.dictation.ending { color: var(--danger); }
 .attachments {
   display: flex;
   flex-wrap: wrap;
+  /* Stretched to a picture tile's height, a round file chip becomes a giant oval. */
+  align-items: flex-start;
   gap: 6px;
   margin: 0 0 4px -6px;
   padding: 0;
@@ -916,6 +920,9 @@ button.dictation.ending { color: var(--danger); }
 }
 .attachments small {
   color: var(--muted);
+}
+.attachments li:not(.picture) small {
+  margin-left: 4px;
 }
 .attachments li > button {
   padding: 0 6px;
