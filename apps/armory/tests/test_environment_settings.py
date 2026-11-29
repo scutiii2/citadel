@@ -141,6 +141,16 @@ def test_web_research_keys_are_editable_secrets_used_at_once(client, live):
     assert (live.tavily_api_key, live.firecrawl_api_key) == ("tvly-1", "fc-1")
 
 
+@pytest.mark.parametrize("field", ["tavily_api_key", "firecrawl_api_key", "firecrawl_local_token"])
+@pytest.mark.parametrize("pasted", ["root@host:/srv ➜ #", "two words", "line\nbreak", "clé"])
+def test_pasted_text_is_refused_as_a_key_without_being_echoed(client, live, field, pasted):
+    refused = client.put("/admin/environment", json={field: pasted})
+
+    assert refused.status_code == 400 and "Paste only the key" in refused.json()["error"]
+    assert pasted not in refused.json()["error"]
+    assert environment_settings.stored(live.settings_db_path) == {}
+
+
 def test_limits_start_at_the_defaults_and_a_change_keeps_the_rest(client, live):
     first = client.get("/admin/tuning").json()
     assert first["files"]["limits"]["max_file_mb"] == 100 and first["files"]["stored"] is False
