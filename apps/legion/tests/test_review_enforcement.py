@@ -107,3 +107,31 @@ def test_reviewer_gets_recent_tool_outcomes_without_arguments_or_results(monkeyp
     assert "PRIVATE" not in question
     assert "Arguments and results are hidden" in question
     assert len([line for line in question.splitlines() if line.startswith("- '")]) == review.MAX_OTHER_TOOL_CALLS
+    assert "list truncated" in question
+
+
+def test_delegated_calls_reach_reviewer_grouped_without_private_details(monkeypatch):
+    monkeypatch.setattr(review.agent_routing, "roster_for", AsyncMock(return_value=[SimpleNamespace(id="reviewer")]))
+    monkeypatch.setattr(review.approvals, "review", AsyncMock(return_value=None))
+    dispatch = AsyncMock(return_value="reviewed")
+    monkeypatch.setattr(review, "dispatch_with_progress", dispatch)
+    calls, token = review.delegation.bind_tools()
+    try:
+        review.delegation.record_tools("mathematician", {"tool_calls": [
+            {"name": "tool_math_continue", "ok": True, "arguments": {"secret": "PRIVATE"}, "result": "PRIVATE"}
+        ] * 30 + [{"name": "tool_math_fail", "ok": False}, {"name": "old_tool"}],
+            "delegated_tool_calls": [{"agent": "worker", "name": "worker_tool", "ok": True}]})
+        asyncio.run(review.finish("request", [], "draft", None, None, 0, delegated_calls=calls))
+        question = dispatch.await_args.args[3]["question"]
+        assert "'tool_math_continue': succeeded (agent 'mathematician', count 30)" in question
+        assert "'tool_math_fail': failed or declined" in question
+        assert "'old_tool': outcome unknown" in question
+        assert "'worker_tool': succeeded (agent 'worker', count 1)" in question
+        assert "PRIVATE" not in question
+    finally:
+        review.delegation.reset_tools(token)
+    fresh, token = review.delegation.bind_tools()
+    try:
+        assert fresh == []
+    finally:
+        review.delegation.reset_tools(token)

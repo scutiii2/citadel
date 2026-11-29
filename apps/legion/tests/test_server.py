@@ -107,7 +107,8 @@ def test_ask_returns_the_result_shape_chat_app_expects():
         assert result == {
             "response": "hi there",
             "tools_used": ["get_status_tool"],
-            "tool_calls": [{"name": "get_status_tool", "arguments": {}, "result": "ok"}],
+            "tool_calls": [{"name": "get_status_tool", "arguments": {}, "result": "ok", "ok": None}],
+            "delegated_tool_calls": [],
             "total_tokens": 42,
             "agent_usage": ANY,
             "input_tokens": 30,
