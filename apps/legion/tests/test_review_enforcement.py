@@ -84,3 +84,26 @@ def test_reviewer_gets_size_limited_specialist_results_only(monkeypatch):
     question = questions[0]
     assert "FOUND" in question and "Truncated:" in question and "PRIVATE NOTE" not in question
     assert len(question) < review.MAX_EVIDENCE_CHARS + 1_000
+
+
+def test_reviewer_gets_recent_tool_outcomes_without_arguments_or_results(monkeypatch):
+    monkeypatch.setattr(review.agent_routing, "roster_for", AsyncMock(return_value=[SimpleNamespace(id="reviewer")]))
+    monkeypatch.setattr(review.approvals, "review", AsyncMock(return_value=None))
+    dispatch = AsyncMock(return_value="reviewed")
+    monkeypatch.setattr(review, "dispatch_with_progress", dispatch)
+    records = [
+        ToolCallRecord(f"older_tool_{index}", {}, "", ok=True)
+        for index in range(review.MAX_OTHER_TOOL_CALLS)
+    ] + [
+        ToolCallRecord("stronghold__tool_skill_propose", {"text": "PRIVATE PROPOSAL"}, "PRIVATE RECEIPT", ok=True),
+        ToolCallRecord("stronghold__tool_brain_read", {"path": "PRIVATE PATH"}, "PRIVATE NOTE", ok=False),
+        ToolCallRecord("legacy_tool", {}, "PRIVATE LEGACY RESULT"),
+    ]
+    asyncio.run(review.finish("request", [], "draft", None, None, 0, records=records))
+    question = dispatch.await_args.args[3]["question"]
+    assert "'stronghold__tool_skill_propose': succeeded" in question
+    assert "'stronghold__tool_brain_read': failed or declined" in question
+    assert "'legacy_tool': outcome unknown" in question
+    assert "PRIVATE" not in question
+    assert "Arguments and results are hidden" in question
+    assert len([line for line in question.splitlines() if line.startswith("- '")]) == review.MAX_OTHER_TOOL_CALLS

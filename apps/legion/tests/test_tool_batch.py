@@ -136,6 +136,7 @@ def test_a_failing_call_is_reported_and_does_not_stop_its_neighbour():
     assert sorted(e["id"] for e in events if e["type"] == "step_start") == ["1", "2"]
     assert sorted(e["id"] for e in events if e["type"] == "step_end") == ["1", "2"]
     assert [r.result for r in records] == ["Tool 'read_a' failed: boom", "fine"]
+    assert [r.ok for r in records] == [False, True]
 
 
 def test_the_guard_stops_the_round_before_any_tool_runs():
