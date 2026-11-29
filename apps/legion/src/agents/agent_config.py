@@ -22,9 +22,9 @@ from src.agents.roles.orchestrator import auto_route, delegation, memory_recall,
 from src.agents.roles.router import router_routing
 from src.agents.roles.orchestrator import plan as plan_policy
 
-from src.runtime import approvals, confidentiality, elicitations, images, internal_auth, questions, tool_filter, transcripts, tuning_overrides, turn_effects
+from src.runtime import approvals, confidentiality, elicitations, images, internal_auth, questions, tool_filter, transcripts, tuning_overrides
 from src.tools.private_extensions import turn as private_turn
-from src.agents import auto_tier, protocol_chain
+from src.agents import auto_tier
 from src.providers import context_breakdown, llm_config, llm_options, model_tiers, token_limits
 from src.providers import reasoning_effort as effort_limits
 from src.citadel_auth import apply_root_env
@@ -241,7 +241,7 @@ async def run_chat(
             model = model_tiers.resolve("heavy", model_tiers.own_tiers(), MODEL, spec.id).model
             if tool_filter.REVIEW_RESERVED in tool_filter.blocked():
                 spec = dataclasses.replace(spec, workers=tuple(worker for worker in spec.workers if worker != "reviewer"))
-            result = await pipeline.run(spec, question, lambda text: _complete(text, model, "heavy"),
+            result = await pipeline.run(spec, question, lambda text: _PROVIDER_MODULE.run_interpret(text, model),
                                         request_id=request_id, depth=depth, delegated_by=delegated_by, on_event=on_event)
             delegation.record_usage(result.delegated_usage)
             result.delegated_usage = delegated_usage
@@ -273,7 +273,6 @@ async def run_chat(
         if auto_note:
             resolution = dataclasses.replace(resolution, note="; ".join(n for n in (auto_note, resolution.note) if n))
         provider_question = question
-        switches: list[dict[str, str]] = []
         if depth == 0 and agent_spec.current().memory_recall:
             if cancellation.is_cancelled(request_id):
                 raise ChatCancelled()
@@ -314,29 +313,9 @@ async def run_chat(
             return await anyio.to_thread.run_sync(
                 lambda: module.run_chat(provider_question, history, model, request_id, depth, caveman=caveman))
 
-        protocols = protocol_chain.protocols_for(PROVIDER_ID)
-        position = protocol_chain.first(protocols) if len(protocols) > 1 else 0
-        effects_token = turn_effects.bind()
         try:
-            while True:
-                protocol = protocols[position]
-                own = protocol == PROVIDER_ID
-                try:
-                    result = await call(_PROVIDER_MODULE if own else protocol_chain.module_for(protocol),
-                                        resolution.model if own else protocol_chain.model_for(
-                                            protocol, model_tier, spec.llm.min_tier, spec.llm.max_tier, spec.id))
-                    break
-                except Exception as error:
-                    if position + 1 >= len(protocols) or not protocol_chain.can_move_on(error):
-                        raise
-                    # Only the type: the message may carry the user's data.
-                    _log.warning("agent %s: %s protocol failed (%s); running the turn again from the start on %s",
-                                 spec.id, protocol, type(error).__name__, protocols[position + 1])
-                    switch = await protocol_chain.announce(on_event, protocol, protocols[position + 1])
-                    switches.append(switch.as_dict())
-                    position += 1
+            result = await call(_PROVIDER_MODULE, resolution.model)
         finally:
-            turn_effects.reset(effects_token)
             images.reset(images_token)
         if review_requested is True:
             tool_filter.reset(reserved_filter_token)
@@ -347,8 +326,6 @@ async def run_chat(
             if on_event:
                 await on_event({"type": "token", "text": result.response})
         result.delegated_usage = delegated_usage
-        if switches:
-            result.gateway_switches = [*switches, *result.gateway_switches]
         result.model_tier = resolution.tier
         result.model_note = resolution.note
         result.reasoning_effort = effort.effort
@@ -385,35 +362,7 @@ def run_interpret(text: str) -> ChatResult:
     could need to interrupt mid-way."""
     model = model_tiers.clamp_default(MODEL, getattr(_PROVIDER_MODULE, "DEFAULT_MODEL", None), agent_spec.current().id).model
     confidentiality.protect_text_sync(text)
-    return _complete(text, model)
-
-
-def _complete(text: str, model: str | None, tier: str | None = None) -> ChatResult:
-    """One completion on this agent's gateways, moving to the next protocol as a turn does. It changes nothing, so
-    it may be asked again elsewhere even after the turn's tools have acted. Blocking."""
-    spec = agent_spec.current()
-    protocols = protocol_chain.protocols_for(PROVIDER_ID)
-    position = protocol_chain.first(protocols) if len(protocols) > 1 else 0
-    switches = []
-    while True:
-        protocol = protocols[position]
-        own = protocol == PROVIDER_ID
-        try:
-            module = _PROVIDER_MODULE if own else protocol_chain.module_for(protocol)
-            result = module.run_interpret(text, model if own else protocol_chain.model_for(
-                protocol, tier, spec.llm.min_tier, spec.llm.max_tier, spec.id))
-            break
-        except Exception as error:
-            if position + 1 >= len(protocols) or not protocol_chain.used_up(error):
-                raise
-            # Only the type: the message may carry the user's data.
-            _log.warning("agent %s: %s protocol failed (%s); asking %s instead",
-                         spec.id, protocol, type(error).__name__, protocols[position + 1])
-            switches.append(protocol_chain.record_switch(protocol, protocols[position + 1]).as_dict())
-            position += 1
-    if switches:
-        result.gateway_switches = [*switches, *result.gateway_switches]
-    return result
+    return _PROVIDER_MODULE.run_interpret(text, model)
 
 
 def cancel(request_id: str) -> bool:
@@ -426,7 +375,7 @@ def status() -> dict[str, Any]:
     gateways = []
     others = () if PROVIDER_ID == "decision" else tuple(choice.gateway for choice in spec.llm.fallback_gateways)
     for name in (primary, *others):
-        key = cooldown.gateway_key(gateway_protocols.protocol_of(name, PROVIDER_ID) if name != primary else PROVIDER_ID, name)
+        key = cooldown.gateway_key(PROVIDER_ID, name)
         remaining = cooldown.seconds_remaining(key)
         credentials = _PROVIDER_MODULE.has_api_key() if name == primary else _PROVIDER_MODULE.has_api_key(name)
         gateways.append({"gateway": name, "available": credentials and remaining <= 0,

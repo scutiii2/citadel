@@ -190,21 +190,24 @@ def tiers(provider: str, gateway_name: str) -> dict[str, TierModel]:
 
 
 def model_for_gateway(provider: str, primary_gateway: str, gateway_name: str,
-                      requested_model: str | None, explicit_model: str | None) -> str:
-    """Translate primary tier ids while honoring an explicit backup model first."""
+                      requested_model: str | None, explicit_model: str | None,
+                      backup_provider: str | None = None) -> str:
+    """Translate primary tier ids while honoring an explicit backup model first. `backup_provider` is the
+    backup's protocol, when it differs from the primary's."""
     if explicit_model:
         return explicit_model
     primary_tiers = tiers(provider, primary_gateway)
-    backup_tiers = tiers(provider, gateway_name)
+    backup_provider = backup_provider or provider
+    backup_tiers = tiers(backup_provider, gateway_name)
     for tier, model in primary_tiers.items():
         if model.id == requested_model and tier in backup_tiers:
             return backup_tiers[tier].id
-    configured = gateway(provider, gateway_name).get("model")
+    configured = gateway(backup_provider, gateway_name).get("model")
     if configured:
         return configured
     # Deferred imports avoid a provider/config cycle; defaults stay owned by
     # the provider classes rather than duplicating their model constants here.
-    if provider == "anthropic":
+    if backup_provider == "anthropic":
         from src.providers.language.anthropic_provider import _Anthropic
         return _Anthropic.DEFAULT_MODEL_FALLBACK
     from src.providers.language.openai_provider import _OpenAI

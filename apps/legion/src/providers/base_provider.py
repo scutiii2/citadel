@@ -231,7 +231,7 @@ class BaseProvider:
 
     @classmethod
     def has_api_key(cls) -> bool:
-        """Whether the CURRENTLY SELECTED gateway (see GATEWAY_ENV) has its
+        """Whether the CURRENTLY SELECTED gateway (the agent's primary) has its
         required secret(s) resolved - gateway-specific, since each block in
         gateways/<provider>/<gateway>.json points at different env var(s). Each
         subclass overrides this to check its own gateway's shape (plain

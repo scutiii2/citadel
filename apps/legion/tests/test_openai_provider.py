@@ -30,11 +30,10 @@ def _no_roster():
 
 @pytest.fixture(autouse=True)
 def _reset_state(monkeypatch, tmp_path):
-    # has_api_key()/get_client() are gateway-aware (see AI_AGENT_GATEWAY),
-    # so a developer's real .env pointing it at a non-default
-    # gateway (e.g. "openrouter") must not leak into these tests, which
-    # assume the default "gpt" gateway's GPT_API_KEY semantics.
-    monkeypatch.delenv("AI_AGENT_GATEWAY", raising=False)
+    # has_api_key()/get_client() are gateway-aware: the agent's primary is
+    # what the supervisor pins in AI_AGENT_GATEWAY. These tests are about an
+    # agent on "gpt"; the test process itself runs as an anthropic agent.
+    monkeypatch.setenv("AI_AGENT_GATEWAY", "gpt")
     cooldown.reset()
     from src.providers import llm_options
     llm_options.reset_cache()

@@ -124,7 +124,7 @@ through linked internal request IDs and their MCP `cancel` tool.
 | `llm.gateway`, `llm.fallback_gateways` (decision) | decision only | `laya`, then `jev` | Saved decision gateways, asked in this order, at most 20, without a `model` field. Untrusted ones first, trusted ones last, at least one trusted. |
 | `llm.min_confidence` | decision only | unset | Above 0 and at most 1. Unset: each model applies its own thresholds. Per-request overrides are accepted. |
 | `llm.gateway` | no | provider default | A filename stem from `gateways/<provider>/<gateway>.json`. |
-| `llm.fallback_gateways` | no | `[]` | Ordered same-provider backup gateways, as names or `{gateway, model?}` objects. At most 19, so an agent holds 20 gateways with its primary. See Gateway failover below. |
+| `llm.fallback_gateways` | no | `[]` | Ordered backup gateways of either chat protocol, as names or `{gateway, model?}` objects. At most 19, so an agent holds 20 gateways with its primary. See Gateway failover below. |
 | `llm.model` | no | gateway's `model` | Model id. |
 | `llm.temperature` | no | unset (provider default) | Float 0-2. |
 | `llm.reasoning_effort` | no | `off` | `off`, `low`, `medium`, `high`. Maps to the Anthropic thinking budget or OpenAI `reasoning_effort`. |
@@ -191,23 +191,15 @@ if all are cooling down at turn start, the primary is attempted once.
 #### Backups of the other protocol
 
 A backup may speak the other chat protocol (an `anthropic` agent can list an `openai` gateway, and the reverse). The
-list is then split by protocol (`src/providers/gateway_protocols.py`; a gateway's protocol is the `provider` of its
-saved entry): each provider module runs only its own protocol's gateways, in list order.
+list stays one list, tried in order: the gateway layer carries a request to any of them, so the agent keeps its own
+tool loop and moves to the next gateway in the middle of a turn, with the finished tool results. This covers turns,
+confidential turns (the next **trusted** gateway), and single completions (an architect's planning and assembly, and
+`interpret`).
 
-- A turn starts on the first protocol that has a gateway that is saved, outside cooldown, and trusted when the turn is
-  confidential.
-- When every gateway of that protocol has failed (or none is trusted for a confidential turn), the **whole turn is run
-  again from the start** on the next protocol with the same question and history. Nothing in flight is converted:
-  history between turns is protocol-neutral, and the tool loop stays in each protocol's own message shape.
-- The rerun happens only while the turn has run nothing that could change something. A tool that is not a known
-  read-only built-in, or a call to another agent, ends the right to rerun (`src/runtime/turn_effects.py`); the error is
-  then raised as for a single protocol.
-- The client gets `token_reset` (so the streamed text is cleared) and a `gateway_switch` event with reason `protocol`.
-  The count is `failover.protocol_switch` on the Insights page.
-- The other protocol runs with that gateway's own pinned `model`, else the requested tier on that gateway's tiers, else
-  its default model; the agent's pinned `model` belongs to the primary protocol and is not used there.
-- Single completions (an architect's planning and assembly, and `interpret`) move to the next protocol the same way.
-  They change nothing, so they move even after the turn's tools have acted.
+- A gateway's protocol is the `provider` of its saved entry (`src/providers/gateway_protocols.py`). It picks that
+  gateway's model tiers and token limits; the agent's pinned `model` belongs to the primary and is not carried over.
+- Prompt cache markers are sent only to gateways of the agent's own protocol.
+- Cooldowns are kept under the agent's own protocol and the gateway name.
 
 Backups use their explicit `model` first, otherwise the matching primary tier,
 then their gateway's default model, then the provider default. The advertised

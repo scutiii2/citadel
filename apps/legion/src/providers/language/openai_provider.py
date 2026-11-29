@@ -14,7 +14,6 @@ Responses-shaped replies; openai_gateway_shim.py translates both ways.
 from __future__ import annotations
 
 import json
-import os
 from typing import Any, Sequence
 
 from src.providers.turn_guard import TurnStopped
@@ -52,15 +51,13 @@ SUPPORTS_STREAMING = True
 
 class _OpenAI(BaseProvider):
     PROVIDER_ID = "openai"
-    GATEWAY_ENV = "AI_AGENT_GATEWAY"
     DEFAULT_MODEL_FALLBACK = "gpt-5.6-sol"
 
     _clients: dict[str, GatewayShim] = {}
 
     @classmethod
     def _gateway_name(cls) -> str:
-        # Only this protocol's gateways: an agent may list gateways of the other protocol too (gateway_protocols).
-        return (gateway_protocols.order(cls.PROVIDER_ID) or (os.getenv(cls.GATEWAY_ENV) or "gpt",))[0]
+        return gateway_protocols.names()[0]
 
     @classmethod
     def has_api_key(cls, gateway: str | None = None) -> bool:
@@ -71,7 +68,7 @@ class _OpenAI(BaseProvider):
 
     @classmethod
     def is_available(cls) -> bool:
-        names = gateway_protocols.order(cls.PROVIDER_ID) or (cls._gateway_name(),)
+        names = gateway_protocols.names()
         return any(cls.has_api_key(name) and not cooldown.is_in_cooldown(cooldown.gateway_key(cls.PROVIDER_ID, name))
                    for name in names)
 
@@ -246,13 +243,18 @@ def _dispatch(name: str, arguments: dict[str, Any], depth: int) -> str:
     return call_tool(name, arguments)
 
 
+def _protocol(gateway: str) -> str:
+    """The protocol of a listed gateway, whose tiers and limits apply while the turn is on it."""
+    return gateway_protocols.protocol_of(gateway, PROVIDER_ID)
+
+
 def _route_for_turn() -> GatewayRoute:
     return confidentiality.route_for_turn(_open_route())
 
 
 def _open_route() -> GatewayRoute:
     return GatewayRoute.for_turn(PROVIDER_ID, _OpenAI._gateway_name(),
-                                 gateway_protocols.order(PROVIDER_ID)[1:],
+                                 gateway_protocols.names()[1:],
                                  lambda gateway: has_api_key(gateway))
 
 
@@ -262,7 +264,8 @@ def _model_for_route(route: GatewayRoute, requested: str | None) -> str:
         return requested or DEFAULT_MODEL
     explicit = next((choice.model for choice in agent_spec.current().llm.fallback_gateways
                      if choice.gateway == route.current), None)
-    return llm_config.model_for_gateway(PROVIDER_ID, primary, route.current, requested or DEFAULT_MODEL, explicit)
+    return llm_config.model_for_gateway(PROVIDER_ID, primary, route.current, requested or DEFAULT_MODEL, explicit,
+                                       backup_provider=_protocol(route.current))
 
 
 def _strip_reasoning(messages: list[Any]) -> list[Any]:
@@ -284,7 +287,7 @@ async def run_chat(
     route = _route_for_turn()
     client = _get_client() if route.current == _OpenAI._gateway_name() else _get_client(route.current)
     model_name = _model_for_route(route, model)
-    history = token_limits.trim_history_to_fit(history, PROVIDER_ID, route.current)
+    history = token_limits.trim_history_to_fit(history, _protocol(route.current), route.current)
     planning = await plan_runner.for_turn()
     roster = [] if planning else await agent_routing.roster_for()
     system_prompt = (system_prompt_for(caveman, catalog_text=planning.catalog.text)
@@ -348,7 +351,7 @@ async def run_chat(
 
     try:
         async with cancel_on_stop(request_id), guard.timeout():
-            for _ in range(options.max_tool_rounds(token_limits.max_tool_rounds(PROVIDER_ID, route.current))):
+            for _ in range(options.max_tool_rounds(token_limits.max_tool_rounds(_protocol(route.current), route.current))):
                 if cancellation.is_cancelled(request_id):
                     raise ChatCancelled()
                 # Every round is streamed, so text appears as the model writes
@@ -356,14 +359,14 @@ async def run_chat(
                 # some text first; "token_reset" tells the client to drop it,
                 # since the real answer is the text of the final (no-tool) round.
                 while True:
-                    token_limits.enforce_context_limit(PROVIDER_ID, messages, route.current)
+                    token_limits.enforce_context_limit(_protocol(route.current), messages, route.current)
                     text_parts: list[str] = []
                     try:
                         async with client.responses.stream(
                             model=model_name,
                             input=messages,
                             tools=schemas if schemas else None,
-                            max_output_tokens=options.max_tokens(token_limits.max_output_tokens(PROVIDER_ID, route.current)),
+                            max_output_tokens=options.max_tokens(token_limits.max_output_tokens(_protocol(route.current), route.current)),
                             **options.extra_kwargs(model_name),
                         ) as stream:
                             async for event in stream:
@@ -466,13 +469,13 @@ def run_interpret(text: str, model: str | None = None) -> ChatResult:
     while True:
         client = _get_sync_client() if route.current == _OpenAI._gateway_name() else _get_sync_client(route.current)
         model_name = _model_for_route(route, model)
-        token_limits.enforce_context_limit(PROVIDER_ID, messages, route.current)
+        token_limits.enforce_context_limit(_protocol(route.current), messages, route.current)
         try:
             response = client.responses.create(
                 model=model_name,
                 input=messages,
                 max_output_tokens=llm_options.for_provider(PROVIDER_ID).max_tokens(
-                    token_limits.max_output_tokens(PROVIDER_ID, route.current)),
+                    token_limits.max_output_tokens(_protocol(route.current), route.current)),
             )
         except Exception as error:
             if route.advance(error) is None:

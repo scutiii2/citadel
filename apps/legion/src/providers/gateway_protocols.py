@@ -1,9 +1,9 @@
-"""Which protocol each of an agent's gateways speaks, and the agent's gateways in order per protocol.
+"""An agent's gateways in order, and the protocol each one speaks.
 
 An agent's list is its primary gateway, then `llm.fallback_gateways`. The list may mix protocols (anthropic and
-openai): each provider module runs only the gateways of its own protocol, and `agent_config.run_chat` moves a turn to
-the next protocol when one has none left. A gateway's protocol is the `provider` of its saved entry, else the
-provider folder of its template file; a name found nowhere is taken to speak the agent's own protocol.
+openai): Legion's gateway layer carries a request to any of them, so the agent's provider module runs the whole list.
+A gateway's protocol, which picks its model tiers and limits, is the `provider` of its saved entry, else the provider
+folder of its template file; a name found nowhere is taken to speak the agent's own protocol.
 """
 
 from __future__ import annotations
@@ -35,29 +35,8 @@ def protocol_of(name: str, own: str) -> str:
     return next((provider for provider in CHAT_PROTOCOLS if name in (blocks.get(provider) or {})), own)
 
 
-def _names() -> tuple[str, list[str]]:
+def names() -> tuple[str, ...]:
+    """This agent's gateways in the order they are tried, the primary first."""
     spec = agent_spec.current()
-    own = spec.llm.provider
-    primary = os.getenv("AI_AGENT_GATEWAY") or agent_spec.default_gateway(own)
-    return own, list(dict.fromkeys([primary, *(choice.gateway for choice in spec.llm.fallback_gateways)]))
-
-
-def order(provider: str) -> tuple[str, ...]:
-    """This agent's gateways that speak `provider`, in the order they are tried."""
-    own, names = _names()
-    if len(names) == 1:
-        return tuple(names) if provider == own else ()
-    return tuple(name for name in names if protocol_of(name, own) == provider)
-
-
-def protocols() -> tuple[str, ...]:
-    """The protocols this agent's gateways speak, in the order of their first gateway."""
-    own, names = _names()
-    if len(names) == 1:
-        return (own,)
-    return tuple(dict.fromkeys(protocol_of(name, own) for name in names))
-
-
-def explicit_model(name: str) -> str | None:
-    """The model a fallback entry pins for gateway `name`, if any."""
-    return next((choice.model for choice in agent_spec.current().llm.fallback_gateways if choice.gateway == name), None)
+    primary = os.getenv("AI_AGENT_GATEWAY") or agent_spec.default_gateway(spec.llm.provider)
+    return tuple(dict.fromkeys([primary, *(choice.gateway for choice in spec.llm.fallback_gateways)]))
