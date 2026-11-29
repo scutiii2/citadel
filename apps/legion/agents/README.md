@@ -22,7 +22,7 @@ Specialists are delegable by default; set `delegable: false` for direct-call hel
 The former orchestrator/internal-role flags are rejected in definitions.
 
 Language agents use `llm.provider` `anthropic` or `openai`, with gateway/model,
-generation options and ordered same-provider fallback gateways. Their presets
+generation options and ordered fallback gateways. Their presets
 are `../gateways/<provider>/<gateway>.json`.
 
 Decision agents use `llm: {"provider": "decision", "gateway": "laya",

@@ -37,7 +37,7 @@ const dragging = ref<number | null>(null);
 const over = ref<number | null>(null);
 const announcement = ref("");
 const effective = (row: GatewayRow) => row.gateway || props.defaultGateway;
-/** A backup may speak another protocol than the primary: the agent then moves a turn to it when the first protocol has no gateway left. */
+/** A backup may speak another protocol than the primary; it is tried in its listed place like any other. */
 const everyGateway = computed(() => [...props.gateways, ...providers.value.filter((id) => id !== props.provider).flatMap((id) => props.catalog[id] ?? [])]);
 const protocolOf = (gatewayId: string): string => providers.value.find((id) => props.catalog[id]?.some((g) => g.id === gatewayId)) ?? props.provider;
 const isTrusted = (gatewayId: string): boolean => props.catalog[props.provider]?.find((g) => g.id === gatewayId)?.trusted === true;
@@ -107,7 +107,7 @@ function drop(key: number): void {
   <div ref="root" class="gateway-editor">
     <div class="heading">{{ decision ? 'Models' : 'Gateways' }}</div>
     <p v-if="decision" class="hint">Asked in order; the next one when a model fails or is unsure. List untrusted models first and trusted ones last, with at least one trusted. Models come from Connections.</p>
-    <p v-else class="hint">Tried in order. The first gateway is primary. Gateways come from Connections. A backup of another protocol takes a turn over only when no gateway of the primary's protocol is left.</p>
+    <p v-else class="hint">Tried in order. The first gateway is primary. Gateways come from Connections. A backup may use another protocol.</p>
     <ol class="gateway-list" aria-label="Gateway priority">
       <li
         v-for="(row, index) in modelValue" :key="row.key" :data-row-key="row.key"

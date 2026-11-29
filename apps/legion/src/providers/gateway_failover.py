@@ -1,4 +1,4 @@
-"""Same-provider routing; only gateway failures may advance a turn."""
+"""One turn's way along an agent's gateway list; only gateway failures may advance it."""
 
 from __future__ import annotations
 

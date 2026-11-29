@@ -14,7 +14,6 @@ checkpoint between rounds, runs here.
 from __future__ import annotations
 
 import logging
-import os
 from typing import Any, AsyncIterator, Sequence
 
 from src.providers.turn_guard import TurnStopped
@@ -55,15 +54,13 @@ SUPPORTS_STREAMING = True
 
 class _Anthropic(BaseProvider):
     PROVIDER_ID = "anthropic"
-    GATEWAY_ENV = "AI_AGENT_GATEWAY"
     DEFAULT_MODEL_FALLBACK = "claude-sonnet-5"
 
     _clients: dict[str, GatewayShim] = {}
 
     @classmethod
     def _gateway_name(cls) -> str:
-        # Only this protocol's gateways: an agent may list gateways of the other protocol too (gateway_protocols).
-        return (gateway_protocols.order(cls.PROVIDER_ID) or (os.getenv(cls.GATEWAY_ENV) or "claude",))[0]
+        return gateway_protocols.names()[0]
 
     @classmethod
     def has_api_key(cls, gateway: str | None = None) -> bool:
@@ -74,7 +71,7 @@ class _Anthropic(BaseProvider):
 
     @classmethod
     def is_available(cls) -> bool:
-        names = gateway_protocols.order(cls.PROVIDER_ID) or (cls._gateway_name(),)
+        names = gateway_protocols.names()
         return any(cls.has_api_key(name) and not cooldown.is_in_cooldown(cooldown.gateway_key(cls.PROVIDER_ID, name))
                    for name in names)
 
@@ -201,8 +198,11 @@ def _tool_schemas(roster: Sequence[RosterEntry] = ()) -> list[dict[str, Any]]:
 def _prompt_cache_enabled(gateway: str | None = None) -> bool:
     """True when this gateway's block in gateways/anthropic/ sets "prompt_cache".
     Opt-in: a gateway that routes to non-Claude models may reject cache_control."""
+    name = gateway or _Anthropic._gateway_name()
+    if gateway_protocols.protocol_of(name, PROVIDER_ID) != PROVIDER_ID:
+        return False  # cache markers are this protocol's own
     try:
-        return bool(llm_config.gateway(PROVIDER_NAME, gateway or _Anthropic._gateway_name()).get("prompt_cache"))
+        return bool(llm_config.gateway(PROVIDER_NAME, name).get("prompt_cache"))
     except KeyError:
         return False
 
@@ -282,13 +282,18 @@ def _prompt_tokens(usage: Any) -> int:
     )
 
 
+def _protocol(gateway: str) -> str:
+    """The protocol of a listed gateway, whose tiers and limits apply while the turn is on it."""
+    return gateway_protocols.protocol_of(gateway, PROVIDER_ID)
+
+
 def _route_for_turn() -> GatewayRoute:
     return confidentiality.route_for_turn(_open_route())
 
 
 def _open_route() -> GatewayRoute:
     return GatewayRoute.for_turn(PROVIDER_ID, _Anthropic._gateway_name(),
-                                 gateway_protocols.order(PROVIDER_ID)[1:],
+                                 gateway_protocols.names()[1:],
                                  lambda gateway: has_api_key(gateway))
 
 
@@ -298,7 +303,8 @@ def _model_for_route(route: GatewayRoute, requested: str | None) -> str:
         return requested or DEFAULT_MODEL
     explicit = next((choice.model for choice in agent_spec.current().llm.fallback_gateways
                      if choice.gateway == route.current), None)
-    return llm_config.model_for_gateway(PROVIDER_ID, primary, route.current, requested or DEFAULT_MODEL, explicit)
+    return llm_config.model_for_gateway(PROVIDER_ID, primary, route.current, requested or DEFAULT_MODEL, explicit,
+                                       backup_provider=_protocol(route.current))
 
 
 def _strip_thinking(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -334,7 +340,7 @@ async def run_chat(
     system_prompt = (system_prompt_for(caveman, catalog_text=planning.catalog.text)
                      if planning else system_prompt_for(caveman, roster))
     model_name = _model_for_route(route, model)
-    history = token_limits.trim_history_to_fit(history, PROVIDER_ID, route.current)
+    history = token_limits.trim_history_to_fit(history, _protocol(route.current), route.current)
     messages: list[dict[str, Any]] = [*history, {"role": "user", "content": images.anthropic_content(question)}]
     tools_used: list[str] = []
     tool_calls: list[ToolCallRecord] = []
@@ -402,7 +408,7 @@ async def run_chat(
 
     try:
         async with cancel_on_stop(request_id), guard.timeout():
-            for _ in range(options.max_tool_rounds(token_limits.max_tool_rounds(PROVIDER_ID, route.current))):
+            for _ in range(options.max_tool_rounds(token_limits.max_tool_rounds(_protocol(route.current), route.current))):
                 if cancellation.is_cancelled(request_id):
                     raise ChatCancelled()
                 # Every round is streamed, so text appears as the model writes
@@ -412,12 +418,12 @@ async def run_chat(
                 while True:
                     if cancellation.is_cancelled(request_id):
                         raise ChatCancelled()
-                    token_limits.enforce_context_limit(PROVIDER_ID, [system_prompt, *messages], route.current)
+                    token_limits.enforce_context_limit(_protocol(route.current), [system_prompt, *messages], route.current)
                     text_parts: list[str] = []
                     try:
                         forced_effort = "low" if retry_low_effort else None
                         extra = options.extra_kwargs(model_name, forced_effort)
-                        maximum = options.max_tokens(token_limits.max_output_tokens(PROVIDER_ID, route.current))
+                        maximum = options.max_tokens(token_limits.max_output_tokens(_protocol(route.current), route.current))
                         if retry_low_effort:
                             maximum = min(maximum, max(1, guard.max_tokens - total_tokens + 9 * cached_input_tokens // 10))
                         async with client.messages.stream(
@@ -555,14 +561,14 @@ def run_interpret(text: str, model: str | None = None) -> ChatResult:
     route = _route_for_turn()
     messages = [{"role": "user", "content": text}]
     while True:
-        token_limits.enforce_context_limit(PROVIDER_ID, [SYSTEM_PROMPT, *messages], route.current)
+        token_limits.enforce_context_limit(_protocol(route.current), [SYSTEM_PROMPT, *messages], route.current)
         client = _get_sync_client() if route.current == _Anthropic._gateway_name() else _get_sync_client(route.current)
         model_name = _model_for_route(route, model)
         try:
             response = client.messages.create(
                 model=model_name,
                 max_tokens=llm_options.for_provider(PROVIDER_ID).max_tokens(
-                    token_limits.max_output_tokens(PROVIDER_ID, route.current)),
+                    token_limits.max_output_tokens(_protocol(route.current), route.current)),
                 system=SYSTEM_PROMPT,
                 messages=messages,
             )
