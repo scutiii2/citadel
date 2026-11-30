@@ -177,6 +177,17 @@ def test_tavily_sends_the_key_asks_for_no_answer_and_stays_on_the_site():
     assert body["allow_external"] is False and body["max_breadth"] == 500 and body["timeout"] == 10
 
 
+@pytest.mark.parametrize("topic", ["general", "news", "finance"])
+def test_tavily_limits_only_news_to_the_past_week(topic):
+    with patch("urllib.request.urlopen", return_value=_response({})) as opened:
+        TavilyEngine("k").search("q", 2, topic, 30)
+    body = json.loads(opened.call_args.args[0].data)
+    if topic == "news":
+        assert body["time_range"] == "week"
+    else:
+        assert "time_range" not in body
+
+
 def test_tavily_reports_a_failed_page():
     with patch("urllib.request.urlopen", return_value=_response({"results": [], "failed_results": [{"error": "blocked"}]})):
         with pytest.raises(EngineError, match="blocked"):

@@ -96,7 +96,9 @@ async def finish(question: str, history: list[dict], draft: str, on_event, reque
         "Independently review the draft against the original request and available evidence. "
         "Call a claim wrong only when a tool result from this review or the specialist results included below "
         "shows it is wrong; name the evidence. List every claim you did not check as not checked, never incorrect. "
-        "Use your tools to check claims you doubt, with as few calls as you can. "
+        "Check the main claims with your own tools before judging. Use as few calls as possible: group independent "
+        "calls in one run_tools call, within its step limit. Write 'verified' only for a claim that a tool result "
+        "from this review confirms. A claim supported only by the specialist results is 'not checked'. "
         "Reply with a verdict and corrections only; do not restate the whole answer.\n\n"
         + auto_route._handoff(question, history) + _evidence(records) + _other_tool_evidence(records, delegated_calls)
         + "\n\nDraft answer:\n" + draft)}

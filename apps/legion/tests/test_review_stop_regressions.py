@@ -73,4 +73,7 @@ def test_review_question_requires_evidence_and_labels_unchecked(monkeypatch):
     assert "tool result from this review or the specialist results" in question
     assert "name the evidence" in question
     assert "not checked, never incorrect" in question
-    assert "Use your tools to check claims you doubt" in question
+    assert "Check the main claims with your own tools before judging" in question
+    assert "group independent calls in one run_tools call, within its step limit" in question
+    assert "Write 'verified' only for a claim that a tool result from this review confirms" in question
+    assert "A claim supported only by the specialist results is 'not checked'" in question

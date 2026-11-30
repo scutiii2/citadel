@@ -1,6 +1,9 @@
 """Whole architect steps have more time than individual pipeline units."""
 
 import asyncio
+import json
+
+import pytest
 
 from src.agents.agent_spec import ArchitectLimits
 from src.agents.roles.architect.types import NodeResult, Plan, Step
@@ -66,3 +69,34 @@ def test_a_reserved_review_is_not_reported_as_skipped(monkeypatch):
         assert "runs after your reply" in instruction()
     finally:
         tool_filter.reset(token)
+
+
+@pytest.mark.parametrize("reserved,brief,deps,extra,removed", [
+    (True, "Verify all gathered information.", ["a", "b"], [], True),
+    (True, "CROSS CHECK all gathered information.", ["a", "b"], [], True),
+    (False, "Verify all gathered information.", ["a", "b"], [], False),
+    (True, "Verify all gathered information.", ["a"], [], False),
+    (True, "Verify all gathered information.", ["a", "b"], ["verify"], False),
+    (True, "Summarize all gathered information.", ["a", "b"], [], False),
+])
+def test_only_reserved_terminal_verification_is_removed(monkeypatch, reserved, brief, deps, extra, removed):
+    from src.runtime import tool_filter
+
+    async def execute(self, submitted, *args):
+        return {step.id: NodeResult("done") for step in submitted.steps}
+
+    monkeypatch.setattr(plan_runner.PlanSession, "_execute", execute)
+    session = plan_runner.PlanSession(catalog.Catalog("", frozenset({"task-architect"})))
+    steps = [dict(id=key, architect="task-architect", brief="Gather the requested information.") for key in "ab"]
+    steps.append(dict(id="verify", architect="task-architect", brief=brief, depends_on=deps))
+    if extra:
+        steps.append(dict(steps[0], id="followup", depends_on=extra))
+    token = tool_filter.bind({tool_filter.REVIEW_RESERVED} if reserved else set())
+    try:
+        text, ok = asyncio.run(session.handle("submit_plan", {"steps": steps}, 0, None, None))
+    finally:
+        tool_filter.reset(token)
+    result = json.loads(text)
+    assert ok and session.failures == 0
+    assert ("verify" not in result["steps"]) == removed
+    assert ("was removed because the independent review runs after your reply" in result["instruction"]) == removed

@@ -4,7 +4,7 @@ import threading
 
 import pytest
 
-from src.runtime import run_tools, tool_batch, tool_batch_settings
+from src.runtime import approvals, run_tools, tool_batch, tool_batch_settings
 from src.runtime.tool_batch import Call
 from tests.test_tool_batch import make_round, read_only  # noqa: F401 - the fixture marks read_* as read-only
 
@@ -105,6 +105,35 @@ def test_a_failed_step_skips_what_needs_it_but_not_the_rest():
     assert [reply["steps"][i]["status"] for i in "abc"] == ["failed", "skipped", "done"]
     assert "boom" in reply["steps"]["a"]["result"]
     assert "a" not in runner.results
+
+
+def test_oversize_batch_skips_excess_without_approval(monkeypatch):
+    settings = tool_batch_settings.Settings(max_steps=2)
+    monkeypatch.setattr(tool_batch_settings, "current", lambda: settings)
+    asked = []
+
+    async def review(request_id, step_id, tool, label, arguments, on_event):
+        asked.append(step_id)
+
+    monkeypatch.setattr(approvals, "review", review)
+    runner, used, _ = batch_round(lambda name, a, d: name)
+    outcome = run(runner, [step(key, "write_x") for key in "abcd"])
+    rows = json.loads(outcome.text)["steps"]
+    assert not outcome.ok
+    assert used == ["run_tools", "write_x", "write_x"] and asked == ["b1:a", "b1:b"]
+    assert list(runner.results) == ["a", "b"]
+    assert [row["status"] for row in rows.values()] == ["done", "done", "skipped", "skipped"]
+    assert all("Not run: run_tools has a limit of 2 steps. Send this step in another call." in rows[key]["result"]
+               for key in "cd")
+
+
+def test_kept_step_cannot_refer_to_overflow_even_with_an_old_result(monkeypatch):
+    monkeypatch.setattr(tool_batch_settings, "current", lambda: tool_batch_settings.Settings(max_steps=1))
+    runner, used, _ = batch_round(lambda *a: "x")
+    runner.results["b"] = "old"
+    outcome = run(runner, [step("a", arguments={"x": {"$ref": "b"}}), step("b")])
+    assert not outcome.ok and "'b', beyond the 1-step limit" in outcome.text
+    assert used == ["run_tools"]
 
 
 def test_an_invalid_graph_runs_nothing():
