@@ -359,6 +359,8 @@ async def ask(
     errors = getattr(result, "private_extension_errors", None)
     if errors:
         reply["private_extension_errors"] = errors
+    if result.no_answer:
+        reply["no_answer"] = True
     if result.status is not None:
         reply.update(status=result.status, units=result.units)
     return reply

@@ -80,7 +80,7 @@ async def run(spec: AgentSpec, brief: str, complete: Callable[[str], ChatResult]
                     prefetch = (await dispatch_with_progress(delegation.call, on_event, "prefetch",
                                 spec.prefetch[0], "Read the files and signatures named in this brief:\n" + brief,
                                 depth))[:PREFETCH_MAX_CHARS]
-                except ChatCancelled:
+                except (ChatCancelled, delegation.NoAnswerError):
                     raise
                 except Exception as error:
                     _log.warning("Architect prefetch failed: %s", error)
@@ -130,7 +130,8 @@ async def run(spec: AgentSpec, brief: str, complete: Callable[[str], ChatResult]
             else:
                 assembled = await interpret(handler.assemble_prompt(brief, planned, results))
                 response, valid = handler.review_assembly(assembled.response, planned, brief, results)
-            missing = [f"{key} ({result.status})" for key, result in results.items() if result.status != "done"]
+            missing = [f"{key} ({result.status}{': ' + result.error if result.error else ''})"
+                       for key, result in results.items() if result.status != "done"]
             if missing:
                 response += "\n\nIncomplete units: " + ", ".join(missing) + "."
             if on_event:

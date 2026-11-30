@@ -94,8 +94,9 @@ async def finish(question: str, history: list[dict], draft: str, on_event, reque
         return draft + "\n\nIndependent review was not completed: Reviewer is unavailable."
     arguments = {"agent_id": "reviewer", "question": (
         "Independently review the draft against the original request and available evidence. "
-        "Identify errors and missing evidence; do not assume the draft is correct. "
-        "Check the key figures against the original files or sources with as few tool calls as you can. "
+        "Call a claim wrong only when a tool result from this review or the specialist results included below "
+        "shows it is wrong; name the evidence. List every claim you did not check as not checked, never incorrect. "
+        "Use your tools to check claims you doubt, with as few calls as you can. "
         "Reply with a verdict and corrections only; do not restate the whole answer.\n\n"
         + auto_route._handoff(question, history) + _evidence(records) + _other_tool_evidence(records, delegated_calls)
         + "\n\nDraft answer:\n" + draft)}
@@ -114,6 +115,10 @@ async def finish(question: str, history: list[dict], draft: str, on_event, reque
             raise ValueError("empty review")
     except ChatCancelled:
         raise
+    except delegation.NoAnswerError as error:
+        if on_event:
+            await on_event(step_event("step_end", id=step_id, ok=False, result=str(error)))
+        return draft + "\n\nIndependent review was not completed: " + str(error)
     except Exception:
         if on_event:
             await on_event(step_event("step_end", id=step_id, ok=False, result="Reviewer could not complete the review."))

@@ -27,7 +27,8 @@ def _line(value: Any) -> str:
 def build(agents: list[dict[str, Any]], max_chars: int = MAX_CHARS) -> Catalog:
     by_id = {agent["id"]: agent for agent in agents}
     architects = [a for a in agents if a.get("role") == "architect" and a.get("delegable", True)
-                  and not tool_filter.agent_blocked(a["id"])]
+                  and not tool_filter.agent_blocked(a["id"])
+                  and not (a.get("kind") == "review" and tool_filter.REVIEW_RESERVED in tool_filter.blocked())]
     lines, included = [], []
     for agent in architects:
         line = f"- {_line(agent['id'])} ({_line(agent.get('kind'))}): {_line(agent.get('focus'))}"

@@ -106,6 +106,9 @@ class DagExecutor:
                         except asyncio.CancelledError:
                             cancellation.cancel(node_request)
                             raise
+                        except delegation.NoAnswerError as error:
+                            result = NodeResult("failed", error=str(error))
+                            reason = "delegate stopped without an answer"
                         except Exception as error:
                             result = NodeResult("failed", error=str(error))
                             reason = _failure_site(error)
@@ -119,6 +122,7 @@ class DagExecutor:
                         if cancellation.is_cancelled(request_id):
                             result.status = "cancelled"
                         retrying = (result.status == "failed" and node.effect != "write"
+                                    and reason != "delegate stopped without an answer"
                                     and attempt < self.limits.max_retries)
                         if result.status == "failed":
                             # A retry runs the specialist's whole turn again, so say why it happens.
