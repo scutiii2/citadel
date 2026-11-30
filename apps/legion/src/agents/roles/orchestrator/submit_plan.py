@@ -24,8 +24,6 @@ def tool_description() -> str:
     return (
         "Submit a dependency plan to the architects in your catalog. Each brief must stand alone: "
         "include the user's file names, ids, requirements and needed context. Use at most 8 steps. "
-        "Set depends_on only when a step needs another step's output or must happen after it; the other steps "
-        "run at the same time, so do not chain independent steps. "
         "For a direct answer, reply normally without submitting a plan."
     )
 

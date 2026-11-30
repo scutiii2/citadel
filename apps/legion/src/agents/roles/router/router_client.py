@@ -28,8 +28,7 @@ def usage_row(row: VoterUsage, request_id: str, delegated_by: str | None = None)
 
 async def _call(agent: dict, request: RouteRequest) -> dict:
     async with create_mcp_http_client(
-        headers=internal_auth.outbound_headers() or None,
-        auth=internal_auth.McpServiceAuth(internal_auth.keyring, "legion"),
+        auth=internal_auth.McpServiceAuth(internal_auth.keyring, "legion", forward_requester=True),
     ) as http:
         async with streamable_http_client(agent["url"], http_client=http) as (reader, writer):
             async with ClientSession(reader, writer) as session:
