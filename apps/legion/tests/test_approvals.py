@@ -6,6 +6,7 @@ asyncio.run(), like the other async tests here."""
 from __future__ import annotations
 
 import asyncio
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
@@ -13,11 +14,15 @@ import pytest
 
 from src import server
 
-from src.agents.roles.orchestrator import delegation
+from src.agents import agent_events
+from src.agents.agent_spec import ArchitectLimits
+from src.agents.roles.architect.executor import DagExecutor, call_worker
+from src.agents.roles.architect.types import Plan, Step, Unit
+from src.agents.roles.orchestrator import delegation, plan_runner
 
-from src.runtime import approvals
+from src.runtime import approvals, internal_auth
 from src.providers.language import anthropic_provider, openai_provider
-from src.providers import cancellation
+from src.providers import cancellation, deadlines
 from src.providers.base_provider import ChatCancelled, ChatResult
 
 REQUEST = "req-1"
@@ -226,6 +231,18 @@ def test_review_asks_and_runs_the_tool_only_after_allow() -> None:
         {"type": "approval_request", "id": "s1", "tool": "tool_x", "label": "Tool X", "arguments": {"k": "v"}},
         {"type": "approval_resolved", "id": "s1", "outcome": "allow"},
     ]
+
+
+def test_waiting_for_approval_does_not_count_against_a_time_limit() -> None:
+    async def on_event(event):
+        if event["type"] == "approval_request":
+            asyncio.get_running_loop().call_later(0.3, approvals.BROKER.decide, REQUEST, "s1", "allow")
+
+    async def scenario():
+        async with deadlines.deadline(0.1):
+            return await approvals.review(REQUEST, "s1", "tool_x", "Tool X", {}, on_event)
+
+    assert under(approvals.ApprovalPolicy("ask"), scenario) is None
 
 
 def test_review_refuses_a_denied_tool() -> None:
@@ -613,10 +630,111 @@ def _delegate_and_capture(mode: str) -> dict:
     return captured
 
 
-def test_a_delegate_of_an_asking_turn_may_not_run_tools_that_need_asking() -> None:
+def test_a_delegate_without_a_channel_may_not_run_tools_that_need_asking() -> None:
     assert _delegate_and_capture("ask")["approval_mode"] == "deny"
     assert _delegate_and_capture("deny")["approval_mode"] == "deny"
 
 
 def test_a_delegate_of_a_turn_without_approvals_is_left_alone() -> None:
     assert _delegate_and_capture("off")["approval_mode"] == "off"
+
+
+def test_child_approval_inherits_allowances_but_never_inherits_auto_from_a_tainted_turn():
+    parent = approvals.ApprovalPolicy("ask", {"tool_x"}, read_only_check=lambda name: True)
+    assert delegation._child_approval(parent, True) == {
+        "approval_mode": "ask", "allowed_tools": ["tool_x"], "allow_read_only": True,
+    }
+    parent.mode, parent.tainted = "off", True
+    assert delegation._child_approval(parent, True) == {"approval_mode": "ask", "allowed_tools": ["tool_x"]}
+    assert delegation._child_approval(parent, False) == {"approval_mode": "deny"}
+
+
+@pytest.mark.parametrize("action,outcome", [
+    ("always", "always"), ("deny", "deny"), ("ignore", "timeout"), ("stop", "cancelled"), ("exit", "cancelled"),
+])
+def test_plan_step_relays_a_specialists_approval_through_its_architect(monkeypatch, action, outcome):
+    monkeypatch.setattr(approvals, "BROKER", approvals.ApprovalBroker(timeout=0.5, poll=0.02))
+    monkeypatch.setattr(delegation.agent_registry, "get_agent", lambda name: {"url": name})
+    parent = approvals.ApprovalPolicy("ask", request_id=REQUEST)
+    policies = [parent]
+    peers = {}
+    events, hops, ran = [], [], []
+
+    async def transport(url, name, arguments, on_progress=None):
+        request_id = arguments["request_id"]
+        if name == "cancel":
+            return server.cancel(request_id)
+        if name == "decide":
+            hops.append((url, arguments["step_id"]))
+            future = asyncio.run_coroutine_threadsafe(server.decide(**arguments), peers[request_id])
+            return await asyncio.wrap_future(future)
+        assert name == "ask" and arguments["approval_mode"] == "ask"
+        peers[request_id] = asyncio.get_running_loop()
+        policy = approvals.ApprovalPolicy(arguments["approval_mode"], request_id=request_id)
+        policies.append(policy)
+        token = approvals.bind(policy)
+        bound = cancellation.bind_request(request_id)
+
+        async def progress(event):
+            await on_progress(0, None, json.dumps(agent_events.stamp(event, url, url.title())))
+
+        try:
+            if url == "architect":
+                unit = Unit("unit", "work", agent_id="specialist", effect="write")
+
+                async def worker(node, tier, dependencies):
+                    return await call_worker(node, tier, dependencies, depth=arguments["depth"], on_event=progress)
+
+                await DagExecutor(ArchitectLimits(max_retries=0), emit_agent_events=False).run([unit], worker, request_id)
+            elif action == "exit":
+                await progress({"type": "approval_request", "id": "s1", "tool": "tool_x", "label": "Tool X"})
+            else:
+                try:
+                    if await approvals.review(request_id, "s1", "tool_x", "Tool X", {}, progress) is None:
+                        ran.append("tool_x")
+                except ChatCancelled:
+                    pass
+            return {"response": "done"}
+        finally:
+            cancellation.reset_request(bound)
+            approvals.reset(token)
+
+    async def on_event(event):
+        if event["type"] not in approvals.REQUEST_EVENTS:
+            return
+        events.append(event)
+        if event["type"] != "approval_request":
+            return
+        if action in ("always", "deny"):
+            other = internal_auth.bind_requester(internal_auth.Requester(uid="other"))
+            try:
+                assert await server.decide(REQUEST, event["id"], "allow") == {"decided": False}
+            finally:
+                internal_auth.reset_requester(other)
+            assert await server.decide(REQUEST, event["id"], action) == {"decided": True}
+        elif action == "stop":
+            cancellation.cancel(REQUEST)
+            assert await server.decide(REQUEST, event["id"], "allow") == {"decided": False}
+
+    async def scenario():
+        owner = internal_auth.bind_requester(internal_auth.Requester(uid="owner"))
+        try:
+            plan = Plan((Step("step", "architect", "work"),))
+            await plan_runner.PlanSession(None)._execute(plan, 0, REQUEST, on_event)
+            assert await server.decide(REQUEST, events[0]["id"], "allow") == {"decided": False}
+        finally:
+            internal_auth.reset_requester(owner)
+
+    monkeypatch.setattr(delegation, "_call_tool", transport)
+    under(parent, scenario)
+    opened, closed = events
+    assert opened["type"] == "approval_request" and opened["label"] == "Specialist: Tool X"
+    assert closed["type"] == "approval_resolved" and closed["id"] == opened["id"] and closed["outcome"] == outcome
+    if action in ("always", "deny"):
+        (architect, intermediate), (specialist, leaf) = hops
+        assert (architect, specialist, leaf) == ("architect", "specialist", "s1")
+        assert len({opened["id"], intermediate, leaf}) == 3
+    else:
+        assert hops == []
+    assert ran == (["tool_x"] if action == "always" else [])
+    assert all(policy.allowed_tools == ({"tool_x"} if action == "always" else set()) for policy in policies)

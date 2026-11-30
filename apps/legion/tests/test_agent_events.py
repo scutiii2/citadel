@@ -33,7 +33,9 @@ def test_forwarded_translates_tokens_and_drops_usage():
     step = {"type": "step_start", "id": "x", "agent_id": "calc"}
     assert agent_events.forwarded(step, "step-9") == step
     assert agent_events.forwarded({"type": "usage", "total_tokens": 5}, "step-9") is None
-    assert agent_events.forwarded({"type": "approval_request"}, "step-9") is None
+    for kind in ("approval_request", "approval_resolved"):
+        approval = {"type": kind, "id": "s1", "agent_id": "calc"}
+        assert agent_events.forwarded(approval, "step-9") == approval
 
 
 def test_dispatch_with_progress_carries_emitted_events_to_on_event():

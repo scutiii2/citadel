@@ -204,6 +204,7 @@ async def run_chat(
     policy = approvals.ApprovalPolicy(
         approval_mode, set(allowed_tools or ()), ask_prefixes=(private_turn.TOOL_PREFIX,) if private else (),
         read_only_check=_read_only_check() if allow_read_only and approval_mode == "ask" else None,
+        request_id=request_id or "",
     )
     effort = effort_limits.resolve(reasoning_effort, agent_spec.current().llm.max_effort, agent_spec.current().id)
     cancellation.register(request_id)

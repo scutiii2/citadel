@@ -58,11 +58,18 @@ async def dispatch_with_progress(
     pending: list[Any] = []
     pending_lock = threading.Lock()
     closed = False
-    # Time limits pause while a question from this step, or from a specialist under it, is open.
+    from src.runtime import approvals
+
+    request_id = approvals.current().request_id
+    open_approvals: set[str] = set()
     waits = deadlines.UserWaits()
 
     async def deliver(event: dict[str, Any]) -> None:
         waits.note(event)
+        if event["type"] == "approval_request":
+            open_approvals.add(event["id"])
+        elif event["type"] == "approval_resolved":
+            open_approvals.discard(event["id"])
         await on_event(event)
 
     def sink(message: str) -> None:
@@ -88,8 +95,14 @@ async def dispatch_with_progress(
         agent_events.reset(events_token)
         tool_progress.reset(token)
         # Deliver every queued progress event before the caller's step_end.
-        await asyncio.gather(*(asyncio.wrap_future(f) for f in pending), return_exceptions=True)
-        waits.close()
+        try:
+            await asyncio.gather(*(asyncio.wrap_future(f) for f in pending), return_exceptions=True)
+        finally:
+            waits.close()
+            # The worker may still be unwinding when this bridge stops accepting events.
+            for approval_id in open_approvals:
+                approvals.drop_relay(request_id, approval_id)
+                await on_event(step_event("approval_resolved", id=approval_id, outcome="cancelled"))
 
 
 class LiveUsage:

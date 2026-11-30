@@ -228,6 +228,21 @@ async def _ask_linked(url: str, arguments: dict[str, Any], on_progress: Any) -> 
         await asyncio.gather(task, return_exceptions=True)
 
 
+def _child_approval(parent: approvals.ApprovalPolicy, relayable: bool) -> dict[str, Any]:
+    if parent.mode == "off" and not parent.tainted:
+        return {"approval_mode": "off"}
+    if parent.mode == "deny" or not relayable:
+        return {"approval_mode": "deny"}
+    arguments: dict[str, Any] = {"approval_mode": "ask", "allowed_tools": sorted(parent.allowed_tools)}
+    if parent.read_only_check is not None and not parent.tainted:
+        arguments["allow_read_only"] = True
+    return arguments
+
+
+async def answer_approval(url: str, request_id: str, step_id: str, decision: str) -> dict[str, Any]:
+    return await _call_tool(url, "decide", {"request_id": request_id, "step_id": step_id, "decision": decision})
+
+
 async def answer_elicitation(
     url: str, request_id: str, elicitation_id: str, action: str, content: dict[str, Any] | None,
 ) -> dict[str, Any]:
@@ -249,6 +264,8 @@ def _progress_forwarder(
         return None
 
     policy = elicitations.current()
+    approval = approvals.current()
+    uid = internal_auth.current_requester().uid
 
     async def on_progress(progress: float, total: float | None, message: str | None) -> None:
         if not message:
@@ -260,6 +277,12 @@ def _progress_forwarder(
         if isinstance(event, dict):
             out = agent_events.forwarded(event, step_id)
             if out is not None:
+                if out.get("type") in approvals.REQUEST_EVENTS:
+                    if not child_id:
+                        return
+                    out = approvals.relayed(approval, out, url, child_id, uid)
+                    if out is None:
+                        return
                 if policy.enabled and child_id:
                     # Recorded before it is shown, so an answer always finds its way back.
                     elicitations.note_relayed(policy, out, url, child_id)
@@ -293,9 +316,6 @@ def call(
         # The roster omits it, but the model may still name it.
         raise PermissionError(f"agent {agent_id!r} is switched off for this user")
 
-    # A delegate has no way to ask the user, so when this turn asks before
-    # tools run, the delegate's tools that would need asking are refused.
-    approval_mode = "off" if approvals.current().mode == "off" else "deny"
     me = agent_spec.current().id
     label = agent.get("label") or agent_id
     step_id = agent_events.current_step_id()
@@ -307,6 +327,8 @@ def call(
     ok = False
     parent_id = cancellation.current_request_id()
     child_id = uuid4().hex if parent_id else None
+    parent = approvals.current()
+    relayable = bool(sink and child_id and parent.request_id and internal_auth.current_requester().uid)
     if parent_id and child_id:
         cancellation.link(parent_id, child_id)
     try:
@@ -315,7 +337,7 @@ def call(
             "history": [],
             "request_id": child_id,
             "depth": depth + 1,
-            "approval_mode": approval_mode,
+            **_child_approval(parent, relayable),
             "delegated_by": me,
             # What the user switched off holds for the specialist too.
             "disabled_tools": sorted(tool_filter.blocked()),
@@ -373,9 +395,11 @@ def call(
         ok = True
     finally:
         if child_id:
-            # A specialist that ended while a question was open takes its card with it.
+            # A delegate that ends while a card is open takes the card with it.
             for elicitation_id in elicitations.drop_relays(elicitations.current().request_id, child_id):
                 agent_events.emit({"type": "elicitation_resolved", "id": elicitation_id, "outcome": "cancelled"})
+            for approval_id in approvals.drop_relays(parent.request_id, child_id):
+                agent_events.emit({"type": "approval_resolved", "id": approval_id, "outcome": "cancelled"})
         cancellation.clear(child_id)
         agent_events.emit({
             "type": "agent_end", "agent_id": agent_id, "agent_label": label,
