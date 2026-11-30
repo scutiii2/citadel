@@ -812,7 +812,7 @@ private extensions.
   after the `decide(request_id, step_id, decision)` tool answers `allow` or
   `always` (also stop asking about that tool for the rest of the turn). `deny`,
   no answer within 4 minutes, or a Stop all mean it does not run, and the model
-  is told so in place of a result. `delegate_to_agent` asks like any tool.
+  is told so in place of a result. `delegate_to_agent` asks like any tool, except in "Auto" (below).
 - `deny`: a tool that would need asking is refused at once.
 
 A delegate of a turn that asks inherits `allowed_tools` and the read-only allowance.
@@ -825,6 +825,8 @@ while the user answers.
 
 `ask(allow_read_only=True)` with `approval_mode="ask"` is "Auto": a built-in mcp_server tool
 that declares `readOnlyHint` (its `main__<tool>` name, no extension id) runs without asking.
+So does `delegate_to_agent`, because the delegate's own tools ask through the turn; the Router
+can therefore send a question straight to one specialist.
 Everything else still asks: tools with no declaration, an extension's tools (they could vouch
 for themselves), private extension tools, and every tool once a private tool has run in the
 turn. A delegated agent follows the same rules. The tool

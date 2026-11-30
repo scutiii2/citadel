@@ -107,7 +107,8 @@ def _read_only_check():
     # Imported here: laya agents never load mcp_upstream.
     from src.tools.mcp_client import mcp_upstream
 
-    return mcp_upstream.is_read_only_builtin
+    # Delegating changes nothing by itself: the delegate's own tools ask through this turn.
+    return lambda name: name == delegation.TOOL_NAME or mcp_upstream.is_read_only_builtin(name)
 
 
 def _one_model_call(model: str | None, request_id: str | None, depth: int):
