@@ -31,7 +31,11 @@ Read git history, diffs and code of the workspace projects, read-only - four too
 ## Configuration
 
 `MCP_WORKSPACE_DIR` in `.env`: the folder that holds the project repos. Default `../../../..` (the `Programming`
-folder), relative to `apps/armory/`. Needs `git` on the server's PATH.
+folder), relative to `apps/armory/`. Needs `git` on the server's PATH (the Docker image has it). In Docker the
+folder is `/workspace`, a read-only mount chosen by `CITADEL_WORKSPACE_DIR` (see `docs/deployment.md`).
+
+Each command trusts the one repo it reads even when another user owns it, so put only repositories you trust in the
+workspace.
 
 Safety: only fixed read-only git subcommands run, with no shell. A revision must be a plain branch, tag or commit
 name; paths go after `--` and are checked by `services/confined_paths.py` (inside the repo, no `..`); patterns are

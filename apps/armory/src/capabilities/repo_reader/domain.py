@@ -62,9 +62,12 @@ def _bounded(name: str, value: int, limit: int) -> None:
 
 def _run(root: Path, repo: str, args: list[str], message: str, empty: str = "") -> RepoTextResult:
     env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"}
+    # A mounted workspace repo usually belongs to another user, so this one repo is trusted. Its config must
+    # then not start a program: this server can reach the host's Docker daemon.
+    options = ["-c", "core.quotepath=off", "-c", "core.fsmonitor=false", "-c", f"safe.directory={root.as_posix()}"]
     try:
         done = subprocess.run(
-            ["git", "--no-pager", "-c", "core.quotepath=off", "-C", str(root), *args],
+            ["git", "--no-pager", *options, "-C", str(root), *args],
             capture_output=True, timeout=GIT_TIMEOUT_SECONDS, env=env, check=False,
         )
     except FileNotFoundError as error:
@@ -112,7 +115,7 @@ class RepoDesk:
         return _run(root, repo, args, f"Newest {max_count} commits of {repo}.")
 
     def diff(self, repo: str, base: str = "HEAD", target: str = "", path: str = "", stat_only: bool = True) -> RepoTextResult:
-        args = ["diff", "--stat=100" if stat_only else "--unified=3", _rev(base)]
+        args = ["diff", "--no-ext-diff", "--no-textconv", "--stat=100" if stat_only else "--unified=3", _rev(base)]
         if target.strip():
             args.append(_rev(target))
         root = self._repo(repo)

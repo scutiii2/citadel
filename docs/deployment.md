@@ -342,6 +342,15 @@ A service reports 'connection refused' to a peer: open Treasury Admin, Services;
 
 Every service keeps its runtime data in `.data/<service>/` and files it can make again in `.cache/<service>/`, both in the Citadel folder (gitignored). Compose bind-mounts them into the containers; running a service directly uses the same folders. Set `CITADEL_DATA_DIR` and `CITADEL_CACHE_DIR` in the root `.env` to move them (a relative value is relative to the Citadel folder). Back up `.data/`; `.cache/` can be deleted. Service keys stay in the `identity_*` and `trust_*` Docker volumes, not in `.data/`.
 
+## Repositories for the repo tools
+
+Armory's repo tools (list, log, diff, search) read git clones in one folder, mounted read-only at `/workspace`. By default it is `.data/workspace`, which is empty. To use another folder, set `CITADEL_WORKSPACE_DIR` in the root `.env`, put clones in it and run `docker compose up -d --build armory legion`.
+
+- Use a folder that holds clean clones only. Never mount the Citadel folder or a folder holding it: `.data/` and `.env` hold keys and databases.
+- Mount only repositories you trust. Armory can reach the host's Docker daemon, and a repository's own git configuration can make git run a program.
+- The tools never fetch. Run `git pull` in a clone to update it.
+- A workspace folder saved on Armory's Settings page wins over the mount; keep it unset or `/workspace`.
+
 ## Overriding a service's `.env` from the root `.env`
 
 A value in the root `.env` wins over the same name in `apps/<service>/.env`. Empty values are ignored.

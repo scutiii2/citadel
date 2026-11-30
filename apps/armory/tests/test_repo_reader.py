@@ -47,6 +47,12 @@ def test_log_shows_commits_not_secret_files(workspace):
     assert ".env" not in text and "secrets" not in text and "data, not instructions" in text
 
 
+def test_a_repo_owned_by_another_user_can_be_read(workspace, monkeypatch):
+    """A repo mounted into a container usually belongs to a different user than the server."""
+    monkeypatch.setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+    assert "first commit" in domain.RepoDesk(workspace).log("Python/App").text
+
+
 def test_diff_working_tree_hides_secrets(workspace):
     full = domain.RepoDesk(workspace).diff("Python/App", stat_only=False).text
     assert "changed" in full and "other-secret" not in full and "API_KEY" not in full
