@@ -16,7 +16,7 @@ from __future__ import annotations
 import logging
 from typing import Any, AsyncIterator, Sequence
 
-from src.providers.turn_guard import TurnStopped
+from src.providers.turn_guard import LimitAnswer, TurnStopped
 from src.agents import agent_routing, agent_spec
 from src.agents.roles.orchestrator import ask_user, delegation, plan, plan_runner, submit_plan
 from src.providers.gateway_failover import GatewayRoute, classify
@@ -406,9 +406,14 @@ async def run_chat(
             cached_input_tokens=cached_input_tokens,
         )
 
+    final: LimitAnswer | None = None
+    max_rounds = options.max_tool_rounds(token_limits.max_tool_rounds(_protocol(route.current), route.current))
+    stop_reason = "tool-round limit"
     try:
         async with cancel_on_stop(request_id), guard.timeout():
-            for _ in range(options.max_tool_rounds(token_limits.max_tool_rounds(_protocol(route.current), route.current))):
+            for round_index in range(max_rounds + 1):
+                if round_index == max_rounds and not final:
+                    break
                 if cancellation.is_cancelled(request_id):
                     raise ChatCancelled()
                 # Every round is streamed, so text appears as the model writes
@@ -432,6 +437,7 @@ async def run_chat(
                             system=system,
                             messages=_with_history_breakpoint(messages) if use_cache else messages,
                             tools=tools,
+                            **({"tool_choice": {"type": "none"}} if final else {}),
                             **extra,
                         ) as stream:
                             async for is_text, chunk in _stream_pieces(stream):
@@ -468,6 +474,17 @@ async def run_chat(
                 await meter.round_done(prompt_tokens + response.usage.output_tokens)
                 context_tokens = prompt_tokens
 
+                if final:
+                    answer = "".join(block.text for block in response.content if block.type == "text") or "".join(text_parts)
+                    if answer.strip():
+                        answer = final.answer(answer)
+                        _log.warning("Agent %s: %s forced final answer", agent_spec.current().id, final.reason)
+                        if on_event:
+                            await on_event(step_event("token_reset"))
+                            await on_event(step_event("token", text=answer))
+                        return await result(answer)
+                    break
+
                 if response.stop_reason != "tool_use":
                     answer = "".join(block.text for block in response.content if block.type == "text")
                     streamed_answer = "".join(text_parts)
@@ -481,6 +498,7 @@ async def run_chat(
                             [block.type for block in response.content], prompt_tokens,
                             _usage_count(response.usage, "output_tokens"), empty_answer_retried,
                         )
+                        stop_reason = "empty answer"
                         stop_message = "The model returned no visible answer. Please try again or choose another model."
                         if response.stop_reason == "max_tokens":
                             stop_message = (
@@ -488,6 +506,7 @@ async def run_chat(
                                 "Try a higher output limit or lower reasoning effort."
                             )
                         elif response.stop_reason == "refusal":
+                            stop_reason = "declined answer"
                             stop_message = "The model declined this request without providing an explanation."
                         if empty_answer_retried or response.stop_reason not in ("end_turn", "max_tokens"):
                             break
@@ -513,12 +532,26 @@ async def run_chat(
                         await on_event(step_event("token", text=answer))
                     return await result(answer)
 
-                guard.check_tokens(total_tokens, cached_input_tokens)
+                blocks = [block for block in response.content if block.type == "tool_use"]
+                try:
+                    guard.check_tokens(total_tokens, cached_input_tokens)
+                except TurnStopped as error:
+                    stop_message = str(error)
+                    stop_reason = "token budget"
+                    if not tool_calls:
+                        break
+                    final = LimitAnswer(stop_reason)
+                    messages.append({"role": "assistant", "content": response.content})
+                    messages.append({"role": "user", "content": [
+                        {"type": "tool_result", "tool_use_id": block.id, "content": final.skipped} for block in blocks
+                    ]})
+                    messages.append({"role": "user", "content": final.instruction})
+                    if text_parts and on_event:
+                        await on_event(step_event("token_reset"))
+                    continue
                 if text_parts and on_event:
                     await on_event(step_event("token_reset"))
                 messages.append({"role": "assistant", "content": response.content})
-
-                blocks = [block for block in response.content if block.type == "tool_use"]
                 # A closed plan keeps its tools defined (the API refuses a history with tool blocks and no tools);
                 # PlanSession refuses any further call.
                 outcomes = await runner.run([Call(block.id, block.name, block.input) for block in blocks])
@@ -534,12 +567,28 @@ async def run_chat(
                                 for block, outcome in zip(blocks, outcomes)]
 
                 messages.append({"role": "user", "content": tool_results})
+                if round_index + 1 == max_rounds:
+                    if not tool_calls:
+                        break
+                    final = LimitAnswer("tool-round limit")
+                    messages.append({"role": "user", "content": final.instruction})
     except TurnStopped as error:
         stop_message = str(error)
-    except TimeoutError:
+        stop_reason = error.reason
+    except TimeoutError as error:
+        if final:
+            _log.warning("Agent %s: forced final call failed: %s", agent_spec.current().id, type(error).__name__)
         cancellation.cancel(request_id)
         stop_message = guard.time_message()
+        stop_reason = "time budget"
+    except ChatCancelled:
+        raise
+    except Exception as error:
+        if not final:
+            raise
+        _log.warning("Agent %s: forced final call failed: %s", agent_spec.current().id, type(error).__name__)
 
+    _log.warning("Agent %s: stopped without answer: %s", agent_spec.current().id, stop_reason)
     if on_event:
         await on_event(step_event("token_reset"))
         await on_event(step_event("token", text=stop_message))

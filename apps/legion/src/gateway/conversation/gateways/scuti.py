@@ -44,7 +44,7 @@ def chat_body(entry: dict[str, Any], request: ChatRequest, can_think: bool, stre
         else:
             messages.append(_user_message(blocks))
     body: dict[str, Any] = {"messages": messages}
-    if request.tools:
+    if request.tools and request.tool_choice != "none":
         body["tools"] = request.tools
     if request.schema:
         body["schema"] = request.schema["schema"]
@@ -85,8 +85,8 @@ class ScutiGateway(BaseGateway):
     def validate(self, request: ChatRequest) -> None:
         if request.model:
             raise GatewayError(422, "model_unsupported", "A model service runs one model; leave model out.")
-        if request.tool_choice not in (None, "auto"):
-            raise GatewayError(422, "tool_choice_unsupported", "This model service supports only automatic tool choice.")
+        if request.tool_choice not in (None, "auto", "none"):
+            raise GatewayError(422, "tool_choice_unsupported", "This model service supports only automatic or disabled tool choice.")
 
     def _headers(self) -> dict[str, str]:
         return {"X-Internal-Token": self.entry["token"]} if self.entry.get("token") else {}

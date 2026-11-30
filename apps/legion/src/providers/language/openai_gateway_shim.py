@@ -148,6 +148,8 @@ def request_body(gateway: str, kwargs: dict[str, Any]) -> dict[str, Any]:
     if kwargs.get("tools"):
         body["tools"] = [{"name": tool["name"], "description": tool.get("description") or "",
                           "parameters": tool.get("parameters") or _EMPTY_SCHEMA} for tool in kwargs["tools"]]
+    if kwargs.get("tools") and kwargs.get("tool_choice") == "none":
+        body["tool_choice"] = "none"
     if kwargs.get("temperature") is not None:
         body["temperature"] = kwargs["temperature"]
     effort = (kwargs.get("reasoning") or {}).get("effort")
