@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from src.agents import agent_spec, agent_config
+from src.agents import agent_events, agent_spec, agent_config
 from src.agents.roles.architect import pipeline, registry
 from src.agents.roles.orchestrator import delegation
 from src.providers import cancellation
@@ -154,8 +154,13 @@ def test_python_unit_parse_failure_retries_and_assemble_gets_missing(monkeypatch
         assert "Incomplete" in result.response and "a" in result.response and "b" in result.response
 
 
-@pytest.mark.parametrize("brief,prefetch", [("Build a function", False), ("Fix src/example.py", True),
-                                           ("Fix RTOSLite.cpp", True)])
+@pytest.mark.parametrize("brief,prefetch", [
+    ("Build a function", False),
+    ("Fix cart.py\n```python\ndef a(): pass\n```", False),
+    ("Fix cart.py\n    def a(): pass", False),
+    ("Fix RTOSLite.cpp", True),
+    ("Fix src/example.py\ndef a(): pass", True),
+])
 def test_prefetch_is_conservative_and_nonfatal(monkeypatch, spec, caplog, brief, prefetch):
     spec = replace(spec, prefetch=("repo-helper",))
     prompts, calls = [], []
@@ -169,6 +174,49 @@ def test_prefetch_is_conservative_and_nonfatal(monkeypatch, spec, caplog, brief,
     assert result.status == "done"
     assert ("repo-helper" in calls) is prefetch
     assert ("prefetch" in caplog.text.lower()) is prefetch
+
+
+def test_prefetch_timeout_cancels_lookup_without_waiting_for_thread(monkeypatch, spec, caplog):
+    parent_id = "prefetch-parent"
+    release, finished = threading.Event(), threading.Event()
+    lookup_ids, cancelled, events, prompts = [], [], [], []
+    cancel = cancellation.cancel
+
+    def record_cancel(request_id):
+        cancelled.append(request_id)
+        return cancel(request_id)
+
+    def worker(agent_id, *args):
+        if agent_id != "repo-helper":
+            return "def a(): pass"
+        lookup_ids.append(cancellation.current_request_id())
+        agent_events.emit({"type": "agent_start", "agent_id": agent_id, "agent_label": "Repo Helper"})
+        release.wait(2)
+        finished.set()
+        return "late lookup"
+
+    async def on_event(event):
+        events.append(event)
+
+    monkeypatch.setattr(cancellation, "cancel", record_cancel)
+    monkeypatch.setattr(delegation, "call", worker)
+    monkeypatch.setattr(pipeline, "PREFETCH_TIMEOUT_SECONDS", 0.05)
+    spec = replace(spec, prefetch=("repo-helper",))
+    try:
+        result = asyncio.run(pipeline.run(spec, "Fix src/a.py", completion_sequence(
+            [plan(), "def a(): pass"], prompts), request_id=parent_id, on_event=on_event))
+        assert result.status == "done" and not finished.is_set()
+        assert len(lookup_ids) == 1 and lookup_ids[0] not in (None, parent_id)
+        assert cancelled == lookup_ids and not cancellation.is_cancelled(lookup_ids[0])
+        assert '"prefetch": ""' in prompts[0]
+        assert any(record.levelname == "WARNING" and "prefetch" in record.message and "0.05" in record.message
+                   for record in caplog.records)
+        assert [event["type"] for event in events] == ["agent_start", "agent_end", "token"]
+        assert events[1]["ok"] is False and events[1]["step_id"] == "prefetch"
+    finally:
+        release.set()
+        if lookup_ids:
+            assert finished.wait(1)
 
 
 def test_prefetch_output_is_capped(monkeypatch, spec):

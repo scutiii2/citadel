@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import Callable
@@ -13,15 +14,16 @@ import anyio.to_thread
 from src.agents import agent_events, agent_registry
 from src.agents.agent_spec import AgentSpec
 from src.agents.roles.architect import registry
-from src.agents.roles.architect.executor import DagExecutor, call_worker
+from src.agents.roles.architect.executor import DagExecutor, call_delegate, call_worker
 from src.agents.roles.orchestrator import delegation
-from src.providers import cancellation
-from src.providers.base_provider import ChatCancelled, ChatResult, OnEvent, cancel_on_stop, dispatch_with_progress
+from src.providers import cancellation, deadlines
+from src.providers.base_provider import ChatCancelled, ChatResult, OnEvent, cancel_on_stop
 from src.runtime import usage_log
 
 
 _log = logging.getLogger(__name__)
 PREFETCH_MAX_CHARS = 8000
+PREFETCH_TIMEOUT_SECONDS = 60
 
 
 class ArchitectError(RuntimeError):
@@ -76,14 +78,28 @@ async def run(spec: AgentSpec, brief: str, complete: Callable[[str], ChatResult]
             _check(request_id)
             prefetch = ""
             if spec.prefetch and handler.prefetch_requested(brief):
+                lookup_id = uuid4().hex
+                cancellation.link(request_id, lookup_id)
+                lookup_token = cancellation.bind_request(lookup_id)
                 try:
-                    prefetch = (await dispatch_with_progress(delegation.call, on_event, "prefetch",
-                                spec.prefetch[0], "Read the files and signatures named in this brief:\n" + brief,
-                                depth))[:PREFETCH_MAX_CHARS]
-                except (ChatCancelled, delegation.NoAnswerError):
+                    async with deadlines.deadline(PREFETCH_TIMEOUT_SECONDS):
+                        try:
+                            prefetch = (await call_delegate(
+                                "prefetch", spec.prefetch[0], "Read the files and signatures named in this brief:\n" + brief,
+                                depth, on_event=on_event))[:PREFETCH_MAX_CHARS]
+                        except (ChatCancelled, delegation.NoAnswerError):
+                            raise
+                        except Exception as error:
+                            _log.warning("Architect prefetch failed: %s", error)
+                except TimeoutError:
+                    cancellation.cancel(lookup_id)
+                    _log.warning("Architect prefetch timed out after %g s", PREFETCH_TIMEOUT_SECONDS)
+                except asyncio.CancelledError:
+                    cancellation.cancel(lookup_id)
                     raise
-                except Exception as error:
-                    _log.warning("Architect prefetch failed: %s", error)
+                finally:
+                    cancellation.clear(lookup_id)
+                    cancellation.reset_request(lookup_token)
             _check(request_id)
             # Workers are other processes: one that registered after this one started is only in the shared file.
             await anyio.to_thread.run_sync(agent_registry.reload, abandon_on_cancel=True)

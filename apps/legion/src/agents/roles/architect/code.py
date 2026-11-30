@@ -19,6 +19,9 @@ _CODE_PATH = re.compile(
     r"\b[\w.-]+\.(?:py|pyi|js|jsx|ts|tsx|vue|c|cc|cpp|h|hpp|rs|go|java|cs|rb|php|swift|kt|sql)\b",
     re.IGNORECASE,
 )
+_PASTED_DEFINITION = re.compile(
+    r"^[ \t]*(?:async[ \t]+def|def|class|function)[ \t]+(?:[^\W\d]|\$)", re.MULTILINE,
+)
 
 
 def extract_code(text: str) -> str:
@@ -106,7 +109,9 @@ def _unmatched_calls(merged: ast.Module, plan: UnitPlan, brief: str) -> set[str]
 
 class CodeArchitect:
     def prefetch_requested(self, brief: str) -> bool:
-        return bool(_CODE_PATH.search(brief))
+        paths = _CODE_PATH.findall(brief)
+        return bool(paths) and (any("/" in path or "\\" in path for path in paths)
+                                or not _PASTED_DEFINITION.search(brief))
 
     def plan_prompt(self, brief: str, prefetch: str, spec: AgentSpec | None = None) -> str:
         return (
