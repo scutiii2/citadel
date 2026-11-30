@@ -58,10 +58,12 @@ async def dispatch_with_progress(
     pending: list[Any] = []
     pending_lock = threading.Lock()
     closed = False
+    # Import locally because approvals imports this module.
     from src.runtime import approvals
 
     request_id = approvals.current().request_id
     open_approvals: set[str] = set()
+    # Pause time limits while a question or approval is open.
     waits = deadlines.UserWaits()
 
     async def deliver(event: dict[str, Any]) -> None:
@@ -99,7 +101,7 @@ async def dispatch_with_progress(
             await asyncio.gather(*(asyncio.wrap_future(f) for f in pending), return_exceptions=True)
         finally:
             waits.close()
-            # The worker may still be unwinding when this bridge stops accepting events.
+            # Close leftover cards because the bridge can no longer relay their resolutions.
             for approval_id in open_approvals:
                 approvals.drop_relay(request_id, approval_id)
                 await on_event(step_event("approval_resolved", id=approval_id, outcome="cancelled"))

@@ -259,11 +259,13 @@ async def ask(
     if SPEC.internal_role == "router":
         raise ValueError("Router is internal; ask is unavailable")
 
+    # Without a progress token, pass no event sink so approval-gated tools fail immediately.
     meta = ctx.request_context.meta if ctx is not None else None
     streaming = meta is not None and meta.get("progress_token") is not None
 
     async def on_event(event: dict[str, Any]) -> None:
         if ctx is not None:
+            # Use 0 and no total because the client consumes events, not a percentage.
             await ctx.report_progress(0, None, json.dumps(agent_events.stamp(event, _AGENT_ID, _AGENT_LABEL)))
 
     # The asking user, from portcullis's / chat_app's identity headers; every

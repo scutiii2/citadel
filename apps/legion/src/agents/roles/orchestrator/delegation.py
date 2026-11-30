@@ -229,6 +229,7 @@ async def _ask_linked(url: str, arguments: dict[str, Any], on_progress: Any) -> 
 
 
 def _child_approval(parent: approvals.ApprovalPolicy, relayable: bool) -> dict[str, Any]:
+    """Pass down the parent's approval policy; deny if a required approval cannot be relayed."""
     if parent.mode == "off" and not parent.tainted:
         return {"approval_mode": "off"}
     if parent.mode == "deny" or not relayable:
@@ -240,6 +241,7 @@ def _child_approval(parent: approvals.ApprovalPolicy, relayable: bool) -> dict[s
 
 
 async def answer_approval(url: str, request_id: str, step_id: str, decision: str) -> dict[str, Any]:
+    """Forward the user's decision one hop to the delegate waiting for it."""
     return await _call_tool(url, "decide", {"request_id": request_id, "step_id": step_id, "decision": decision})
 
 

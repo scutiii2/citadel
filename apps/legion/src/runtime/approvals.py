@@ -215,6 +215,8 @@ REQUEST_EVENTS = ("approval_request", "approval_resolved")
 
 @dataclass(frozen=True)
 class Relay:
+    """Route a displayed approval back to the delegate waiting for its owner's decision."""
+
     url: str
     request_id: str
     step_id: str
@@ -264,11 +266,13 @@ def drop_relays(request_id: str, child_request_id: str) -> list[str]:
 
 
 def drop_relay(request_id: str, step_id: str) -> None:
+    """Forget one relay by its displayed step ID."""
     with _relays_lock:
         _relays.pop((request_id, step_id), None)
 
 
 def relay_for(request_id: str, step_id: str, uid: str) -> Relay | None:
+    """Find a relay only for its owner and while neither turn is cancelled."""
     with _relays_lock:
         relay = _relays.get((request_id, step_id))
     if (relay is not None and relay.uid == uid and not cancellation.is_cancelled(request_id)

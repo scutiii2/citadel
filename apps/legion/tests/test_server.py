@@ -97,13 +97,10 @@ def test_ask_returns_the_result_shape_chat_app_expects():
                 request_id="req-1", depth=1,
             )
 
-        # on_event is ask()'s own closure (built fresh each call, so it
-        # can't be compared by equality) - check the positional args and
-        # that an on_event callable was passed, separately.
         fake_run_chat.assert_awaited_once()
         call_args, call_kwargs = fake_run_chat.call_args
         assert call_args == ("hello", [{"role": "user", "content": "prior"}], "req-1", 1)
-        assert callable(call_kwargs["on_event"])
+        assert call_kwargs["on_event"] is None
         assert result == {
             "response": "hi there",
             "tools_used": ["get_status_tool"],
@@ -172,7 +169,7 @@ def test_ask_defaults_none_arguments_to_empty():
         fake_run_chat.assert_awaited_once()
         call_args, call_kwargs = fake_run_chat.call_args
         assert call_args == ("hello", [], None, 0)
-        assert callable(call_kwargs["on_event"])
+        assert call_kwargs["on_event"] is None
 
     asyncio.run(_run())
 
@@ -207,6 +204,7 @@ def test_ask_relays_events_via_ctx_report_progress():
             return ChatResult(response="done")
 
         ctx = MagicMock()
+        ctx.request_context.meta = {"progress_token": 1}
         ctx.report_progress = AsyncMock()
 
         with patch("src.server.agent_config.run_chat", new=fake_run_chat), \
@@ -224,22 +222,29 @@ def test_ask_relays_events_via_ctx_report_progress():
     asyncio.run(_run())
 
 
-def test_ask_on_event_is_a_noop_without_ctx():
-    """When no ctx is supplied (e.g. a direct call/test, or an MCP
-    client that doesn't support progress), on_event must not blow up -
-    it should just do nothing."""
-    async def _run():
-        async def fake_run_chat(question, history, request_id, depth, on_event=None, caveman=False, approval_mode="off", allowed_tools=None, disabled_tools=None, ask_user=False, plan=True, plan_lean=True, allow_read_only=False, exact_context=False):
-            await on_event({"type": "step_start", "id": "1", "tool": "x"})
-            return ChatResult(response="done")
+def test_ask_passes_no_event_sink_without_ctx(monkeypatch):
+    """Without an MCP context, ask passes on_event=None to run_chat."""
+    run_chat = AsyncMock(return_value=ChatResult(response="done"))
+    monkeypatch.setattr(server.agent_config, "run_chat", run_chat)
+    monkeypatch.setattr(server.agent_config, "status", lambda: {"context_window": 200_000})
 
-        with patch("src.server.agent_config.run_chat", new=fake_run_chat), \
-             patch("src.server.agent_config.status", return_value={"model": "claude-sonnet-5", "context_window": 200_000}):
-            result = await server.ask("q")
+    assert asyncio.run(server.ask("q"))["response"] == "done"
+    run_chat.assert_awaited_once()
+    assert run_chat.await_args.kwargs["on_event"] is None
 
-        assert result["response"] == "done"
 
-    asyncio.run(_run())
+@pytest.mark.parametrize("meta", [None, {}], ids=["no-meta", "no-token"])
+def test_ask_passes_no_event_sink_without_progress_token(monkeypatch, meta):
+    run_chat = AsyncMock(return_value=ChatResult(response="done"))
+    monkeypatch.setattr(server.agent_config, "run_chat", run_chat)
+    monkeypatch.setattr(server.agent_config, "status", lambda: {"context_window": 200_000})
+    ctx = MagicMock()
+    ctx.request_context.meta = meta
+
+    asyncio.run(server.ask("q", ctx=ctx))
+
+    run_chat.assert_awaited_once()
+    assert run_chat.await_args.kwargs["on_event"] is None
 
 
 def test_status_delegates_to_agent_config():
