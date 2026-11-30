@@ -7,6 +7,7 @@ import re
 from dataclasses import asdict
 from typing import Any
 
+from src.agents import agent_roles
 from src.agents.agent_spec import ArchitectLimits
 from src.agents.roles.architect.executor import DagExecutor, call_worker
 from src.agents.roles.architect.types import NodeResult, Plan
@@ -58,7 +59,7 @@ class PlanSession:
             "Write the final reply from these results. Report failures and skipped work accurately. "
             "Where the results give a source address for a claim, keep that address beside the claim and never "
             "invent one. Never present an item dated outside a period named in the request as inside it; "
-            "say when nothing falls inside the period."
+            "say when nothing falls inside the period. " + agent_roles.COMPLETE_LISTS
         )
         if tool_filter.REVIEW_RESERVED in tool_filter.blocked():
             instruction += (" The independent review the user asked for is covered: a second agent runs after your "

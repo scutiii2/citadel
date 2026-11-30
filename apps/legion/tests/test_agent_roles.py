@@ -93,6 +93,13 @@ def test_specialist_gets_the_short_boundary_and_entry_or_orchestrator_the_full_o
     assert len(agent_roles.SPECIALIST_BOUNDARY) < len(agent_roles.INSTRUCTION_BOUNDARY)
 
 
+def test_only_delegable_specialists_are_told_to_keep_lists_complete():
+    rule = agent_roles.COMPLETE_LISTS
+    assert rule in agent_roles._compose_system_prompt(_spec())
+    assert rule not in agent_roles._compose_system_prompt(_spec(delegable=False))
+    assert rule not in agent_roles._compose_system_prompt(_spec(role="orchestrator"))
+
+
 def test_specialist_boundary_keeps_the_trust_rule_for_what_it_reads():
     boundary = agent_roles.SPECIALIST_BOUNDARY
 

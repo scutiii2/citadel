@@ -54,6 +54,14 @@ SPECIALIST_BOUNDARY = (
 )
 
 
+# A listed answer passes through several agents; each rewrite tends to turn the list into a count or examples.
+COMPLETE_LISTS = (
+    "When the request asks you to list or show items, give every item you were given, one per line; never "
+    "replace such a list with a count or a few examples. If you were given only some of the items, say how "
+    "many are missing."
+)
+
+
 def roster_block(roster: Sequence[RosterEntry], prompts: Mapping[str, str] | None = None) -> str:
     """The orchestrator's view of its specialists, one line each."""
     if not roster:
@@ -76,8 +84,10 @@ def _identity(spec: AgentSpec, prompts: Mapping[str, str]) -> str:
 def _compose_system_prompt(spec: AgentSpec, roster_text: str = "", prompts: Mapping[str, str] | None = None) -> str:
     prompts = prompts or _PROMPTS
     parts = (
-        _identity(spec, prompts), INSTRUCTION_BOUNDARY if spec.entry or spec.orchestrator else SPECIALIST_BOUNDARY, spec.persona,
-        roster_text, spec.instructions or prompts["default_instructions"],
+        _identity(spec, prompts), INSTRUCTION_BOUNDARY if spec.entry or spec.orchestrator else SPECIALIST_BOUNDARY,
+        # Internal helpers (not delegable) summarize or classify on purpose.
+        COMPLETE_LISTS if spec.role == "specialist" and spec.delegable else "",
+        spec.persona, roster_text, spec.instructions or prompts["default_instructions"],
     )
     return "\n\n".join(p for p in parts if p)
 
