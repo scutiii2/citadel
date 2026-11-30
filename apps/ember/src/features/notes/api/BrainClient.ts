@@ -25,10 +25,12 @@ export interface BrainFileRow {
   warning: string | null;
   /** The sender's username on a shared file, else "". */
   shared_from: string;
+  /** A short text excerpt when requested from the listing endpoint. */
+  preview?: string;
 }
 
 /** One file with its text (the list rows carry `chars` instead). */
-export interface BrainFile extends Omit<BrainFileRow, "chars"> {
+export interface BrainFile extends Omit<BrainFileRow, "chars" | "preview"> {
   body: string;
 }
 
@@ -75,7 +77,7 @@ const path = (id: string) => `/api/brain/files/${encodeURIComponent(id)}`;
 /** Portcullis's /api/brain routes (chat.use), passed on to Stronghold. */
 export const brainClient = {
   /** Newest first. */
-  list: () => apiRequest<BrainList>("GET", "/api/brain/files"),
+  list: () => apiRequest<BrainList>("GET", "/api/brain/files?include_preview=true"),
   get: (id: string) => apiRequest<BrainFile>("GET", path(id)),
   create: (draft: FileDraft) => apiRequest<BrainFile>("POST", "/api/brain/files", draft),
   /** With `expectedRevision` the server refuses with 412 when the file was saved since. */

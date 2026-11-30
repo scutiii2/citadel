@@ -8,6 +8,8 @@ const props = defineProps<{
   title: string;
   editable?: boolean;
   editing?: boolean;
+  /** Confirm before closing a dirty form that is already in edit mode. */
+  confirmClose?: boolean;
   busy?: boolean;
   /** Why the main button is disabled, shown beside the buttons. Leave empty when it is enabled. */
   note?: string;
@@ -50,7 +52,7 @@ watch(() => props.editing, async (editing) => {
 
 function requestClose(close: boolean) {
   if (props.busy || confirmation.value) return;
-  if (props.editing) confirmation.value = close ? "close" : "discard";
+  if (props.editing || (close && props.confirmClose)) confirmation.value = close ? "close" : "discard";
   else emit("close");
 }
 

@@ -58,6 +58,7 @@ const realClose = HTMLDialogElement.prototype.close;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
   vi.mocked(proposalsClient).list.mockResolvedValue([]);
   // jsdom does not implement <dialog>.showModal; give it the open flag the component reads.
   HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
@@ -120,7 +121,7 @@ describe("NotesView", () => {
     near.unmount();
     const w = await setup([row("a", "Tea")], { summary: { files: 500 } });
     expect(w.get('[data-test="quota"]').text()).toContain("full");
-    await buttonByText(w, "New file")!.trigger("click");
+    await w.get('button[aria-label="New file"]').trigger("click");
     expect(w.find('input[aria-label="Title"]').exists()).toBe(false);
     expect(w.get('[role="status"]').text()).toContain("full");
   });
@@ -136,9 +137,9 @@ describe("NotesView", () => {
       { folders: ["food", "food/tea", "foodie"] },
     );
     await w.findAll('[aria-label="Folders"] button').find((b) => b.text() === "food")!.trigger("click");
-    expect(rows(w).map((r) => r.find(".title").text())).toEqual(["Food", "Tea"]);
+    expect(rows(w).map((r) => r.get(".file-title").text())).toEqual(["Food", "Tea"]);
     await w.findAll('[aria-label="Folders"] button').find((b) => b.text() === "No folder")!.trigger("click");
-    expect(rows(w).map((r) => r.find(".title").text())).toEqual(["Top"]);
+    expect(rows(w).map((r) => r.get(".file-title").text())).toEqual(["Top"]);
   });
 
   it("searches the server after a pause, shows the snippet, and clearing restores the list", async () => {
@@ -182,7 +183,7 @@ describe("NotesView", () => {
   it("creates a file in the folder that is showing, with a cleaned folder name", async () => {
     const w = await setup([row("b", "Food", { folder: "food" })], { folders: ["food"] });
     await w.findAll('[aria-label="Folders"] button').find((b) => b.text() === "food")!.trigger("click");
-    await buttonByText(w, "New file")!.trigger("click");
+    await w.get('button[aria-label="New file"]').trigger("click");
     await flushPromises();
     expect((w.get('input[aria-label="Folder"]').element as HTMLInputElement).value).toBe("food");
     await title(w).setValue("  Rice ");
@@ -311,23 +312,41 @@ describe("NotesView", () => {
     expect(w.find('input[aria-label="Title"]').exists()).toBe(false);
   });
 
-  it("switching file with unsaved edits asks first", async () => {
+  it("asks before closing a file with unsaved edits", async () => {
     client.get.mockImplementation(async (id: string) => full(id, id === "a" ? "Tea" : "Plan", "Body"));
     const w = await setup([row("a", "Tea"), row("b", "Plan")]);
     await open(w, "a");
     await text(w).setValue("Edited");
-    await w.get('[data-file-id="b"]').trigger("click");
+    await w.get('dialog.record-drawer[open] button.close').trigger("click");
     await flushPromises();
     expect(client.get).toHaveBeenCalledTimes(1);
-    expect(document.body.querySelector("dialog[open]")!.textContent).toContain("Discard your changes?");
+    expect(document.body.querySelector('dialog[open][aria-label="Discard changes?"]')).not.toBeNull();
     cancel()!.click();
     await flushPromises();
     expect((text(w).element as HTMLTextAreaElement).value).toBe("Edited");
-    await w.get('[data-file-id="b"]').trigger("click");
+    await w.get('dialog.record-drawer[open] button.close').trigger("click");
     await flushPromises();
     confirm()!.click();
     await flushPromises();
+    expect(w.find('dialog.record-drawer[open]').exists()).toBe(false);
+    await open(w, "b");
     expect((title(w).element as HTMLInputElement).value).toBe("Plan");
+  });
+
+  it("pins files on this device and scopes them to the account", async () => {
+    const w = await setup([row("a", "Tea"), row("b", "Plan")]);
+    const account = useAuthStore().account!;
+    await w.get('[aria-label="Pin Plan"]').trigger("click");
+    expect(w.find('[aria-label="Pinned"] [data-file-id="b"]').exists()).toBe(true);
+    expect(client.get).not.toHaveBeenCalled();
+    useAuthStore().account = makeAccount({ id: account.id + 1 });
+    await flushPromises();
+    expect(w.find('[aria-label="Pinned"]').exists()).toBe(false);
+    useAuthStore().account = account;
+    await flushPromises();
+    expect(w.find('[aria-label="Pinned"] [data-file-id="b"]').exists()).toBe(true);
+    await w.get('[aria-label="Pin Plan"]').trigger("click");
+    expect(w.find('[aria-label="Pinned"]').exists()).toBe(false);
   });
 
   it("a failed load shows the reason with a way to try again", async () => {
@@ -404,7 +423,7 @@ describe("NotesView", () => {
 
 it("shows no Suggestions button when nothing waits", async () => {
   const w = await setup();
-  expect(w.text()).not.toContain("Suggestions (");
+  expect(w.find("button.suggestions-btn").exists()).toBe(false);
 });
 
 it("shows the count, opens the dialog, and reloads the files after a keep", async () => {
@@ -414,8 +433,7 @@ it("shows the count, opens the dialog, and reloads the files after a keep", asyn
   });
   vi.mocked(proposalsClient).list.mockResolvedValue([row("p1"), row("p2")]);
   const w = await setup();
-  const open = w.findAll("button").find((b) => b.text() === "Suggestions (2)")!;
-  expect(open).toBeDefined();
+  const open = w.get('button[aria-label="Suggestions (2)"]');
   client.list.mockClear();
   await open.trigger("click");
   await w.get("[data-test='proposals-dialog']").trigger("click");

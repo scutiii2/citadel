@@ -1,15 +1,15 @@
 <script setup lang="ts">
-import { PanelHelp } from "@citadel/ui";
+import { ConfirmModal, PageLayout, PanelHelp, RecordDrawer } from "@citadel/ui";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import "@citadel/ui/infoPage.css";
-import ListEditorLayout from "../../components/layout/ListEditorLayout.vue";
-import { PageLayout } from "@citadel/ui";
-import { ConfirmModal } from "@citadel/ui";
+import SearchField from "../../components/ui/lists/SearchField.vue";
 import StateMessage from "../../components/ui/status/StateMessage.vue";
 import { ApiError } from "../../api/http";
 import { useAuthStore } from "../../stores/auth";
 import { useUnsavedGuard } from "../../composables/useUnsavedGuard";
+import { readStored, writeStored } from "../../utils/browser/storage";
 import { errorMessage } from "../../utils/errors";
+import { serverBase } from "../../utils/server";
 import ProposalsDialog from "../proposals/components/ProposalsDialog.vue";
 import { useProposalsStore } from "../proposals/stores/proposals";
 import ShareDialog, { type ShareTarget } from "../sharing/components/ShareDialog.vue";
@@ -19,9 +19,7 @@ import FileEditor from "./components/FileEditor.vue";
 import FileList from "./components/FileList.vue";
 import { useBrainStore } from "./stores/brain";
 
-/** The Notes page: the account's long-term memory as a file browser. A list on the left (folders, search,
- * files) and an editor on the right; on a narrow screen one at a time. Edits are a draft until Save. Agents
- * read every file; the editor has a switch that lets them edit one. */
+/** The account's long-term memory board. The drawer holds a draft until Save. */
 
 const NEW = "new";
 const store = useBrainStore();
@@ -40,7 +38,7 @@ const form = reactive({ title: "", body: "", tags: [] as string[], folder: "", a
 const saved = reactive({ title: "", body: "", tags: [] as string[], folder: "", agentEditable: false });
 const tagText = ref("");
 const editor = ref<InstanceType<typeof FileEditor> | null>(null);
-const listHost = ref<HTMLElement | null>(null);
+const newFileButton = ref<HTMLButtonElement | null>(null);
 // The newer version the server holds, while a refused save waits for the user's choice.
 const conflict = ref<BrainFile | null>(null);
 const saving = ref(false);
@@ -51,6 +49,31 @@ const notice = ref("");
 const query = ref("");
 const folder = ref<string | null>(null);
 const shareTarget = ref<ShareTarget | null>(null);
+const pinned = ref(new Set<string>());
+const pinKey = computed(() => auth.account ? `ember.notes.pins:${serverBase()}:${auth.account.id}` : "");
+
+watch(pinKey, (key) => {
+  let ids: unknown;
+  try {
+    ids = key ? JSON.parse(readStored(key) ?? "[]") : [];
+  } catch {
+    ids = [];
+  }
+  pinned.value = new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : []);
+}, { immediate: true, flush: "sync" });
+
+function setPinned(id: string, enabled: boolean): void {
+  if (!pinKey.value) return;
+  if (enabled) pinned.value.add(id);
+  else pinned.value.delete(id);
+  writeStored(pinKey.value, JSON.stringify([...pinned.value]));
+}
+
+async function togglePin(id: string): Promise<void> {
+  setPinned(id, !pinned.value.has(id));
+  await nextTick();
+  document.getElementById("note-pin-" + id)?.focus({ preventScroll: true });
+}
 
 const busy = computed(() => saving.value || removing.value || reverting.value || opening.value);
 const sameTags = (a: string[], b: string[]) => a.length === b.length && a.every((tag, i) => tag === b[i]);
@@ -97,10 +120,10 @@ const knownTags = computed(() => {
 });
 
 const shown = computed(() => {
-  if (store.hits !== null) return store.hits;
+  const rows = store.hits ?? store.files;
   const wanted = folder.value;
-  if (wanted === null) return store.files;
-  return store.files.filter((f) => (wanted === "" ? f.folder === "" : f.folder === wanted || f.folder.startsWith(`${wanted}/`)));
+  if (wanted === null) return rows;
+  return rows.filter((f) => (wanted === "" ? f.folder === "" : f.folder === wanted || f.folder.startsWith(wanted + "/")));
 });
 
 function formatBytes(bytes: number): string {
@@ -116,12 +139,7 @@ const quotaText = computed(() => {
   const s = store.summary;
   return s ? `${s.files} of ${s.max_files} files · ${formatBytes(s.bytes)} of ${formatBytes(s.max_total_bytes)}` : "";
 });
-const headLabel = computed(() => {
-  if (selected.value === NEW) return "New file";
-  if (opened.value?.source === "automatic") return "Written by an agent";
-  if (opened.value?.source === "shared") return "Shared with you";
-  return "Your file";
-});
+const drawerTitle = computed(() => selected.value === NEW ? "New file" : opened.value?.title || "File editor");
 
 // Search waits for a pause in typing; an empty box shows the list again.
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -159,7 +177,6 @@ function fillEditor(file: BrainFile | null, startFolder = ""): void {
 async function show(target: string | null): Promise<void> {
   if (!auth.account) return;
   shareTarget.value = null;
-  const previous = selected.value;
   const run = ++openRun;
   selected.value = target;
   formError.value = "";
@@ -179,22 +196,17 @@ async function show(target: string | null): Promise<void> {
     }
   }
   await nextTick();
-  if (run !== openRun) return;
-  if (target !== null) editor.value?.focusTitle();
-  else (listHost.value?.querySelector<HTMLElement>(`[data-file-id="${previous}"]`) ?? listHost.value?.querySelector<HTMLElement>("input"))?.focus();
+  await nextTick();
+  if (run === openRun && target !== null) editor.value?.focusTitle();
 }
 
-// Leaving unsaved edits asks first; the target waits here meanwhile.
-const discardTarget = ref<string | null | undefined>(undefined);
 function go(target: string | null): void {
-  if (!auth.account || busy.value || target === selected.value) return;
-  if (dirty.value) discardTarget.value = target;
-  else void show(target);
+  if (busy.value || target === selected.value) return;
+  void show(target);
 }
-function discard(): void {
-  const target = discardTarget.value;
-  discardTarget.value = undefined;
-  if (target !== undefined) void show(target);
+
+function focusBoard(): void {
+  newFileButton.value?.focus();
 }
 
 // Leaving the page with unsaved edits asks first, like the Settings page.
@@ -230,13 +242,14 @@ async function save(): Promise<void> {
   saving.value = true;
   formError.value = "";
   try {
-    const record =
-      revision === undefined
-        ? await store.create({ title: form.title.trim(), body: form.body, tags: [...form.tags], folder: cleanFolder.value })
-        : await store.save(id, changesFromEditor(), revision);
+    if (revision === undefined) {
+      await store.create({ title: form.title.trim(), body: form.body, tags: [...form.tags], folder: cleanFolder.value });
+    } else {
+      await store.save(id, changesFromEditor(), revision);
+    }
     if (run !== openRun) return;
-    selected.value = record.id;
-    fillEditor(record);
+    saving.value = false;
+    void show(null);
     notice.value = "Saved.";
   } catch (err) {
     if (run !== openRun) return;
@@ -307,6 +320,7 @@ async function remove(): Promise<void> {
   try {
     await store.remove(id);
     if (run !== openRun) return;
+    if (pinned.value.has(id)) setPinned(id, false);
     removing.value = false;
     confirmDelete.value = false;
     void show(null);
@@ -331,7 +345,6 @@ function resetPage(): void {
   selected.value = null;
   opening.value = saving.value = removing.value = reverting.value = false;
   openError.value = formError.value = notice.value = "";
-  discardTarget.value = undefined;
   confirmDelete.value = confirmRevert.value = false;
   shareTarget.value = null;
   suggesting.value = false;
@@ -348,110 +361,99 @@ watch(() => auth.account?.id, () => {
 </script>
 
 <template>
-  <PageLayout class="notes info-content" :class="{ 'file-open': selected !== null }" title="Notes" wide fill>
+  <PageLayout class="notes info-content" title="Notes" wide fill>
     <template #actions>
-      <PanelHelp title="Notes">Your long-term memory: the files you and your agents keep, in folders.</PanelHelp>
-      <button v-if="proposals.items.length > 0" type="button" class="pill-btn ghost suggestions-btn" :disabled="busy" @click="suggesting = true">
-        Suggestions ({{ proposals.items.length }})
+      <div v-if="store.folders.length" class="folders" role="group" aria-label="Folders">
+        <button type="button" class="chip" :class="{ active: folder === null }" :aria-pressed="folder === null" @click="folder = null">All notes</button>
+        <button type="button" class="chip" :class="{ active: folder === '' }" :aria-pressed="folder === ''" @click="folder = ''">No folder</button>
+        <button v-for="name in store.folders" :key="name" type="button" class="chip" :class="{ active: folder === name }"
+          :aria-pressed="folder === name" @click="folder = name">{{ name }}</button>
+      </div>
+      <select v-if="store.folders.length" v-model="folder" class="folder-select" aria-label="Filter by folder">
+        <option :value="null">All notes</option>
+        <option value="">No folder</option>
+        <option v-for="name in store.folders" :key="name" :value="name">{{ name }}</option>
+      </select>
+      <SearchField v-model="query" class="notes-search" label="Search files" placeholder="Search…" maxlength="200" />
+      <PanelHelp title="Notes">
+        <p>Your long-term memory: the files you and your agents keep, in folders.</p>
+        <p>Pins are saved on this device for this account.</p>
+      </PanelHelp>
+      <button v-if="proposals.items.length > 0" type="button" class="admin-icon suggestions-btn"
+        :aria-label="'Suggestions (' + proposals.items.length + ')'" :title="'Suggestions (' + proposals.items.length + ')'"
+        :disabled="busy" @click="suggesting = true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6m-5 4h4M8 14a6 6 0 1 1 8 0c-.7.6-1.4-1.4-1.4 2H9c0-.6-.3-1.4-1-2Z" /></svg>
+        <span class="suggestions-count" aria-hidden="true">{{ proposals.items.length }}</span>
       </button>
-      <button type="button" class="primary new-file" :disabled="busy || store.status !== 'ready'" @click="startNew">New file</button>
+      <button ref="newFileButton" type="button" class="admin-icon accent" aria-label="New file" title="New file"
+        :disabled="busy || store.status !== 'ready'" @click="startNew">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+      </button>
     </template>
-    <div class="column">
-      <p v-if="quotaText" class="quota" :class="quotaLevel" data-test="quota">
-        <svg v-if="quotaLevel" class="line-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2l6.5 11.5h-13zM8 6.5v3M8 11.5v.5" /></svg>
-        {{ quotaText }}<template v-if="quotaLevel === 'full'"> · full</template><template v-else-if="quotaLevel === 'near'"> · nearly full</template>
-      </p>
-      <p v-if="store.summary?.skipped" class="muted skipped" role="status">
-        {{ store.summary.skipped }} {{ store.summary.skipped === 1 ? "file" : "files" }} in your brain folder could not be read and {{ store.summary.skipped === 1 ? "is" : "are" }} not shown.
-      </p>
-      <p v-if="notice" class="notice-line" role="status">{{ notice }}</p>
-      <p v-if="store.status === 'ready' && store.error" class="error" role="alert">Could not refresh your files: {{ store.error }}</p>
+
+    <div class="board pane-scroll">
+      <div class="board-status">
+        <p v-if="quotaText" class="quota" :class="quotaLevel" data-test="quota">
+          <svg v-if="quotaLevel" class="line-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2l6.5 11.5h-13zM8 6.5v3M8 11.5v.5" /></svg>
+          {{ quotaText }}<template v-if="quotaLevel === 'full'"> · full</template><template v-else-if="quotaLevel === 'near'"> · nearly full</template>
+        </p>
+        <p v-if="store.summary?.skipped" class="muted note" role="status">
+          {{ store.summary.skipped }} {{ store.summary.skipped === 1 ? "file" : "files" }} in your brain folder could not be read and {{ store.summary.skipped === 1 ? "is" : "are" }} not shown.
+        </p>
+        <p v-if="notice && selected === null" class="note" role="status">{{ notice }}</p>
+        <p v-if="store.status === 'ready' && store.error" class="error" role="alert">Could not refresh your files: {{ store.error }}</p>
+      </div>
       <StateMessage v-if="store.status === 'idle' || store.status === 'loading'" kind="loading">Loading …</StateMessage>
       <StateMessage v-else-if="store.status === 'error'" kind="error" @retry="store.load()">Could not load your files: {{ store.error }}</StateMessage>
+      <FileList v-else :rows="shown" :pinned="pinned" :is-search="!!query.trim()"
+        :search-busy="store.searching" :search-error="store.searchError"
+        @select="go" @pin="togglePin" @clear-search="query = ''" />
+    </div>
 
-      <ListEditorLayout
-        v-else
-        class="layout"
-        :editing="selected !== null"
-        list-label="Files list"
-        editor-label="File editor"
-        back-label="All files"
-        visible-scrollbars
-        :busy="busy"
-        :saving="saving"
-        :dirty="dirty"
-        :can-save="canSave"
-        @back="go(null)"
-        @submit="save"
-      >
-        <template #list>
-          <div ref="listHost" class="list-host">
-            <FileList
-              v-model:query="query"
-              v-model:folder="folder"
-              :rows="shown"
-              :folders="store.folders"
-              :selected-id="selected === NEW ? null : selected"
-              :draft-title="selected === NEW ? form.title : null"
-              :is-search="store.hits !== null"
-              :search-busy="store.searching"
-              :search-error="store.searchError"
-              :disabled="busy"
-              @select="go"
-            />
+    <RecordDrawer :open="selected !== null" :title="drawerTitle" :confirm-close="dirty"
+      :busy="saving || removing || reverting" :note="dirty ? 'Unsaved changes' : notice || undefined"
+      :fallback-focus="focusBoard" @close="show(null)">
+      <template v-if="selected !== null">
+        <StateMessage v-if="opening" kind="loading">Opening …</StateMessage>
+        <StateMessage v-else-if="openError" kind="error" @retry="selected !== null && show(selected)">Could not open this file: {{ openError }}</StateMessage>
+        <template v-else>
+          <FileEditor
+            :key="selected ?? ''"
+            ref="editor"
+            v-model:title="form.title"
+            v-model:body="form.body"
+            v-model:tags="form.tags"
+            v-model:tagText="tagText"
+            v-model:folder="form.folder"
+            v-model:agentEditable="form.agentEditable"
+            :file="opened"
+            :folders="store.folders"
+            :known-tags="knownTags"
+            :max-chars="maxChars"
+            :folder-problem="problem"
+            :can-revert="canRevert"
+            :revert-hint="revertHint"
+            :can-share="canShare"
+            :share-hint="shareHint"
+            :disabled="busy"
+            @share="share"
+            @revert="confirmRevert = true"
+            @remove="confirmDelete = true"
+          />
+          <p v-if="formError" class="error form-error" role="alert">{{ formError }}</p>
+          <div v-if="conflict" class="conflict" role="alert">
+            <p>{{ conflict.last_editor === "agent" ? "An agent" : "Another session" }} changed this file after you opened it.</p>
+            <div class="conflict-actions">
+              <button type="button" class="chip" @click="showTheirs">Show their version (drops my changes)</button>
+              <button v-if="dirty" type="button" class="chip" @click="keepMine">Save mine anyway</button>
+            </div>
           </div>
         </template>
-
-        <template #head>
-          <span class="context-label"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H5v18h14V8zM14 3v5h5M8 12h8M8 16h6" /></svg>{{ headLabel }}</span>
-        </template>
-
-        <template #editor>
-          <StateMessage v-if="opening" kind="loading">Opening …</StateMessage>
-          <StateMessage v-else-if="openError" kind="error" @retry="selected !== null && show(selected)">Could not open this file: {{ openError }}</StateMessage>
-          <template v-else>
-            <FileEditor
-              :key="selected ?? ''"
-              ref="editor"
-              v-model:title="form.title"
-              v-model:body="form.body"
-              v-model:tags="form.tags"
-              v-model:tagText="tagText"
-              v-model:folder="form.folder"
-              v-model:agentEditable="form.agentEditable"
-              :file="opened"
-              :folders="store.folders"
-              :known-tags="knownTags"
-              :max-chars="maxChars"
-              :folder-problem="problem"
-              :can-revert="canRevert"
-              :revert-hint="revertHint"
-              :can-share="canShare"
-              :share-hint="shareHint"
-              :disabled="busy"
-              @share="share"
-              @revert="confirmRevert = true"
-              @remove="confirmDelete = true"
-            />
-            <p v-if="formError" class="error form-error" role="alert">{{ formError }}</p>
-            <div v-if="conflict" class="conflict" role="alert">
-              <p>{{ conflict.last_editor === "agent" ? "An agent" : "Another session" }} changed this file after you opened it.</p>
-              <div class="conflict-actions">
-                <button type="button" class="chip" @click="showTheirs">Show their version (drops my changes)</button>
-                <button v-if="dirty" type="button" class="chip" @click="keepMine">Save mine anyway</button>
-              </div>
-            </div>
-          </template>
-        </template>
-
-        <template #placeholder>
-          <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H5v18h14V8zM14 3v5h5M8 12h8M8 16h6" /></svg>
-          <h3>What you and your agents remember</h3>
-          <p>Pick a file, or start a new one.</p>
-          <button type="button" class="chip" @click="startNew">Create a file</button>
-        </template>
-      </ListEditorLayout>
-    </div>
+      </template>
+      <template #footer>
+        <button type="button" class="primary" :aria-busy="saving" :disabled="!canSave" @click="save">Save</button>
+      </template>
+    </RecordDrawer>
 
     <ProposalsDialog v-if="suggesting" :open="suggesting" @close="suggesting = false" @done="suggested" />
     <ShareDialog v-if="shareTarget" :open="true" :target="shareTarget" @close="shareTarget = null" />
@@ -484,46 +486,40 @@ watch(() => auth.account?.id, () => {
       @confirm="answerLeave(true)"
       @close="answerLeave(false)"
     />
-    <ConfirmModal
-      :open="discardTarget !== undefined"
-      title="Discard your changes?"
-      message="This file has changes you have not saved."
-      confirm-label="Discard"
-      danger
-      @confirm="discard"
-      @close="discardTarget = undefined"
-    />
   </PageLayout>
 </template>
 
-<style scoped src="../../components/layout/editorPage.css"></style>
 <style scoped>
-.layout { --workspace-columns: 360px minmax(0, 1fr); }
-.layout :deep(.list-pane) { overflow: hidden; }
-.column { display: flex; flex: 1; min-height: 0; flex-direction: column; }
-.list-host { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-.new-file { flex-shrink: 0; min-height: 40px; }
-.suggestions-btn { min-height: 44px; }
-.quota { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font-size: .85em; color: var(--muted); font-variant-numeric: tabular-nums; }
+.notes :deep(.page-head) { align-items: center; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.notes :deep(.page-actions) { flex: 1; flex-wrap: nowrap; min-width: 0; }
+.folders { display: flex; min-width: 0; gap: 6px; margin-inline-end: auto; padding: 3px; overflow-x: auto; }
+.folders .chip { min-height: 34px; white-space: nowrap; }
+.folders .chip.active { background: color-mix(in srgb, var(--accent) 9%, var(--bg)); color: var(--accent); }
+.folder-select { display: none; }
+.notes-search { flex: 0 1 280px; min-width: 80px; margin-inline-start: auto; }
+.suggestions-count { position: absolute; inset-block-start: 0; inset-inline-end: 0; min-width: 1.2em; border-radius: var(--radius-full); color: var(--accent-contrast); background: var(--accent); font-size: .7em; }
+.board { min-height: 0; flex: 1; padding: 0 6px 24px; overscroll-behavior: contain; }
+.board-status { max-width: 1120px; margin-inline: auto; }
+.quota { display: flex; align-items: center; gap: 6px; margin: 0 0 12px; font-size: .85em; color: var(--muted); font-variant-numeric: tabular-nums; }
 .quota.near .line-icon { color: var(--warning); }
 .quota.full .line-icon { color: var(--danger); }
-.skipped, .notice-line { margin: 0 0 8px; font-size: .85em; }
+.note { margin: 0 0 8px; font-size: .85em; }
 .conflict { display: flex; flex-direction: column; gap: 8px; margin: 12px 20px; padding: 12px; border: 1px solid var(--warning); border-radius: var(--radius-md); font-size: .9em; }
 .conflict p { margin: 0; }
 .conflict-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .conflict-actions button { overflow-wrap: anywhere; }
 .form-error { margin: 12px 20px; }
-.notes :deep(.error), .notes :deep(button.danger) { color: var(--text); }
-@media (max-width: 900px) and (min-width: 768px) { .notes .layout { --workspace-columns: 280px minmax(0, 1fr); } }
+.notes :deep(.record-drawer .writing) { padding-inline: 0; }
+.notes :deep(.record-drawer .tools) { padding-inline: 0; }
 @media (max-width: 767px) {
-  .notes :deep(.page-column) { padding: 18px 16px 12px; }
-  .notes :deep(.page-head) { flex-direction: row; align-items: center; margin-bottom: 16px; gap: 10px; }
-  .notes :deep(.page-title) { margin: 0; }
-  .notes :deep(.page-description) { display: none; }
-  .notes :deep(.page-actions button) { min-width: 44px; min-height: 44px; }
-  .notes.file-open :deep(.page-head) { display: none; }
-  .conflict-actions button, .layout button.chip,
-  .notes :deep(.state button), .notes :deep(dialog .actions button),
-  .notes :deep(.file-editor [role="option"]) { min-width: 44px; min-height: 44px; }
+  .notes :deep(.page-column) { padding: 12px 12px 0; }
+  .notes :deep(.page-head) { flex-direction: row; gap: 0; }
+  .notes :deep(.page-head-copy) { position: absolute; width: 1px; height: 1px; overflow: clip; clip-path: inset(50%); white-space: nowrap; }
+  .notes :deep(.page-actions) { gap: 4px; }
+  .folders { display: none; }
+  .notes .folder-select { display: block; width: 88px; min-height: 44px; padding-inline: 4px; }
+  .notes-search { flex: 1; min-width: 0; gap: 4px; padding-inline: 6px; }
+  .notes :deep(.board button:not(.card-body)), .conflict-actions button,
+  .notes :deep(.record-drawer [role="option"]) { min-width: 44px; min-height: 44px; }
 }
 </style>

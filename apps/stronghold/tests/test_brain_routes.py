@@ -41,6 +41,18 @@ def test_another_account_sees_nothing(client):
     assert client.delete(f"/brain/files/{file['id']}", headers=other).status_code == 404
 
 
+def test_listing_preview_is_bounded_and_account_scoped(client):
+    make(client, body="a" * 240)
+    path = "/brain/files"
+    assert "preview" not in client.get(path).json()["files"][0]
+    params = {"include_preview": True}
+    item = client.get(path, params=params).json()["files"][0]
+    assert item["preview"] == "a" * 200 + "…"
+    assert "body" not in item
+    other = identity(uid="u-2", username="bo", email="bo@example.com")
+    assert client.get(path, params=params, headers=other).json()["files"] == []
+
+
 def test_search_and_summary(client):
     make(client, title="Tea", body="about tea")
     make(client, title="Coffee", body="about coffee")

@@ -12,10 +12,7 @@ function mountList(props: Record<string, unknown> = {}) {
   const wrapper = mount(FileList, {
     props: {
       rows: [row("a", "Tea notes", { folder: "food", tags: ["tea"] }), row("b", "Plan", { source: "automatic" })],
-      folders: ["food"], selectedId: null, draftTitle: null, isSearch: false, searchBusy: false, searchError: "", disabled: false,
-      query: "", folder: null,
-      "onUpdate:query": (value: string) => wrapper.setProps({ query: value }),
-      "onUpdate:folder": (value: string | null) => wrapper.setProps({ folder: value }),
+      pinned: new Set<string>(), isSearch: false, searchBusy: false, searchError: "",
       ...props,
     },
   });
@@ -47,42 +44,22 @@ describe("FileList", () => {
     expect(w.emitted("select")).toEqual([["b"]]);
   });
 
-  it("marks the open row and shows an unsaved new file first", () => {
-    const w = mountList({ selectedId: "a", draftTitle: "" });
-    expect(rowsOf(w)[0]!.text()).toContain("New file");
-    expect(rowsOf(w)[0]!.text()).toContain("Not saved yet");
-    expect(w.get('[data-file-id="a"]').attributes("aria-current")).toBe("true");
-  });
-
-  it("folder buttons set the folder and say which is pressed", async () => {
-    const w = mountList();
-    const group = w.get('[role="group"][aria-label="Folders"]');
-    const buttons = group.findAll("button");
-    expect(buttons.map((b) => b.text())).toEqual(["All", "No folder", "food"]);
-    expect(buttons[0]!.attributes("aria-pressed")).toBe("true");
-    await buttons[2]!.trigger("click");
-    expect(w.emitted("update:folder")![0]).toEqual(["food"]);
-    expect(w.findAll('[aria-label="Folders"] button')[2]!.attributes("aria-pressed")).toBe("true");
-    await w.findAll('[aria-label="Folders"] button')[1]!.trigger("click");
-    expect(w.emitted("update:folder")![1]).toEqual([""]);
-  });
-
-  it("has no folder buttons without folders, or while showing search results", () => {
-    expect(mountList({ folders: [] }).find('[aria-label="Folders"]').exists()).toBe(false);
-    expect(mountList({ isSearch: true }).find('[aria-label="Folders"]').exists()).toBe(false);
-  });
-
-  it("typing in the search box updates the query", async () => {
-    const w = mountList();
-    await w.get('input[aria-label="Search files"]').setValue("tea");
-    expect(w.emitted("update:query")![0]).toEqual(["tea"]);
+  it("shows pinned cards first and keeps Pin separate from Open", async () => {
+    const w = mountList({ pinned: new Set(["b"]) });
+    const pin = w.get('[aria-label="Pinned"] [aria-label="Pin Plan"]');
+    expect(rowsOf(w)[0]!.text()).toContain("Plan");
+    expect(pin.attributes("aria-pressed")).toBe("true");
+    await pin.trigger("click");
+    expect(w.emitted("pin")).toEqual([["b"]]);
+    expect(w.emitted("select")).toBeUndefined();
   });
 
   it("shows search results with their snippet", () => {
-    const hit: SearchHit = { ...row("a", "Tea notes"), score: 2, snippet: "green tea steeps" };
+    const hit: SearchHit = { ...row("a", "Tea notes", { preview: "opening text" }), score: 2, snippet: "green tea steeps" };
     const w = mountList({ rows: [hit], isSearch: true });
     expect(w.text()).toContain("Search results");
     expect(rowsOf(w)[0]!.text()).toContain("green tea steeps");
+    expect(rowsOf(w)[0]!.text()).not.toContain("opening text");
   });
 
   it("explains an empty list and an empty search", () => {
@@ -96,8 +73,8 @@ describe("FileList", () => {
     expect(mountList({ searchError: "Invalid brain request." }).get('[role="alert"]').text()).toBe("Invalid brain request.");
   });
 
-  it("disables the rows while a change is running", () => {
-    const w = mountList({ disabled: true });
-    expect(w.get('[data-file-id="a"]').attributes("disabled")).toBeDefined();
+  it("shows listing previews even outside search", () => {
+    const w = mountList({ rows: [row("a", "Tea notes", { preview: "opening text" })] });
+    expect(rowsOf(w)[0]!.text()).toContain("opening text");
   });
 });

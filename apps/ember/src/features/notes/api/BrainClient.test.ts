@@ -16,7 +16,7 @@ describe("brainClient", () => {
     await brainClient.list();
     await brainClient.get("f-1");
     await brainClient.summary();
-    expect(request).toHaveBeenNthCalledWith(1, "GET", "/api/brain/files");
+    expect(request).toHaveBeenNthCalledWith(1, "GET", "/api/brain/files?include_preview=true");
     expect(request).toHaveBeenNthCalledWith(2, "GET", "/api/brain/files/f-1");
     expect(request).toHaveBeenNthCalledWith(3, "GET", "/api/brain/summary");
   });

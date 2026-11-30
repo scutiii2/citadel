@@ -13,7 +13,7 @@ import {
 } from "../api/BrainClient";
 
 /** The account's long-term memory files as the server holds them: list, folders, quota and search results.
- * The text of a file is not kept here (the page asks for it when a file opens). Everything is private: it is
+ * Only excerpts are kept here (the page asks for the full text when a file opens). Everything is private: it is
  * dropped by `forget()` and when the account changes, and a reply that arrives after that, or after a newer
  * request, is ignored. Changes show only after the server answered. */
 export const useBrainStore = defineStore("brain", () => {
@@ -81,8 +81,8 @@ export const useBrainStore = defineStore("brain", () => {
 
   /** The saved file as a list row, first in the list (it was just changed) and in the hits that show it. */
   function place(record: BrainFile): void {
-    const row: BrainFileRow & { body?: string } = { ...record, chars: record.body.length };
-    delete row.body;
+    const { body, ...metadata } = record;
+    const row: BrainFileRow = { ...metadata, chars: body.length, preview: body.slice(0, 200) };
     files.value = [row, ...files.value.filter((f) => f.id !== row.id)];
     if (hits.value) hits.value = hits.value.map((h) => (h.id === row.id ? { ...h, ...row } : h));
   }
