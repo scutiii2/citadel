@@ -150,6 +150,16 @@ def test_list_apps_report_is_readable_text():
     assert "running" in result.message
 
 
+def test_list_apps_report_counts_the_rows():
+    client = _fake_client([_fake_container("a", status="running"), _fake_container("b", status="running"),
+                           _fake_container("c", status="exited")])
+
+    with patch("docker.from_env", return_value=client):
+        result = domain.desk.list_apps()
+
+    assert result.message.splitlines()[0] == "2 running, 1 not running, 0 watched."
+
+
 def test_empty_host_reports_no_apps_rather_than_raising():
     """Unlike the action tools, listing an empty host is a legitimate
     answer, not an error to recover from."""
@@ -307,5 +317,6 @@ def test_list_apps_marks_the_apps_that_have_a_watcher():
         result = domain.desk.list_apps()
 
     assert {app.name: app.watched for app in result.apps} == {"jellyfin": True, "plex": False}
-    lines = result.message.splitlines()
+    totals, *lines = result.message.splitlines()
+    assert totals == "2 running, 0 not running, 1 watched."
     assert "watched" in lines[0] and "watched" not in lines[1]

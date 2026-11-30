@@ -103,7 +103,10 @@ def system_prompt_for(caveman: bool = False, roster: Sequence[RosterEntry] = (),
         prompt = _compose_system_prompt(agent_spec.current(), "Architect catalog:\n" + (catalog_text or "(none running)"))
         prompt += ("\n\nPlan mode: reach other agents only through submit_plan. Call ask_user and your own tools directly. "
                    "Answer directly when no architect is needed. "
-                   "Every submitted brief must stand alone. After results arrive, write the final reply.")
+                   "Every submitted brief must stand alone. After results arrive, write the final reply.\n\n"
+                   "A file_id or table_id helps only an agent whose tools read that kind of file. When the question "
+                   "already shows an attached file's text, such as a log or a note, analyse it from that text "
+                   "yourself without a plan step, or paste the needed text into the brief.")
     if agent_spec.current().orchestrator and tool_filter.REVIEW_RESERVED in tool_filter.blocked():
         # The orchestrator is also told to call a missing agent unavailable, so the exception must be explicit.
         prompt += ("\n\nAn independent reviewer runs automatically after you finish your answer, and its verdict is "

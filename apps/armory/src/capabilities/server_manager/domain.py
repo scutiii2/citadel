@@ -164,10 +164,14 @@ class DockerDesk:
             report = "No apps found on this host."
         else:
             width = max(len(app.name) for app in apps)
-            report = "\n".join(
+            # A reader of the table otherwise counts the rows by eye, and miscounts.
+            running = sum(app.status == "running" for app in apps)
+            totals = (f"{running} running, {len(apps) - running} not running, "
+                      f"{sum(app.watched for app in apps)} watched.")
+            report = "\n".join([totals, *(
                 f"{app.name:<{width}}  {app.status:<10} {'watched' if app.watched else '-':<8} {app.image}"
                 for app in apps
-            )
+            )])
 
         return AppListResult(apps=apps, message=report)
 
