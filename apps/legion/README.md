@@ -424,7 +424,8 @@ limits below); the others show a status line and their result stays available to
 `$ref`s of the same turn. A failed or declined step makes only the steps that need it skip. Every step is an
 ordinary call, so the turn guard, approvals (asked step by step), tool filters and error numbers apply to it.
 A step may not call `delegate_to_agent`, `ask_user`, the plan tools or `run_tools`. The orchestrator, architects
-and the router are not offered it.
+and the router are not offered it. In a longer list only the first `max_steps` steps run; the later ones are
+reported as skipped, never run or ask for approval, and the model is told to send them in another call.
 
 With `mode: "plan"`, the model sees `ask_user` (when the caller supports
 questions), `submit_plan` and its own allowed tools, which run with the usual approvals. The catalog is rebuilt from the live registry,
