@@ -4,6 +4,7 @@ import threading
 import time
 from types import SimpleNamespace
 
+import httpx2
 import uvicorn
 from mcp.server.mcpserver import Context, MCPServer
 
@@ -12,6 +13,35 @@ from src.agents.roles.router import router_client, router_service
 from src.agents.roles.router.router_contract import RouteRequest, RouteResponse, RouterPolicy
 from src.runtime import internal_auth
 from tests.test_private_integration import free_port
+
+
+def test_mcp_auth_reads_latest_requester_on_same_client(auth_stack):
+    from src.citadel_auth import mint_requester
+
+    old = mint_requester(auth_stack["portcullis"], "alice", "alice", "", ["legion"])
+    fresh = mint_requester(auth_stack["portcullis"], "alice", "alice", "", ["legion"])
+    seen = []
+
+    async def send(request):
+        seen.append(request.headers.get("X-Citadel-Requester"))
+        return httpx2.Response(200)
+
+    async def exercise():
+        service_only = internal_auth.McpServiceAuth(auth_stack["legion"], "legion", forward_requester=True)
+        handle = internal_auth.bind_requester(internal_auth.Requester(uid="alice", requester_token=old))
+        try:
+            auth = internal_auth.McpServiceAuth(auth_stack["legion"], "legion", forward_requester=True)
+            async with httpx2.AsyncClient(auth=auth, transport=httpx2.MockTransport(send)) as client:
+                await client.post("http://legion/mcp")
+                internal_auth._remember("alice", fresh)
+                await client.delete("http://legion/mcp")
+                await client.post("http://legion/mcp", auth=service_only)
+                await client.post("http://legion/mcp", auth=internal_auth.McpServiceAuth(auth_stack["legion"], "armory"))
+        finally:
+            internal_auth.reset_requester(handle)
+
+    asyncio.run(exercise())
+    assert seen == [old, fresh, None, None]
 
 
 def test_real_mcp_route_roundtrip_has_token_and_structured_response(monkeypatch, auth_stack):

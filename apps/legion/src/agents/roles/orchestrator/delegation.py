@@ -196,8 +196,7 @@ async def _call_tool(url: str, name: str, arguments: dict[str, Any], on_progress
     # The shared token (peers require it) and the asking user, so the
     # delegate's own mcp_server calls carry them on too.
     async with create_mcp_http_client(
-        headers=internal_auth.outbound_headers() or None,
-        auth=internal_auth.McpServiceAuth(internal_auth.keyring, "legion"),
+        auth=internal_auth.McpServiceAuth(internal_auth.keyring, "legion", forward_requester=True),
     ) as http:
         async with streamable_http_client(url, http_client=http) as (read, write):
             async with ClientSession(read, write) as session:

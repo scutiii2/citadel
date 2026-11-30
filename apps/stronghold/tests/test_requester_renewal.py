@@ -3,10 +3,12 @@ import asyncio
 import time
 import uuid
 
+import httpx
 import jwt
 import pytest
 
-from src.citadel_auth import AuthError, mint_requester
+from src.agents.mcp_session import _McpServiceAuth
+from src.citadel_auth import AuthError, mint_requester, requester_token_provider
 from src.citadel_auth.testing import make_stack
 from src.turns.requester_tokens import RequesterRenewal, RequesterRefreshError
 
@@ -34,6 +36,29 @@ async def test_refreshes_before_expiry_and_forwards_only_fresh_token(credentials
     assert renewal.token() == fresh
     await renewal.renew_if_needed()
     assert calls == ["uid"]
+
+
+async def test_mcp_auth_refreshes_only_requests_with_requester_headers(credentials):
+    stack, old, fresh = credentials
+    renewal = RequesterRenewal(stack["stronghold"], "uid", old, lambda uid: asyncio.sleep(0, result=fresh))
+    header = "X-Citadel-Requester"
+    seen = []
+
+    async def send(request):
+        seen.append(request.headers.get(header))
+        return httpx.Response(200)
+
+    async with httpx.AsyncClient(auth=_McpServiceAuth(stack["stronghold"], "legion"),
+                                 transport=httpx.MockTransport(send)) as client:
+        with requester_token_provider(renewal.token):
+            await client.post("http://legion/mcp", headers={header: old})
+            await renewal.renew_if_needed()
+            await client.delete("http://legion/mcp", headers={header: old})
+            await client.post("http://legion/mcp")
+        expired = jwt.encode({"exp": 0}, stack["portcullis"].private_key, algorithm="EdDSA")
+        with pytest.raises(AuthError):
+            await client.post("http://legion/mcp", headers={header: expired})
+    assert seen == [old, fresh, None]
 
 
 async def test_refresh_refusal_interrupts_running_operation(credentials):

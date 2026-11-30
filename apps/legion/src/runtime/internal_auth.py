@@ -148,13 +148,16 @@ def install_mcp(mcp):
 
 
 class McpServiceAuth(httpx2.Auth):
-    """`ServiceAuth` for the SDK's httpx2 clients: the same fresh signed assertion on every request."""
+    """Sign each httpx2 request and forward the live requester on opted-in user sessions."""
 
-    def __init__(self, keyring, audience: str):
+    def __init__(self, keyring, audience: str, *, forward_requester: bool = False):
         self._signer = ServiceAuth(keyring, audience)
+        self._forward_requester = forward_requester and bool(requester_token())
 
     async def async_auth_flow(self, request):
         async for signed in self._signer.async_auth_flow(request):
+            if self._forward_requester:
+                signed.headers.update(outbound_headers())
             yield signed
 
 
