@@ -405,7 +405,17 @@ watch(() => auth.account?.id, () => {
       </div>
       <StateMessage v-if="store.status === 'idle' || store.status === 'loading'" kind="loading">Loading …</StateMessage>
       <StateMessage v-else-if="store.status === 'error'" kind="error" @retry="store.load()">Could not load your files: {{ store.error }}</StateMessage>
-      <FileList v-else :rows="shown" :pinned="pinned" :is-search="!!query.trim()"
+      <div v-else-if="!store.files.length && !store.summary?.skipped && !query.trim()" class="first-note">
+        <div class="note-illustration" aria-hidden="true">
+          <svg class="line-icon" viewBox="0 0 24 24">
+            <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2zM14 2v6h6M16 13H8m8 4H8" />
+          </svg>
+        </div>
+        <StateMessage class="first-note-message" kind="empty" title="Write your first note">
+          Use <strong>+</strong> above to save an idea, a plan, or something your agents should remember.
+        </StateMessage>
+      </div>
+      <FileList v-else class="board-files" :rows="shown" :pinned="pinned" :is-search="!!query.trim()"
         :search-busy="store.searching" :search-error="store.searchError"
         @select="go" @pin="togglePin" @clear-search="query = ''" />
     </div>
@@ -498,8 +508,18 @@ watch(() => auth.account?.id, () => {
 .folder-select { display: none; }
 .notes-search { flex: 0 1 280px; min-width: 80px; margin-inline-start: auto; }
 .suggestions-count { position: absolute; inset-block-start: 0; inset-inline-end: 0; min-width: 1.2em; border-radius: var(--radius-full); color: var(--accent-contrast); background: var(--accent); font-size: .7em; }
-.board { min-height: 0; flex: 1; padding: 0 6px 24px; overscroll-behavior: contain; }
-.board-status { max-width: 1120px; margin-inline: auto; }
+.board { display: flex; flex-direction: column; min-height: 0; flex: 1; padding: 0 6px 24px; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; }
+.board-files { width: 100%; }
+.board-status { width: 100%; max-width: 1120px; margin-inline: auto; }
+.first-note { display: grid; flex: 1 0 auto; align-content: center; justify-items: center; gap: 20px; padding: 24px 12px; text-align: center; }
+.note-illustration { position: relative; isolation: isolate; display: grid; place-items: center; width: 80px; height: 88px; color: var(--accent); }
+.note-illustration::before, .note-illustration::after { content: ""; position: absolute; z-index: -1; width: 56px; height: 70px; border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.note-illustration::before { transform: translateX(-10px) rotate(-12deg); background: var(--surface); }
+.note-illustration::after { transform: translateX(5px) rotate(8deg); background: color-mix(in srgb, var(--accent) 12%, var(--bg)); }
+.note-illustration svg { width: 29px; height: 29px; transform: translateX(5px) rotate(8deg); }
+.first-note-message { max-width: 32ch; padding: 0; font-size: .95em; }
+.first-note-message :deep(h3) { margin: 0 0 8px; font-size: 1.25em; font-weight: 650; }
+.first-note-message strong { color: var(--text); }
 .quota { display: flex; align-items: center; gap: 6px; margin: 0 0 12px; font-size: .85em; color: var(--muted); font-variant-numeric: tabular-nums; }
 .quota.near .line-icon { color: var(--warning); }
 .quota.full .line-icon { color: var(--danger); }

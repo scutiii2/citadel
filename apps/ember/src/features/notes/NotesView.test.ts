@@ -90,6 +90,19 @@ async function open(w: VueWrapper, id: string) {
 }
 
 describe("NotesView", () => {
+  it("guides users to the existing create action only when there are no files or search query", async () => {
+    const w = await setup();
+    expect(w.get(".first-note").text()).toContain("Write your first note");
+    expect(w.findAll('button[aria-label="New file"]')).toHaveLength(1);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    client.search.mockResolvedValueOnce({ results: [] });
+    await w.get('input[aria-label="Search files"]').setValue("tea");
+    await vi.advanceTimersByTimeAsync(300);
+    await flushPromises();
+    expect(w.find(".first-note").exists()).toBe(false);
+    expect(w.text()).toContain("No files match your search.");
+  });
+
   it("shares the saved file, listing its headings for a section", async () => {
     client.get.mockResolvedValue(full("a", "Tea", "# Brewing\nSteep.\n## Storage\nDry."));
     const w = await setup([row("a", "Tea")]);
