@@ -34,7 +34,7 @@ services:
     volumes:
       - ${CITADEL_DATA_DIR:-./.data}/armory:/app/.data
       - ${CITADEL_CACHE_DIR:-./.cache}/armory:/app/.cache
-      # Source clones for the repo tools. Never this folder or one holding it: .data and .env hold keys.
+      # Repos for the repo tools. A folder holding Citadel lets Armory read every service's .data and .env.
       - ${CITADEL_WORKSPACE_DIR:-${CITADEL_DATA_DIR:-./.data}/workspace}:/workspace:ro
       - identity_armory:/identity:rw
       - ./.env:/citadel.env:ro

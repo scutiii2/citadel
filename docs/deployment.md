@@ -344,11 +344,18 @@ Every service keeps its runtime data in `.data/<service>/` and files it can make
 
 ## Repositories for the repo tools
 
-Armory's repo tools (list, log, diff, search) read git clones in one folder, mounted read-only at `/workspace`. By default it is `.data/workspace`, which is empty. To use another folder, set `CITADEL_WORKSPACE_DIR` in the root `.env`, put clones in it and run `docker compose up -d --build armory legion`.
+Armory's repo tools (list, log, diff, search) read the git repositories in one folder, mounted read-only at `/workspace`. By default it is `.data/workspace`, which is empty. To use another folder, set `CITADEL_WORKSPACE_DIR` in the root `.env` and run `docker compose up -d --build armory legion`. Repositories are found up to three folders deep.
 
-- Use a folder that holds clean clones only. Never mount the Citadel folder or a folder holding it: `.data/` and `.env` hold keys and databases.
+Choose what the folder holds:
+
+| Folder | Result |
+| --- | --- |
+| Your real app folder | The tools show what the server runs, uncommitted changes included. If it holds Citadel, Armory can read every service's `.data/` (keys and databases) and `.env` files, and so could a fault in any of its file handling. |
+| A folder of clean clones | Keys and databases stay out of Armory. The tools show no uncommitted changes, and you run `git pull` in each clone to update it. |
+
+- The repo tools hide `.env` files, `secrets/` folders and key files, and search only tracked files. The mount itself hides nothing.
 - Mount only repositories you trust. Armory can reach the host's Docker daemon, and a repository's own git configuration can make git run a program.
-- The tools never fetch. Run `git pull` in a clone to update it.
+- The tools never fetch.
 - A workspace folder saved on Armory's Settings page wins over the mount; keep it unset or `/workspace`.
 
 ## Overriding a service's `.env` from the root `.env`
