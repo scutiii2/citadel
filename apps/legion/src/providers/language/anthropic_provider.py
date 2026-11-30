@@ -425,9 +425,9 @@ async def run_chat(
                         raise ChatCancelled()
                     token_limits.enforce_context_limit(_protocol(route.current), [system_prompt, *messages], route.current)
                     text_parts: list[str] = []
+                    forced_effort = "low" if retry_low_effort else None
+                    extra = options.extra_kwargs(model_name, forced_effort)
                     try:
-                        forced_effort = "low" if retry_low_effort else None
-                        extra = options.extra_kwargs(model_name, forced_effort)
                         maximum = options.max_tokens(token_limits.max_output_tokens(_protocol(route.current), route.current))
                         if retry_low_effort:
                             maximum = min(maximum, max(1, guard.max_tokens - total_tokens + 9 * cached_input_tokens // 10))
@@ -452,7 +452,7 @@ async def run_chat(
                         # 422 without a kind: the provider refused the request itself.
                         # If it names an option we sent, drop that option and repeat the round.
                         if isinstance(error, GatewayCallError) and error.status == 422 and classify(error) is None:
-                            if not text_parts and options.drop_rejected(str(error), model_name, forced_effort):
+                            if not text_parts and options.drop_rejected(str(error), model_name, extra):
                                 continue
                         switch = route.advance(error)
                         if switch is None:

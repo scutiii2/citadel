@@ -155,6 +155,11 @@ An orchestrator file:
 { "port": 29603, "entry": true, "llm": { "provider": "anthropic" }, "role": "orchestrator" }
 ```
 
+If a model rejects a sampling or reasoning option, Legion stops sending that
+option to that model for the life of the process and logs one warning. Any
+in-flight request that carried the rejected option can retry without it. A
+request that did not carry it does not retry on that basis.
+
 ### Gateway failover
 
 An agent can try backup gateways when its current gateway runs out of credit,
@@ -458,6 +463,14 @@ collide with the orchestrator's, so consumers key on `(agent_id, id)`.
 `agents/code-architect.json` defines the code pipeline, using OmniRoute's
 `combo/heavy` for planning and assembly. It ships enabled, has no model-offered
 tools, and Ember plans through it (see Orchestrator).
+
+When a brief names a source attachment from the user's current turn or history,
+Legion appends its latest block to the Code Architect's question unless the
+brief already contains that block or its source text. Matching ignores case.
+Legion appends up to 40,000 characters of whole blocks in attachment order and
+names any files omitted by the cap. The plan checklist keeps the original
+brief. Other delegates, including the prefetch specialist, do not receive
+attachment bodies automatically.
 
 The code pipeline optionally calls the first configured prefetch specialist when
 it recognizes a code file or path. If all matches are bare filenames and the

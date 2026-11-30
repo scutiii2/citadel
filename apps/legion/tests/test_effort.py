@@ -162,7 +162,8 @@ def test_a_rejected_reasoning_option_is_still_dropped_per_model_under_an_overrid
     options = _options()
     token = llm_options.bind_effort("high")
     try:
-        assert options.drop_rejected("output_config.effort is not supported", "model-a") is True
+        sent = options.extra_kwargs("model-a")
+        assert options.drop_rejected("output_config.effort is not supported", "model-a", sent) is True
         assert options.extra_kwargs("model-a") == {}
         assert options.extra_kwargs("model-b") == {"output_config": {"effort": "high"}}
     finally:

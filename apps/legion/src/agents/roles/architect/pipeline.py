@@ -84,8 +84,9 @@ async def run(spec: AgentSpec, brief: str, complete: Callable[[str], ChatResult]
                 try:
                     async with deadlines.deadline(PREFETCH_TIMEOUT_SECONDS):
                         try:
+                            lookup_brief = delegation.attachment_names_only(brief) if spec.kind == "code" else brief
                             prefetch = (await call_delegate(
-                                "prefetch", spec.prefetch[0], "Read the files and signatures named in this brief:\n" + brief,
+                                "prefetch", spec.prefetch[0], "Read the files and signatures named in this brief:\n" + lookup_brief,
                                 depth, on_event=on_event))[:PREFETCH_MAX_CHARS]
                         except (ChatCancelled, delegation.NoAnswerError):
                             raise

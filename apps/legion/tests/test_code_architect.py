@@ -158,21 +158,27 @@ def test_python_unit_parse_failure_retries_and_assemble_gets_missing(monkeypatch
     ("Build a function", False),
     ("Fix cart.py\n```python\ndef a(): pass\n```", False),
     ("Fix cart.py\n    def a(): pass", False),
+    ('Fix cart.py\n\n[[ATTACHMENT filename="cart.py" chars="13" truncated="false"]]\n'
+     'def a(): pass\n[[/ATTACHMENT]]', False),
     ("Fix RTOSLite.cpp", True),
     ("Fix src/example.py\ndef a(): pass", True),
+    ('Fix src/example.py using cart.py\n\n[[ATTACHMENT filename="cart.py" chars="13" truncated="false"]]\n'
+     'def a(): pass\n[[/ATTACHMENT]]', True),
 ])
 def test_prefetch_is_conservative_and_nonfatal(monkeypatch, spec, caplog, brief, prefetch):
     spec = replace(spec, prefetch=("repo-helper",))
-    prompts, calls = [], []
+    prompts, lookups = [], []
     def worker(agent_id, question, depth, model_tier=None, reasoning_effort=None):
-        calls.append(agent_id)
         if agent_id == "repo-helper":
+            lookups.append(question)
             raise RuntimeError("repo helper unavailable")
         return "def a(): pass"
     monkeypatch.setattr(delegation, "call", worker)
     result = asyncio.run(pipeline.run(spec, brief, completion_sequence([plan(unit()), "def a(): pass"], prompts)))
     assert result.status == "done"
-    assert ("repo-helper" in calls) is prefetch
+    assert bool(lookups) is prefetch
+    if prefetch and "[[ATTACHMENT" in brief:
+        assert "cart.py" in lookups[0] and "def a(): pass" not in lookups[0]
     assert ("prefetch" in caplog.text.lower()) is prefetch
 
 

@@ -368,6 +368,7 @@ async def run_chat(
                 while True:
                     token_limits.enforce_context_limit(_protocol(route.current), messages, route.current)
                     text_parts: list[str] = []
+                    extra = options.extra_kwargs(model_name)
                     try:
                         async with client.responses.stream(
                             model=model_name,
@@ -375,7 +376,7 @@ async def run_chat(
                             tools=schemas if schemas else None,
                             **({"tool_choice": "none"} if final else {}),
                             max_output_tokens=options.max_tokens(token_limits.max_output_tokens(_protocol(route.current), route.current)),
-                            **options.extra_kwargs(model_name),
+                            **extra,
                         ) as stream:
                             async for event in stream:
                                 if event.type == "response.output_text.delta":
@@ -393,7 +394,7 @@ async def run_chat(
                         # 422 without a kind: the provider refused the request itself.
                         # If it names an option we sent, drop that option and repeat the round.
                         if isinstance(error, GatewayCallError) and error.status == 422 and classify(error) is None:
-                            if not text_parts and options.drop_rejected(str(error), model_name):
+                            if not text_parts and options.drop_rejected(str(error), model_name, extra):
                                 continue
                         switch = route.advance(error)
                         if switch is None:

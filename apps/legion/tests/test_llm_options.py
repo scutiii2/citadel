@@ -3,7 +3,7 @@ parameter the model rejects is dropped (once, with a warning)."""
 
 from __future__ import annotations
 
-import logging
+import pytest
 
 from src.agents.agent_spec import LlmSpec
 from src.providers.llm_options import LlmOptions
@@ -30,23 +30,30 @@ def test_openai_kwargs():
     assert options.extra_kwargs("m") == {"temperature": 0.7, "reasoning": {"effort": "low"}}
 
 
-def test_drop_rejected_drops_the_named_parameter_once(caplog):
-    options = LlmOptions("anthropic", "calc", LlmSpec(provider="anthropic", temperature=0.5, reasoning_effort="high"))
+@pytest.mark.parametrize("provider,reasoning_key", [("anthropic", "output_config"), ("openai", "reasoning")])
+def test_drop_rejected_uses_the_options_sent_by_each_request(caplog, provider, reasoning_key):
+    options = LlmOptions(provider, "calc", LlmSpec(provider=provider, temperature=0.5, reasoning_effort="high"))
+    first = options.extra_kwargs("m")
+    second = options.extra_kwargs("m")
+    error = "Unsupported parameter: 'temperature' is not supported with this model."
 
-    with caplog.at_level(logging.WARNING):
-        assert options.drop_rejected("temperature: not supported for this model", "m") is True
+    assert options.drop_rejected(error, "m", first) is True
+    assert options.drop_rejected(error, "m", second) is True
+    assert sum("rejected temperature" in record.message for record in caplog.records) == 1
 
-    assert options.extra_kwargs("m") == {"output_config": {"effort": "high"}}
-    assert "temperature" in caplog.text
-    assert options.drop_rejected("output_config.effort: invalid", "m") is True
+    later = options.extra_kwargs("m")
+    assert later == {reasoning_key: {"effort": "high"}}
+    assert options.drop_rejected(error, "m", later) is False
+    assert options.drop_rejected("messages: roles must alternate", "m", later) is False
+    assert options.drop_rejected(f"{reasoning_key}: invalid", "m", later) is True
     assert options.extra_kwargs("m") == {}
-    assert options.drop_rejected("messages: roles must alternate", "m") is False
 
 
 def test_a_rejection_on_one_model_does_not_drop_the_option_for_another():
     options = LlmOptions("anthropic", "calc", LlmSpec(provider="anthropic", temperature=0.5, reasoning_effort="high"))
 
-    assert options.drop_rejected("temperature: not supported", "model-a") is True
+    sent = options.extra_kwargs("model-a")
+    assert options.drop_rejected("temperature: not supported", "model-a", sent) is True
 
     assert options.extra_kwargs("model-a") == {"output_config": {"effort": "high"}}
     assert options.extra_kwargs("model-b") == {"extra_body": {"temperature": 0.5}, "output_config": {"effort": "high"}}

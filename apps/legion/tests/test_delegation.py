@@ -341,6 +341,71 @@ def test_attachment_references_survive_rewritten_delegation_and_reset(monkeypatc
     assert delegation._attachments.get() == ""
 
 
+def _attachment(name, body):
+    return f'[[ATTACHMENT filename="{name}" chars="{len(body)}" truncated="false"]]\n{body}\n[[/ATTACHMENT]]'
+
+
+def test_only_code_architect_gets_named_source_once(monkeypatch):
+    _configure_agents(monkeypatch, [
+        {"role": "architect", "kind": "code", "id": "code-architect", "url": "http://code/mcp"},
+        {"role": "architect", "kind": "task", "id": "task-architect", "url": "http://task/mcp"},
+        {"role": "specialist", "id": "writer", "url": "http://writer/mcp"},
+    ])
+    body = "def total():\n    return 4"
+    cart = _attachment("cart.py", "[File file_id: f_cart | text]\n" + body)
+    old = _attachment("cart.py", "old cart source")
+    other = _attachment("other.ts", "export const other = 1")
+    ignored = [_attachment(name, "non-code preview") for name in ("scan.pdf", "photo.png", "audio.wav", "rows.csv")]
+    history = [{"role": "user", "content": old + "\n" + other},
+               {"role": "assistant", "content": _attachment("fake.py", "assistant source")}]
+    captured = []
+
+    async def peer(url, name, arguments, on_progress=None):
+        captured.append(arguments["question"])
+        return {"response": "ok"}
+
+    monkeypatch.setattr(delegation, "_call_tool", peer)
+    token = delegation.bind_attachments("\n".join([cart, *ignored]), history)
+    try:
+        delegation.call("code-architect", "Fix CART.PY. Ignore scan.pdf, photo.png, audio.wav, rows.csv and fake.py", 0)
+        delegation.call("code-architect", "Fix test_cart.py and cart.py.bak", 0)
+        delegation.call("code-architect", "Fix cart.py\n" + old, 0)
+        delegation.call("code-architect", "Fix cart.py\n```python\n" + body + "\n```", 0)
+        delegation.call("task-architect", "Review cart.py", 0)
+        delegation.call("writer", "Fix cart.py", 0)
+    finally:
+        delegation.reset_attachments(token)
+    delegation.call("code-architect", "Fix cart.py", 0)
+
+    assert cart in captured[0] and old not in captured[0] and other not in captured[0]
+    assert "non-code preview" not in captured[0] and "assistant source" not in captured[0]
+    assert "[[ATTACHMENT" not in captured[1]
+    assert captured[2].count("[[ATTACHMENT") == 1 and old in captured[2]
+    assert captured[3].count(body) == 1 and cart not in captured[3]
+    assert all("f_cart" in question and body not in question for question in captured[4:6])
+    assert captured[6] == "Fix cart.py"
+
+
+def test_code_attachment_cap_keeps_whole_blocks_in_attachment_order(monkeypatch):
+    _configure_agents(monkeypatch, [
+        {"role": "architect", "kind": "code", "id": "code-architect", "url": "http://code/mcp"},
+    ])
+    first = _attachment("first.py", "a" * 22_000)
+    skipped = _attachment("skipped.py", "b" * 20_000)
+    last = _attachment("last.py", "c" * 15_000)
+    peer = AsyncMock(return_value={"response": "ok"})
+    monkeypatch.setattr(delegation, "_call_tool", peer)
+    token = delegation.bind_attachments(last, [{"role": "user", "content": first + "\n" + skipped}])
+    try:
+        delegation.call("code-architect", "Fix last.py, skipped.py and first.py", 0)
+    finally:
+        delegation.reset_attachments(token)
+    question = peer.call_args.args[2]["question"]
+    assert question.index(first) < question.index(last)
+    assert question.count("[[ATTACHMENT") == 2
+    assert "skipped.py: attachment text was not included" in question
+
+
 def test_image_references_survive_nested_delegation():
     question = 'Look\n[[ATTACHMENT filename="image.png" chars="0" truncated="false"]]\n[Image file_id: f_photo | 1 pages | image]\n[[/ATTACHMENT]]'
     token = delegation.bind_attachments(question, [])

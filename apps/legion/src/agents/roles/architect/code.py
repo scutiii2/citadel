@@ -14,9 +14,10 @@ from src.agents.roles.architect.types import NodeResult, Unit, UnitPlan
 
 
 _FENCE = re.compile(r"```[^\n`]*\n(.*?)```", re.DOTALL)
+CODE_EXTENSIONS = tuple("py pyi js jsx ts tsx vue c cc cpp h hpp rs go java cs rb php swift kt sql".split())
 _CODE_PATH = re.compile(
     r"(?<![\w])(?:[A-Za-z]:[/\\]|\.{1,2}[/\\]|(?:src|apps|tests|lib|include)[/\\])[\w./\\-]+|"
-    r"\b[\w.-]+\.(?:py|pyi|js|jsx|ts|tsx|vue|c|cc|cpp|h|hpp|rs|go|java|cs|rb|php|swift|kt|sql)\b",
+    rf"\b[\w.-]+\.(?:{'|'.join(CODE_EXTENSIONS)})\b",
     re.IGNORECASE,
 )
 _PASTED_DEFINITION = re.compile(
