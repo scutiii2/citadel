@@ -54,11 +54,20 @@ class PlanSession:
                 return error + "\nAnswer directly; do not submit another plan.", False
             return error, False
         self.closed = True
-        results = await self._execute(submitted, depth, request_id, on_event)
-        instruction = "Write the final reply from these results. Report failures and skipped work accurately."
+        instruction = (
+            "Write the final reply from these results. Report failures and skipped work accurately. "
+            "Where the results give a source address for a claim, keep that address beside the claim and never "
+            "invent one. Never present an item dated outside a period named in the request as inside it; "
+            "say when nothing falls inside the period."
+        )
         if tool_filter.REVIEW_RESERVED in tool_filter.blocked():
             instruction += (" The independent review is not one of these steps: it runs after your reply, "
                             "so do not report it as skipped or missing.")
+            if removed := submit_plan.redundant_verification(submitted):
+                submitted = Plan(tuple(step for step in submitted.steps if step.id != removed))
+                instruction += (f" Step {removed!r} was removed because the independent review runs after your reply. "
+                                "Do not report the removed step as skipped or missing.")
+        results = await self._execute(submitted, depth, request_id, on_event)
         return json.dumps({"steps": {key: asdict(value) for key, value in results.items()}, "instruction": instruction},
                           ensure_ascii=False), True
 

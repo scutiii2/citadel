@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from src.brain.files import BrainError
 from src.brain.records import Record
+from src.brain.search import make_snippet
 from src.document_store import DbGatewayError
 from src.requester import Requester, current_requester
 
@@ -88,9 +89,16 @@ async def purge_account(request: Request, uid: Annotated[str, Path(pattern=r"^[A
 
 @router.get("/files")
 async def list_files(request: Request, folder: Annotated[str | None, Query(max_length=130)] = None,
+                     include_preview: bool = False,
                      requester: Requester = Depends(current_requester)):
     files = _files(request)
-    return {"files": [row(record) for record in await files.list(requester.uid, folder)], "folders": await files.folders(requester.uid)}
+    rows = []
+    for record in await files.list(requester.uid, folder):
+        item = row(record)
+        if include_preview:
+            item["preview"] = make_snippet(record.body, "")
+        rows.append(item)
+    return {"files": rows, "folders": await files.folders(requester.uid)}
 
 
 @router.post("/files", status_code=201)

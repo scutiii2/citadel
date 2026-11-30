@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection, Mapping
 from typing import Any
 
@@ -86,3 +87,16 @@ def validate(arguments: Any, architect_ids: Collection[str], max_steps: int = MA
     except ValueError as error:
         return None, str(error)
     return Plan(tuple(steps)), None
+
+
+def redundant_verification(plan: Plan) -> str | None:
+    """Find a terminal step that rechecks all other steps in a validated plan."""
+    if len(plan.steps) < 3:
+        return None
+    ids = {step.id for step in plan.steps}
+    depended_on = {dependency for step in plan.steps for dependency in step.depends_on}
+    for step in plan.steps:
+        if (step.id not in depended_on and set(step.depends_on) == ids - {step.id}
+                and re.match(r"(?:verify|validate|(?:fact|cross|double)[ -]check)\b", step.brief, re.IGNORECASE)):
+            return step.id
+    return None

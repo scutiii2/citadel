@@ -12,8 +12,10 @@ of an ordinary call.
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
+from graphlib import CycleError, TopologicalSorter
 from typing import Any
 
 from src.agents import agent_spec
@@ -86,21 +88,20 @@ def _refs(value: Any) -> list[str]:
 
 
 def validate(arguments: Any, tools: Collection[str],
-             known: Collection[str] = ()) -> tuple[list[Step] | None, list[list[Step]] | None, str | None]:
-    """The steps, their waves, and an error text. `known` holds ids of earlier batches a ref may use."""
+             known: Collection[str] = (), *, limit: int | None = None
+             ) -> tuple[list[Step] | None, list[list[Step]] | None, str | None]:
+    """Validate all steps and build waves for the runnable prefix. Refs may also use `known` ids."""
     if not isinstance(arguments, dict) or not isinstance(arguments.get("steps"), list):
         return None, None, "run_tools needs a steps list."
     extra = set(arguments) - {"steps"}
     if extra:
         return None, None, f"run_tools unknown field: {sorted(extra)[0]}."
     raw = arguments["steps"]
-    limit = tool_batch_settings.current().max_steps
-    if not 1 <= len(raw) <= limit:
+    if limit is None:
+        limit = tool_batch_settings.current().max_steps
+    if not raw:
         return None, None, f"run_tools needs 1 to {limit} steps."
-    ids: list[str] = []
-    for item in raw:
-        if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"].strip():
-            ids.append(item["id"])
+    ids = Counter(item["id"] for item in raw if isinstance(item, dict) and isinstance(item.get("id"), str))
     steps: list[Step] = []
     for index, item in enumerate(raw):
         if not isinstance(item, dict):
@@ -111,9 +112,9 @@ def validate(arguments: Any, tools: Collection[str],
         step_id, tool, step_arguments = item.get("id"), item.get("tool"), item.get("arguments")
         if not isinstance(step_id, str) or not 0 < len(step_id) <= _ID_CHARS or ":" in step_id or "." in step_id:
             return None, None, f"Step {index + 1} needs an id of 1 to {_ID_CHARS} characters without '.' or ':'."
-        if ids.count(step_id) > 1:
+        if ids[step_id] > 1:
             return None, None, f"Duplicate step id {step_id!r}."
-        if tool not in tools:
+        if not isinstance(tool, str) or tool not in tools:
             return None, None, f"Step {step_id!r}: {tool!r} is not a tool you can run here."
         if not isinstance(step_arguments, dict):
             return None, None, f"Step {step_id!r}: arguments must be an object."
@@ -124,19 +125,26 @@ def validate(arguments: Any, tools: Collection[str],
             target = ref.split(".", 1)[0]
             if target == step_id:
                 return None, None, f"Step {step_id!r} refers to itself."
-            if target in ids:
+            if target in ids and target.strip():
                 if target not in depends:
                     depends.append(target)
             elif target not in known:
                 return None, None, f"Step {step_id!r} refers to unknown step {target!r}."
         steps.append(Step(step_id, tool, step_arguments, tuple(depends), item.get("return")))
+    skipped = {step.id for step in steps[limit:]}
+    remaining = steps[:limit]
+    for step in remaining:
+        if dropped := next((dep for dep in step.depends_on if dep in skipped), None):
+            return None, None, f"Step {step.id!r} refers to step {dropped!r}, beyond the {limit}-step limit."
+    # Validate cycles in the skipped suffix without building execution waves for it.
+    try:
+        TopologicalSorter({step.id: step.depends_on for step in steps}).prepare()
+    except CycleError as error:
+        return None, None, "run_tools steps depend on each other in a cycle: " + ", ".join(error.args[1])
     waves: list[list[Step]] = []
     done: set[str] = set()
-    remaining = list(steps)
     while remaining:
         wave = [step for step in remaining if set(step.depends_on) <= done]
-        if not wave:
-            return None, None, "run_tools steps depend on each other in a cycle: " + ", ".join(step.id for step in remaining)
         waves.append(wave)
         done |= {step.id for step in wave}
         remaining = [step for step in remaining if step.id not in done]
@@ -173,9 +181,10 @@ def _lookup(ref: str, results: Mapping[str, str]) -> Any:
     return node
 
 
-def reply(steps: list[Step], status: Mapping[str, str], texts: Mapping[str, str]) -> str:
+def reply(steps: list[Step], status: Mapping[str, str], texts: Mapping[str, str], *,
+          overflow: Collection[str] = ()) -> str:
     """The text the model receives: full results only for the steps it asked to see."""
-    used = {dependency for step in steps for dependency in step.depends_on}
+    used = {dependency for step in steps if step.id not in overflow for dependency in step.depends_on}
     each = tool_batch_settings.current().max_result_chars
     budget = tool_batch_settings.current().max_total_chars
     rows: dict[str, dict[str, Any]] = {}
@@ -183,7 +192,9 @@ def reply(steps: list[Step], status: Mapping[str, str], texts: Mapping[str, str]
         text = texts.get(step.id, "")
         row: dict[str, Any] = {"status": status[step.id]}
         shown = step.returned if step.returned is not None else step.id not in used
-        if status[step.id] != "done" or shown:
+        if step.id in overflow:
+            row["result"] = text  # Keep the retry instruction even after the result budget is spent.
+        elif status[step.id] != "done" or shown:
             if len(text) > min(each, budget):
                 text = text[:max(0, min(each, budget))]
                 row["truncated"] = True

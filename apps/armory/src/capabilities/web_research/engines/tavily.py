@@ -33,6 +33,8 @@ class TavilyEngine(Engine):
             "search_depth": "basic",
             "include_answer": False,  # tools never call an AI; the agent writes the answer
         }
+        if topic == "news":
+            body["time_range"] = "week"
         results = self._post("/search", body, timeout).get("results") or []
         return [
             Hit(item.get("title") or item["url"], item["url"], item.get("content") or "", float(item.get("score") or 0.0))

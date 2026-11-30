@@ -177,7 +177,8 @@ class ToolRound:
 
     async def _run_batch(self, call: Call) -> Outcome:
         """`run_tools`: the steps wave by wave, each wave through `run`, so a step is an ordinary call."""
-        steps, waves, error = run_tools.validate(call.arguments, self.batch_tools, self.results)
+        limit = self.settings.max_steps
+        steps, waves, error = run_tools.validate(call.arguments, self.batch_tools, self.results, limit=limit)
         if error:
             return Outcome(error, False)
         status: dict[str, str] = {}
@@ -200,9 +201,14 @@ class ToolRound:
             for (step, _), outcome in zip(ready, await self.run([item for _, item in ready])):
                 status[step.id] = "done" if outcome.ok else "failed"
                 texts[step.id] = outcome.text
+        overflow = {step.id for step in steps[limit:]}
+        for step_id in overflow:
+            status[step_id] = "skipped"
+            texts[step_id] = f"Not run: run_tools has a limit of {limit} steps. Send this step in another call."
         self.results.update({step.id: texts[step.id] for step in steps if status[step.id] == "done"})
         counters.add("batch.run_tools")
         counters.add("batch.run_tools_steps", len(steps))
         counters.add("batch.run_tools_failed_steps", sum(1 for step in steps if status[step.id] != "done"))
-        return Outcome(run_tools.reply(steps, status, texts), all(status[step.id] == "done" for step in steps),
+        return Outcome(run_tools.reply(steps, status, texts, overflow=overflow),
+                       all(status[step.id] == "done" for step in steps),
                        run_tools.summary(steps, status))
