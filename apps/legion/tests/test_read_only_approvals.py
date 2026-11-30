@@ -199,7 +199,22 @@ def test_run_chat_binds_the_check_only_for_ask_mode_with_the_option_on():
 
     has_check = [policy.read_only_check is not None for policy in seen]
     assert has_check == [True, False, False, False]
-    assert seen[0].read_only_check is mcp_upstream.is_read_only_builtin
+
+
+def test_auto_runs_reads_and_delegation_without_asking_but_not_writes(monkeypatch):
+    from src.agents import agent_config
+    from src.agents.roles.orchestrator import delegation
+
+    monkeypatch.setattr(mcp_upstream, "_read_only_builtins", frozenset({READ}))
+    policy = approvals.ApprovalPolicy("ask", read_only_check=agent_config._read_only_check())
+
+    assert policy.needs_approval(READ) is False
+    assert policy.needs_approval(delegation.TOOL_NAME) is False
+    assert policy.needs_approval(WRITE) is True
+    # "Ask every time" and a turn tainted by a private tool still ask before delegating.
+    assert approvals.ApprovalPolicy("ask").needs_approval(delegation.TOOL_NAME) is True
+    policy.tainted = True
+    assert policy.needs_approval(delegation.TOOL_NAME) is True
 
 
 def test_a_laya_model_has_no_check(monkeypatch):

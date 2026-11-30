@@ -12,9 +12,10 @@ A provider's tool loop calls `review()` between announcing a step
   gets this when it has no channel back to the user; otherwise it can ask.
 
 With `read_only_check` set (mode ``ask`` only), a tool the check calls read-only runs
-without asking: "Auto" in ember. The check is mcp_upstream's, which says yes only for a
-built-in mcp_server tool that declares `readOnlyHint`; an extension's tool, a private tool and
-every tool once the turn is tainted still ask.
+without asking: "Auto" in ember. The check (agent_config) says yes only for a built-in
+mcp_server tool that declares `readOnlyHint`, and for `delegate_to_agent`, whose delegate asks
+before its own tools. An extension's tool, a private tool and every tool once the turn is
+tainted still ask.
 
 A tool named in the policy's `ask_prefixes` asks even when the mode is
 ``off`` (and is refused under ``deny``). Once a private tool has run in a
