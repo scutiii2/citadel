@@ -33,6 +33,12 @@ def test_plain_request():
     }
 
 
+def test_disabled_tool_choice_is_forwarded():
+    normal = request_body("gpt", base(tools=[TOOL]))
+    disabled = request_body("gpt", base(tools=[TOOL], tool_choice="none"))
+    assert disabled == {**normal, "tool_choice": "none"}
+
+
 def test_tools_and_options():
     body = request_body("gpt", base(tools=[TOOL], temperature=0.2, reasoning={"effort": "high"}))
     assert body["tools"] == [{"name": "get_time", "description": "Now.",

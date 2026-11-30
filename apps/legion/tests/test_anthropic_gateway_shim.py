@@ -26,6 +26,12 @@ def test_plain_request():
     }
 
 
+def test_disabled_tool_choice_is_forwarded():
+    normal = request_body("claude", base(tools=[TOOL]))
+    disabled = request_body("claude", base(tools=[TOOL], tool_choice={"type": "none"}))
+    assert disabled == {**normal, "tool_choice": "none"}
+
+
 def test_cache_markers_become_the_cache_flag_and_are_stripped():
     body = request_body("claude", base(
         system=[{"type": "text", "text": "Be brief.", "cache_control": CACHE}],

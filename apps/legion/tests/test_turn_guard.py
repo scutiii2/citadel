@@ -79,8 +79,10 @@ def test_provider_stops_before_executing_more_tools(monkeypatch, provider, reaso
         assert len(executed) == counts.get(reason, 0)
         assert messages[reason] in result.response.lower()
         if reason == "cached":
-            assert stream.call_count == 2
-            assert (result.total_tokens, result.input_tokens, result.output_tokens) == (230, 220, 10)
+            assert stream.call_count == 3
+            assert (result.total_tokens, result.input_tokens, result.output_tokens) == (345, 330, 15)
+        if reason in ("repeat", "time"):
+            assert stream.call_count == (3 if reason == "repeat" else 1)
         if reason == "numbered":
             assert any(event.get("ok") is False and "1004" in event.get("result", "") for event in events)
         assert events[-1] == {"type": "token", "text": result.response}
@@ -119,6 +121,53 @@ def test_provider_returns_finished_answer_over_budget(monkeypatch, provider):
     assert result.response == "Finished answer"
     assert result.total_tokens == 15
     assert stream.call_count == 1
+
+
+@pytest.mark.parametrize("provider", [anthropic_provider, openai_provider])
+@pytest.mark.parametrize("limit", ["round", "tokens"])
+@pytest.mark.parametrize("final", ["answer", "empty", "failure"])
+def test_limit_uses_one_tool_free_final_call(monkeypatch, provider, limit, final):
+    from src.providers.llm_options import LlmOptions
+    from src.providers.language.anthropic_gateway_shim import response_message
+    from src.providers.language.openai_gateway_shim import response as openai_response
+
+    spec = agent_spec.LlmSpec(provider=provider.PROVIDER_ID, max_tool_rounds=1 if limit == "round" else 3,
+                              max_turn_tokens=25 if limit == "tokens" else 1000)
+    monkeypatch.setattr(provider.llm_options, "for_provider", lambda _: LlmOptions(provider.PROVIDER_ID, "test", spec))
+    monkeypatch.setattr(provider.agent_routing, "roster_for", AsyncMock(return_value=[]))
+    schema = ({"name": "read", "input_schema": {"type": "object"}, "display_label": None}
+              if provider is anthropic_provider else
+              {"type": "function", "name": "read", "parameters": {"type": "object"}, "display_label": None})
+    monkeypatch.setattr(provider, "_tool_schemas", lambda *args: [schema.copy()])
+    executed = []
+    monkeypatch.setattr(provider, "_dispatch", lambda name, args, depth: executed.append(args) or "found")
+    client = MagicMock()
+    monkeypatch.setattr(provider, "_get_client", lambda: client)
+    def reply(call=False, text=""):
+        content = ([{"type": "tool_call", "id": "c", "name": "read", "arguments": {}}] if call
+                   else ([{"type": "text", "text": text}] if text else []))
+        data = {"content": content, "stop_reason": "tool_call" if call else "end",
+                "usage": {"input_tokens": 10, "output_tokens": 5}}
+        return response_message(data) if provider is anthropic_provider else openai_response(data)
+    def stream(response):
+        return _round_cm([], response) if provider is anthropic_provider else _fake_stream([], response)
+    stream_mock = client.messages.stream if provider is anthropic_provider else client.responses.stream
+    rounds = [stream(reply(call=True))]
+    if limit == "tokens":
+        rounds.append(stream(reply(call=True)))
+    rounds.append(RuntimeError("final failed") if final == "failure" else stream(reply(text="partial" if final == "answer" else "")))
+    stream_mock.side_effect = rounds
+    result = asyncio.run(provider.run_chat("go", []))
+    assert len(executed) == 1
+    assert stream_mock.call_count == (3 if limit == "tokens" else 2)
+    kwargs = stream_mock.call_args.kwargs
+    assert kwargs["tool_choice"] == ({"type": "none"} if provider is anthropic_provider else "none")
+    assert kwargs["tools"]
+    if final == "answer":
+        assert not result.no_answer and "partial" in result.response and "may be incomplete" in result.response
+        assert ("token budget" if limit == "tokens" else "tool-round limit") in result.response
+    else:
+        assert result.no_answer and "Stopped" in result.response if limit == "tokens" else result.no_answer
 
 
 def test_agent_accepts_turn_caps(tmp_path):

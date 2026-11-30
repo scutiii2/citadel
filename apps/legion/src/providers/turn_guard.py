@@ -13,6 +13,29 @@ from src.providers import deadlines
 class TurnStopped(Exception):
     """A guard ended the turn with an explanation safe to show the user."""
 
+    def __init__(self, message: str, reason: str = "turn guard") -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+class LimitAnswer:
+    """Shared instructions and notices for a limit-forced answer."""
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+
+    @property
+    def instruction(self) -> str:
+        return (f"The {self.reason} has been reached. Answer only from the tool results already "
+                "provided, and say what information is missing. Do not call tools.")
+
+    @property
+    def skipped(self) -> str:
+        return f"Not run because the {self.reason} was reached."
+
+    def answer(self, text: str) -> str:
+        return f"{text}\n\nNote: The {self.reason} was reached; this answer may be incomplete."
+
 
 class TurnGuard:
     """Bound elapsed time, weighted tokens, and identical calls within one turn.
@@ -38,7 +61,7 @@ class TurnGuard:
     def check_tokens(self, total: int | None, cached: int = 0) -> None:
         # Compare in tenths of a token so the boundary is exact.
         if total is not None and 10 * total - 9 * cached >= 10 * self.max_tokens:
-            raise TurnStopped(f"Stopped: this turn reached its token budget ({self.max_tokens:,} tokens).")
+            raise TurnStopped(f"Stopped: this turn reached its token budget ({self.max_tokens:,} tokens).", "token budget")
 
     @staticmethod
     def _call_key(name: str, arguments: Any) -> str:
@@ -57,11 +80,11 @@ class TurnGuard:
     def check_call(self, name: str, arguments: Any) -> None:
         key = self._call_key(name, arguments)
         if key in self._failures:
-            raise TurnStopped(self._failures[key])
+            raise TurnStopped(self._failures[key], "non-retryable tool failure")
         self._repetitions = self._repetitions + 1 if key == self._last_call else 1
         self._last_call = key
         if self._repetitions >= 3:
-            raise TurnStopped(f"Stopped: tool '{name}' repeated the same arguments three times without progress.")
+            raise TurnStopped(f"Stopped: tool '{name}' repeated the same arguments three times without progress.", "repeated tool call")
 
     def time_message(self) -> str:
         return f"Stopped: this turn reached its time budget ({self.max_seconds:g} seconds)."

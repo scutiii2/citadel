@@ -68,6 +68,16 @@ async def test_tools_results_and_schema():
     assert seen2["body"]["schema"] == {"type": "object"}
 
 
+async def test_disabled_tools_are_omitted_and_required_is_refused():
+    seen, handler = capture()
+    request = chat(tools=[{"name": "t"}], tool_choice="none")
+    gateway(handler).validate(request)
+    await gateway(handler).complete(request)
+    assert "tools" not in seen["body"]
+    with pytest.raises(GatewayError, match="tool choice"):
+        gateway(handler).validate(chat(tools=[{"name": "t"}], tool_choice="required"))
+
+
 async def test_images_are_forwarded_and_the_service_decides():
     seen, handler = capture()
     await gateway(handler, PLAIN).complete(chat(messages=[{"role": "user", "content": [
