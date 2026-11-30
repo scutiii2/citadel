@@ -85,7 +85,7 @@ def request_body(gateway: str, kwargs: dict[str, Any]) -> dict[str, Any]:
     if raw_tools:
         body["tools"] = [{"name": tool["name"], "description": tool.get("description") or "",
                           "parameters": tool.get("input_schema") or _EMPTY_SCHEMA} for tool in raw_tools]
-    if kwargs.get("tool_choice") == {"type": "none"}:
+    if raw_tools and kwargs.get("tool_choice") == {"type": "none"}:
         body["tool_choice"] = "none"
     if cache or marked:
         body["cache"] = True

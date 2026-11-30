@@ -16,7 +16,7 @@ from tests.test_openai_provider import _fake_stream
 
 @pytest.mark.parametrize("provider", [anthropic_provider, openai_provider])
 @pytest.mark.parametrize("reason", ["tokens", "cached", "repeat", "time", "numbered", "lookalike"])
-def test_provider_stops_before_executing_more_tools(monkeypatch, provider, reason):
+def test_provider_stops_before_executing_more_tools(monkeypatch, caplog, provider, reason):
     llm_options.reset_cache()
     monkeypatch.setattr(provider.token_limits, "_config", None)
     original = agent_spec.current()
@@ -78,6 +78,11 @@ def test_provider_stops_before_executing_more_tools(monkeypatch, provider, reaso
                     "numbered": "1004", "lookalike": "repeated"}
         assert len(executed) == counts.get(reason, 0)
         assert messages[reason] in result.response.lower()
+        expected_reason = {"tokens": "token budget", "cached": "token budget", "repeat": "repeated tool call",
+                           "time": "time budget", "numbered": "non-retryable tool failure",
+                           "lookalike": "repeated tool call"}[reason]
+        warnings = [record.getMessage() for record in caplog.records if record.name == provider.__name__]
+        assert warnings == [f"Agent {original.id}: stopped without answer: {expected_reason}"]
         if reason == "cached":
             assert stream.call_count == 3
             assert (result.total_tokens, result.input_tokens, result.output_tokens) == (345, 330, 15)
@@ -126,7 +131,7 @@ def test_provider_returns_finished_answer_over_budget(monkeypatch, provider):
 @pytest.mark.parametrize("provider", [anthropic_provider, openai_provider])
 @pytest.mark.parametrize("limit", ["round", "tokens"])
 @pytest.mark.parametrize("final", ["answer", "empty", "failure"])
-def test_limit_uses_one_tool_free_final_call(monkeypatch, provider, limit, final):
+def test_limit_uses_one_tool_free_final_call(monkeypatch, caplog, provider, limit, final):
     from src.providers.llm_options import LlmOptions
     from src.providers.language.anthropic_gateway_shim import response_message
     from src.providers.language.openai_gateway_shim import response as openai_response
@@ -163,11 +168,45 @@ def test_limit_uses_one_tool_free_final_call(monkeypatch, provider, limit, final
     kwargs = stream_mock.call_args.kwargs
     assert kwargs["tool_choice"] == ({"type": "none"} if provider is anthropic_provider else "none")
     assert kwargs["tools"]
+    reason = "token budget" if limit == "tokens" else "tool-round limit"
+    suffix = f"{reason} forced final answer" if final == "answer" else f"stopped without answer: {reason}"
+    warnings = [record.getMessage() for record in caplog.records if record.name == provider.__name__]
+    expected = [f"Agent {agent_spec.current().id}: {suffix}"]
+    if final == "failure":
+        expected.insert(0, f"Agent {agent_spec.current().id}: forced final call failed: RuntimeError")
+    assert warnings == expected
+    assert "final failed" not in caplog.text
     if final == "answer":
         assert not result.no_answer and "partial" in result.response and "may be incomplete" in result.response
         assert ("token budget" if limit == "tokens" else "tool-round limit") in result.response
     else:
         assert result.no_answer and "Stopped" in result.response if limit == "tokens" else result.no_answer
+
+
+def test_openai_final_call_with_no_tools_passes_gateway_contract(monkeypatch):
+    from src.gateway.conversation.contract import parse_request
+    from src.providers.language.openai_gateway_shim import request_body, response
+    from src.providers.llm_options import LlmOptions
+    from tests.gateway.conversation.helpers import LIMITS
+
+    spec = agent_spec.LlmSpec(provider="openai", max_tool_rounds=1)
+    monkeypatch.setattr(openai_provider.llm_options, "for_provider", lambda _: LlmOptions("openai", "test", spec))
+    monkeypatch.setattr(openai_provider.agent_routing, "roster_for", AsyncMock(return_value=[]))
+    monkeypatch.setattr(openai_provider, "_tool_schemas", lambda *args: [])
+    monkeypatch.setattr(openai_provider, "_dispatch", lambda *args: "result")
+    client = MagicMock()
+    monkeypatch.setattr(openai_provider, "_get_client", lambda: client)
+    replies = iter([
+        response({"content": [{"type": "tool_call", "id": "c", "name": "read", "arguments": {}}]}),
+        response({"content": [{"type": "text", "text": "answer"}]}),
+    ])
+    def stream(**kwargs):
+        parse_request(request_body("gpt", kwargs), LIMITS)
+        return _fake_stream([], next(replies))
+    client.responses.stream.side_effect = stream
+    result = asyncio.run(openai_provider.run_chat("question", []))
+    assert not result.no_answer and "answer" in result.response
+    assert client.responses.stream.call_count == 2
 
 
 def test_agent_accepts_turn_caps(tmp_path):

@@ -412,6 +412,8 @@ async def run_chat(
     try:
         async with cancel_on_stop(request_id), guard.timeout():
             for round_index in range(max_rounds + 1):
+                if round_index == max_rounds and not final:
+                    break
                 if cancellation.is_cancelled(request_id):
                     raise ChatCancelled()
                 # Every round is streamed, so text appears as the model writes
@@ -489,6 +491,13 @@ async def run_chat(
                     if not answer.strip():
                         answer = streamed_answer
                     if not answer.strip():
+                        _log.warning(
+                            "Anthropic returned no visible answer: gateway=%s model=%s request_id=%s "
+                            "stop_reason=%s content_types=%s input_tokens=%s output_tokens=%s retried=%s",
+                            route.current, model_name, request_id, response.stop_reason,
+                            [block.type for block in response.content], prompt_tokens,
+                            _usage_count(response.usage, "output_tokens"), empty_answer_retried,
+                        )
                         stop_reason = "empty answer"
                         stop_message = "The model returned no visible answer. Please try again or choose another model."
                         if response.stop_reason == "max_tokens":
@@ -566,15 +575,18 @@ async def run_chat(
     except TurnStopped as error:
         stop_message = str(error)
         stop_reason = error.reason
-    except TimeoutError:
+    except TimeoutError as error:
+        if final:
+            _log.warning("Agent %s: forced final call failed: %s", agent_spec.current().id, type(error).__name__)
         cancellation.cancel(request_id)
         stop_message = guard.time_message()
         stop_reason = "time budget"
     except ChatCancelled:
         raise
-    except Exception:
+    except Exception as error:
         if not final:
             raise
+        _log.warning("Agent %s: forced final call failed: %s", agent_spec.current().id, type(error).__name__)
 
     _log.warning("Agent %s: stopped without answer: %s", agent_spec.current().id, stop_reason)
     if on_event:

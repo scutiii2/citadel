@@ -39,6 +39,19 @@ def test_disabled_tool_choice_is_forwarded():
     assert disabled == {**normal, "tool_choice": "none"}
 
 
+def test_tool_free_final_request_with_history_passes_gateway_contract():
+    from src.gateway.conversation.contract import parse_request
+    from tests.gateway.conversation.helpers import LIMITS
+
+    items = [*base()["input"],
+             {"type": "function_call", "call_id": "c1", "name": "get_time", "arguments": "{}"},
+             {"type": "function_call_output", "call_id": "c1", "output": "12:00"},
+             {"role": "user", "content": "Answer from the results."}]
+    body = request_body("gpt", base(input=items, tools=[], tool_choice="none"))
+    assert "tools" not in body and "tool_choice" not in body
+    assert parse_request(body, LIMITS).messages[-1]["role"] == "user"
+
+
 def test_tools_and_options():
     body = request_body("gpt", base(tools=[TOOL], temperature=0.2, reasoning={"effort": "high"}))
     assert body["tools"] == [{"name": "get_time", "description": "Now.",
