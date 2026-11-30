@@ -220,7 +220,7 @@ async def ask(
     turn only.
     approval_mode: "off" (default), "ask" (the user answers, through
     decide(), before each tool not in allowed_tools runs) or "deny" (such
-    tools are refused; a delegating agent's sub-agent gets this).
+    tools are refused; a delegate without a channel back to the user gets this).
     delegated_by: the orchestrator's agent id when another agent delegated
     this question (see delegation.py); recorded in usage rows.
     disabled_tools: mcp_server tool names the asking user switched off for
@@ -259,14 +259,13 @@ async def ask(
     if SPEC.internal_role == "router":
         raise ValueError("Router is internal; ask is unavailable")
 
+    # Without a progress token, pass no event sink so approval-gated tools fail immediately.
+    meta = ctx.request_context.meta if ctx is not None else None
+    streaming = meta is not None and meta.get("progress_token") is not None
+
     async def on_event(event: dict[str, Any]) -> None:
-        # progress/total are left at 0/None - chat_app's client reads
-        # only the message string (a JSON-encoded event dict), not a
-        # percentage, so there's nothing meaningful to report there.
-        # ctx is None when this agent is called directly (tests, or an
-        # MCP client that didn't request progress) - a no-op then,
-        # since run_chat's on_event is always invoked either way.
         if ctx is not None:
+            # Use 0 and no total because the client consumes events, not a percentage.
             await ctx.report_progress(0, None, json.dumps(agent_events.stamp(event, _AGENT_ID, _AGENT_LABEL)))
 
     # The asking user, from portcullis's / chat_app's identity headers; every
@@ -291,7 +290,8 @@ async def ask(
             tier_args["delegated_by"] = delegated_by
         result = await agent_config.run_chat(
             question, history or [], request_id, depth,
-            on_event=on_event, caveman=caveman, approval_mode=approval_mode, allowed_tools=allowed_tools,
+            on_event=on_event if streaming else None, caveman=caveman,
+            approval_mode=approval_mode, allowed_tools=allowed_tools,
             disabled_tools=disabled_tools, ask_user=ask_user, plan=plan, plan_lean=plan_lean,
             allow_read_only=allow_read_only, exact_context=exact_context,
             **tier_args, **private_args, **limit_args, **({"confidential": True} if confidential else {}),
@@ -702,8 +702,17 @@ async def decide(request_id: str, step_id: str, decision: str) -> dict[str, Any]
     (an `approval_request` event): decision is "allow", "always" (allow, and
     stop asking for this tool for the rest of the turn) or "deny". Returns
     {"decided": False} when nothing is waiting for that request and step -
-    unknown, already answered, or the turn ended."""
-    return {"decided": approvals.BROKER.decide(request_id, step_id, decision)}
+    unknown, already answered, or the turn ended. Only the account that started
+    the turn can answer, including when the question came from a delegate."""
+    if approvals.BROKER.decide(request_id, step_id, decision):
+        return {"decided": True}
+    relay = approvals.relay_for(request_id, step_id, internal_auth.current_requester().uid)
+    if relay is None:
+        return {"decided": False}
+    result = await delegation.answer_approval(relay.url, relay.request_id, relay.step_id, decision)
+    if decision == "always" and result.get("decided"):
+        relay.policy.allowed_tools.add(relay.tool)
+    return result
 
 
 @mcp.tool()

@@ -9,7 +9,7 @@ A provider's tool loop calls `review()` between announcing a step
   runs only after the user answers through the ``decide`` MCP tool. No answer
   in time, a refusal, or a Stop all mean the tool does not run.
 * ``deny``  - a tool needing approval is refused outright. A delegated agent
-  gets this: it has no channel back to the user, so it cannot ask.
+  gets this when it has no channel back to the user; otherwise it can ask.
 
 With `read_only_check` set (mode ``ask`` only), a tool the check calls read-only runs
 without asking: "Auto" in ember. The check is mcp_upstream's, which says yes only for a
@@ -33,11 +33,16 @@ explicit "allow" or "always" for that exact request and step.
 
 from __future__ import annotations
 
+import asyncio
+import threading
+from collections.abc import Awaitable, Callable
 from contextvars import ContextVar, Token
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
+from uuid import uuid4
 
+from src.providers import cancellation, deadlines
+from src.runtime import internal_auth
 from src.runtime.broker import Broker
 from src.providers.base_provider import ChatCancelled, OnEvent, step_event
 
@@ -51,7 +56,7 @@ POLL_SECONDS = 0.5
 DECLINED = "The user declined to run this tool, so it was not run. Do not retry it; say what you could not do."
 TIMED_OUT = "The user did not answer in time, so this tool was not run."
 NO_CHANNEL = "This tool needs the user's approval, but there is no way to ask them from here, so it was not run."
-DELEGATED = "This tool needs the user's approval, which a delegated agent cannot ask for, so it was not run."
+DELEGATED = "This tool needs the user's approval, which cannot be asked for from this delegated step, so it was not run."
 
 
 @dataclass
@@ -69,6 +74,7 @@ class ApprovalPolicy:
     tainted: bool = False
     # Says whether a tool only reads (see the module docstring). None: every tool needing approval asks.
     read_only_check: Callable[[str], bool] | None = None
+    request_id: str = ""
 
     def __post_init__(self) -> None:
         if self.mode not in APPROVAL_MODES:
@@ -122,21 +128,38 @@ class ApprovalBroker(Broker[str]):
 
     def __init__(self, timeout: float = DECISION_TIMEOUT_SECONDS, poll: float = POLL_SECONDS) -> None:
         super().__init__(timeout, poll)
+        self._owners: dict[tuple[str, str], tuple[str, object]] = {}
 
     def pending(self, request_id: str) -> list[str]:
         return [step for (request, step) in self._pending if request == request_id]
 
-    async def wait(self, request_id: str, step_id: str) -> str:
-        """The user's decision (`allow`, `always` or `deny`), or `timeout` /
-        `cancelled`. A second wait on the same step replaces the first,
-        which then reads as denied."""
-        return await self._wait(request_id, step_id, replaced="deny", cancelled="cancelled", timed_out="timeout")
+    async def wait(self, request_id: str, step_id: str, announce: Callable[[], Awaitable[None]] | None = None) -> str:
+        """Register before announcing so even an immediate answer finds the waiter."""
+        key = (request_id, step_id)
+        owner = (internal_auth.current_requester().uid, object())
+        self._owners[key] = owner
+
+        async def tick(_now: float) -> None:
+            nonlocal announce
+            if announce is not None:
+                send, announce = announce, None
+                await send()
+
+        try:
+            return await self._wait(request_id, step_id, replaced="deny", cancelled="cancelled",
+                                    timed_out="timeout", tick=tick if announce else None)
+        finally:
+            if self._owners.get(key) is owner:
+                del self._owners[key]
 
     def decide(self, request_id: str, step_id: str, decision: str) -> bool:
         """Answers a pending approval. False when there is none: unknown
         step, already answered, or the turn moved on. Each is answered once."""
         if decision not in DECISIONS:
             raise ValueError(f"decision must be one of {', '.join(DECISIONS)}")
+        owner = self._owners.get((request_id, step_id))
+        if owner is None or owner[0] != internal_auth.current_requester().uid or cancellation.is_cancelled(request_id):
+            return False
         return self._resolve(request_id, step_id, decision)
 
 
@@ -162,8 +185,18 @@ async def review(
     if on_event is None or not request_id:
         return NO_CHANNEL
 
-    await on_event(step_event("approval_request", id=step_id, tool=tool, label=label, arguments=arguments))
-    outcome = await BROKER.wait(request_id, step_id)
+    request = step_event("approval_request", id=step_id, tool=tool, label=label, arguments=arguments)
+    waits = deadlines.UserWaits()
+    waits.note(request)
+    try:
+        outcome = await BROKER.wait(request_id, step_id, lambda: on_event(request))
+    except asyncio.CancelledError:
+        await on_event(step_event("approval_resolved", id=step_id, outcome="cancelled"))
+        raise
+    finally:
+        waits.close()
+    if cancellation.is_cancelled(request_id):
+        outcome = "cancelled"
     await on_event(step_event("approval_resolved", id=step_id, outcome=outcome))
 
     if outcome == "always":
@@ -175,3 +208,74 @@ async def review(
         await on_event(step_event("step_end", id=step_id, ok=False, result="Stopped before it ran."))
         raise ChatCancelled()
     return TIMED_OUT if outcome == "timeout" else DECLINED
+
+
+REQUEST_EVENTS = ("approval_request", "approval_resolved")
+
+
+@dataclass(frozen=True)
+class Relay:
+    """Route a displayed approval back to the delegate waiting for its owner's decision."""
+
+    url: str
+    request_id: str
+    step_id: str
+    tool: str
+    uid: str
+    policy: ApprovalPolicy
+
+
+_relays: dict[tuple[str, str], Relay] = {}
+_relays_lock = threading.Lock()
+
+
+def relayed(
+    policy: ApprovalPolicy, event: dict[str, Any], url: str, child_request_id: str, uid: str,
+) -> dict[str, Any] | None:
+    """Translate a delegate's step ID into an ID unique to this turn's stream."""
+    kind = event.get("type")
+    step_id = str(event.get("id") or "")
+    if not (policy.request_id and child_request_id and uid and step_id):
+        return None
+    if kind == "approval_request":
+        shown_id = uuid4().hex
+        label = str(event.get("label") or event.get("tool") or "")
+        agent = str(event.get("agent_label") or "")
+        if agent and not label.startswith(f"{agent}: "):
+            label = f"{agent}: {label}"
+        with _relays_lock:
+            _relays[(policy.request_id, shown_id)] = Relay(
+                url, child_request_id, step_id, str(event.get("tool") or ""), uid, policy)
+        return {**event, "id": shown_id, "label": label}
+    if kind == "approval_resolved":
+        with _relays_lock:
+            for key, relay in _relays.items():
+                if (key[0], relay.request_id, relay.step_id) == (policy.request_id, child_request_id, step_id):
+                    del _relays[key]
+                    return {**event, "id": key[1]}
+    return None
+
+
+def drop_relays(request_id: str, child_request_id: str) -> list[str]:
+    """Forget one finished delegate's open approvals and return their displayed IDs."""
+    with _relays_lock:
+        keys = [key for key, relay in _relays.items() if key[0] == request_id and relay.request_id == child_request_id]
+        for key in keys:
+            del _relays[key]
+    return [shown_id for _, shown_id in keys]
+
+
+def drop_relay(request_id: str, step_id: str) -> None:
+    """Forget one relay by its displayed step ID."""
+    with _relays_lock:
+        _relays.pop((request_id, step_id), None)
+
+
+def relay_for(request_id: str, step_id: str, uid: str) -> Relay | None:
+    """Find a relay only for its owner and while neither turn is cancelled."""
+    with _relays_lock:
+        relay = _relays.get((request_id, step_id))
+    if (relay is not None and relay.uid == uid and not cancellation.is_cancelled(request_id)
+            and not cancellation.is_cancelled(relay.request_id)):
+        return relay
+    return None

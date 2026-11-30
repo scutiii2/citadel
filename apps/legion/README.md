@@ -813,14 +813,21 @@ private extensions.
   `always` (also stop asking about that tool for the rest of the turn). `deny`,
   no answer within 4 minutes, or a Stop all mean it does not run, and the model
   is told so in place of a result. `delegate_to_agent` asks like any tool.
-- `deny`: a tool that would need asking is refused at once. A delegated agent
-  gets this from a turn that asks, since it cannot reach the user.
+- `deny`: a tool that would need asking is refused at once.
+
+A delegate of a turn that asks inherits `allowed_tools` and the read-only allowance.
+Each hop relays `approval_request` with a fresh ID and keeps the asking agent's name in the label.
+`decide` carries the answer back through the same hops. Only the account that started the turn can answer.
+`always` also applies to later delegates of that turn. Without a progress stream, request ID, or verified
+account, a delegate that needs to ask gets `deny`. A tainted turn makes delegates ask even when approvals
+are off and never passes on the read-only allowance. Turn, plan step, and architect unit deadlines pause
+while the user answers.
 
 `ask(allow_read_only=True)` with `approval_mode="ask"` is "Auto": a built-in mcp_server tool
 that declares `readOnlyHint` (its `main__<tool>` name, no extension id) runs without asking.
 Everything else still asks: tools with no declaration, an extension's tools (they could vouch
 for themselves), private extension tools, and every tool once a private tool has run in the
-turn. A delegated agent (`deny`) still cannot run a tool that would need asking. The tool
+turn. A delegated agent follows the same rules. The tool
 names come from the last `list_tools()` (`mcp_upstream.is_read_only_builtin`). `status`
 reports `read_only_approval: true`.
 

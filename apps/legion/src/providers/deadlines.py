@@ -1,4 +1,4 @@
-"""Turn and unit time limits that stop counting while the user answers a server's question."""
+"""Turn and unit time limits that stop counting while the user answers a question or an approval."""
 
 from __future__ import annotations
 
@@ -55,23 +55,29 @@ async def deadline(seconds: float) -> AsyncIterator[Deadline]:
 
 
 class UserWaits:
-    """Pauses the limits active now while any question seen by one tool step is open."""
+    """Pauses active limits while questions or approvals seen by one tool step are open."""
 
     def __init__(self) -> None:
         self._deadlines = _active.get()
-        self._open: set[str] = set()
+        self._open: set[tuple[str, str]] = set()
 
     def note(self, event: dict[str, Any]) -> None:
-        kind, key = event.get("type"), str(event.get("id") or "")
-        if kind == "elicitation_request" and key not in self._open:
-            self._open.add(key)
-            for entry in self._deadlines:
-                entry.hold()
-        elif kind == "elicitation_resolved" and key in self._open:
-            self._open.remove(key)
-            for entry in self._deadlines:
-                entry.release()
+        kind = event.get("type")
+        if kind in ("elicitation_request", "approval_request"):
+            key = (kind, str(event.get("id") or ""))
+            if key not in self._open:
+                self._open.add(key)
+                for entry in self._deadlines:
+                    entry.hold()
+        elif kind in ("elicitation_resolved", "approval_resolved"):
+            key = (kind.replace("_resolved", "_request"), str(event.get("id") or ""))
+            if key in self._open:
+                self._open.remove(key)
+                for entry in self._deadlines:
+                    entry.release()
 
     def close(self) -> None:
-        for key in list(self._open):
-            self.note({"type": "elicitation_resolved", "id": key})
+        for _ in self._open:
+            for entry in self._deadlines:
+                entry.release()
+        self._open.clear()
