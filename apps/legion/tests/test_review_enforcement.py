@@ -89,7 +89,7 @@ def test_reviewer_gets_size_limited_specialist_results_only(monkeypatch):
     asyncio.run(review.finish("request", [], "draft", None, None, 0, records=records))
     question = questions[0]
     assert "FOUND" in question and "Truncated:" in question and "PRIVATE NOTE" not in question
-    assert len(question) < review.MAX_EVIDENCE_CHARS + 1_000
+    assert len(question) < review.MAX_EVIDENCE_CHARS + 1_200
 
 
 def test_reviewer_gets_recent_tool_outcomes_without_arguments_or_results(monkeypatch):

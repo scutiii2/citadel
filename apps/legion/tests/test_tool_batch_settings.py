@@ -44,12 +44,13 @@ def test_the_tuning_view_lists_the_settings_with_their_defaults_and_overrides(tm
     assert view["overrides"]["tool_batch.max_steps"] == 5
 
 
-def test_a_lower_step_limit_refuses_a_longer_batch(monkeypatch, tmp_path):
+def test_a_lower_step_limit_runs_only_the_first_steps(monkeypatch, tmp_path):
     db = tmp_path / "s.db"
     tuning_overrides.save({"tool_batch.max_steps": 2}, db)
     monkeypatch.setattr(tuning_overrides, "PATH", db)
-    error = run_tools.validate({"steps": [step("a"), step("b"), step("c")]}, TOOLS)[2]
-    assert "1 to 2 steps" in error
+    _, waves, error = run_tools.validate({"steps": [step("a"), step("b"), step("c")]}, TOOLS)
+    assert error is None
+    assert [item.id for wave in waves for item in wave] == ["a", "b"]
 
 
 def test_parallel_off_runs_read_only_calls_one_at_a_time(monkeypatch, tmp_path):
