@@ -24,6 +24,7 @@ def test_catalog_and_prompt_respect_review_reservation(monkeypatch):
         assert catalog.build(agents).architect_ids == {"research-architect"}
         prompt = agent_roles.system_prompt_for()
         assert "Do not add any step that verifies or checks results through any architect" in prompt
+        assert "is not unavailable" in prompt
     finally:
         tool_filter.reset(token)
 

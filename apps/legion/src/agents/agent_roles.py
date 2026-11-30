@@ -95,11 +95,15 @@ def system_prompt_for(caveman: bool = False, roster: Sequence[RosterEntry] = (),
                    "Answer directly when no architect is needed. "
                    "Every submitted brief must stand alone. After results arrive, write the final reply.")
     if agent_spec.current().orchestrator and tool_filter.REVIEW_RESERVED in tool_filter.blocked():
+        # The orchestrator is also told to call a missing agent unavailable, so the exception must be explicit.
         prompt += ("\n\nAn independent reviewer runs automatically after you finish your answer, and its verdict is "
-                   "added below it. Do not delegate to Reviewer or ask for a review step. Never say that a review did "
-                   "or did not happen or that Reviewer is unavailable, and do not re-check results by hand to make up "
-                   "for it. Do not add any step that verifies or checks results through any architect; "
-                   "write only the answer.")
+                   "added below it. Reviewer is missing from your roster and catalog this turn only because it is "
+                   "reserved for that run. The user's request for a second agent or a review is therefore covered: it "
+                   "is not unavailable, and the rule to say that a missing agent or ability is unavailable does not "
+                   "apply to it. Write only the answer, with no sentence about the review or about which agents you "
+                   "have; still say which facts the results could not support. Do not delegate to Reviewer, ask for a "
+                   "review step or re-check results by hand. Do not add any step that verifies or checks results "
+                   "through any architect.")
     if caveman:
         prompt = f"{prompt}\n\n{CAVEMAN_INSTRUCTIONS}"
     # Last, so only the tail of the cached prompt changes from day to day.
