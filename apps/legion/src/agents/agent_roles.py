@@ -98,7 +98,8 @@ def system_prompt_for(caveman: bool = False, roster: Sequence[RosterEntry] = (),
         prompt += ("\n\nAn independent reviewer runs automatically after you finish your answer, and its verdict is "
                    "added below it. Do not delegate to Reviewer or ask for a review step. Never say that a review did "
                    "or did not happen or that Reviewer is unavailable, and do not re-check results by hand to make up "
-                   "for it; write only the answer.")
+                   "for it. Do not add any step that verifies or checks results through any architect; "
+                   "write only the answer.")
     if caveman:
         prompt = f"{prompt}\n\n{CAVEMAN_INSTRUCTIONS}"
     # Last, so only the tail of the cached prompt changes from day to day.

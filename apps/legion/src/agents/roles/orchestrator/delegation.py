@@ -41,6 +41,10 @@ from src.providers import cancellation
 
 TOOL_NAME = "delegate_to_agent"
 
+
+class NoAnswerError(RuntimeError):
+    """A delegate stopped without an answer; repeating its budget will not help."""
+
 # Token usage of every agent this turn delegated to (including their own
 # nested delegations). agent_config.run_chat binds a fresh list per turn;
 # call() runs on a worker thread that inherits the context, so it appends
@@ -363,6 +367,8 @@ def call(
         )
         record_usage(result.get("agent_usage") or [])
         record_tools(agent_id, result)
+        if result.get("no_answer"):
+            raise NoAnswerError(result.get("response") or "Agent stopped without an answer")
         if result.get("status") == "failed":
             raise RuntimeError(result.get("response") or "Architect failed")
         ok = True

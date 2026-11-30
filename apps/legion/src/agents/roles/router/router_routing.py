@@ -106,6 +106,8 @@ async def route_turn(question, history, on_event, request_id, depth, explicit_ti
         ok = True
     except ChatCancelled:
         raise
+    except delegation.NoAnswerError as error:
+        text, ok = str(error), False
     except Exception:
         text, ok = f"I sent this to {target.label}, but it could not finish. Please check that agent's status.", False
     if on_event:
