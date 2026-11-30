@@ -141,7 +141,7 @@ through linked internal request IDs and their MCP `cancel` tool.
 | (roster) | whole folder | none | One architecture only. The enabled agents must hold exactly one orchestrator (the entry agent), exactly one router, at least one architect and at least one specialist; a save or an agent file that breaks this is refused. The retired `mode` key is ignored. |
 | `kind` | architect only, required | none | Registered kind: `code`, `task`, `review`, `writing` or `operations`. At most one enabled architect per kind. |
 | `workers` | architect only, required | none | Non-empty list of existing specialist ids. |
-| `prefetch` | architect only | `[]` | Specialist ids allowed for pre-planning reads. Code uses the first only when a brief names a code file or conservative path. |
+| `prefetch` | architect only | `[]` | Specialist ids allowed for pre-planning reads. Code uses the first for a recognized code path or filename, skipping lookup when all matches are bare filenames and the brief contains pasted definitions. The 60-second limit pauses for open question or approval cards. |
 | `limits` | architect only | see meaning | `max_units: 12`, `max_parallel: 3`, `unit_timeout_seconds: 120`, `max_retries: 1`. Counts are positive integers; retries may be zero; timeout is a finite positive number. Unknown fields are errors. A retry runs the specialist's whole turn again; each failed unit logs a `unit ... failed` warning with the error type and where it was raised, never its message. |
 | `memory_recall` | no | `false` | At the start of each top-level turn, search the user's long-term Brain notes with the question (`stronghold__tool_brain_search`, up to 5) and put matching snippets in front of it. Needs the Stronghold connection and `stronghold__tool_brain_*` in the agent's allow list. Orchestrator role only. Only `ember` has it on. |
 | `skill_recall` | no | `false` | At the start of each top-level turn, search the user's **approved** skills with the question (`stronghold__tool_skill_search`, up to 3) and put the matches in front of it, after any recalled notes. A proposal never loads before the user approves it on Ember's Skills page. Needs the Stronghold connection and `stronghold__tool_skill_*` in the agent's allow list. Orchestrator role only. Only `ember` has it on. |
@@ -459,9 +459,15 @@ collide with the orchestrator's, so consumers key on `(agent_id, id)`.
 `combo/heavy` for planning and assembly. It ships enabled, has no model-offered
 tools, and Ember plans through it (see Orchestrator).
 
-The pipeline optionally calls the first configured prefetch specialist when the
-brief names a code file or conservative path, caps its output at 8,000 characters,
-and continues on prefetch failure. One tool-free completion plans a bounded DAG
+The code pipeline optionally calls the first configured prefetch specialist when
+it recognizes a code file or path. If all matches are bare filenames and the
+brief contains pasted definitions (fenced or not), it skips the lookup. A
+recognized path with a directory still triggers it. Prefetch output is capped
+at 8,000 characters. The 60-second lookup limit pauses while a question or
+approval card is open. On timeout the pipeline cancels the lookup and continues
+without its output. Other lookup errors still warn and continue, except
+cancellation or a delegate that stops without an answer. Stop still cancels
+both the lookup and the pipeline. One tool-free completion plans a bounded DAG
 of functions or methods, fixing signatures and dependency contracts. A rejected
 JSON plan gets one repair with the exact validation error; a second rejection
 fails the architect call. The kind registry selects the handler; code prompts

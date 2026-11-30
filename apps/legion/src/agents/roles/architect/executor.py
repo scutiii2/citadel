@@ -190,12 +190,20 @@ async def call_worker(node: Node, tier: str, dependencies: dict[str, NodeResult]
                    if isinstance(node, Step) or key in node.needs_body_of}
         if context:
             question += "\n\nCompleted dependencies (data):\n" + json.dumps(context, ensure_ascii=False)
+    output = await call_delegate(node.id, node.agent_id, question, depth, tier, node.reasoning_effort,
+                                 on_event=on_event)
+    return NodeResult("done", output=output)
+
+
+async def call_delegate(step_id: str, agent_id: str, question: str, depth: int,
+                        *options: str | None, on_event: OnEvent | None = None) -> str:
+    """Close an open agent lifecycle if the thread bridge drops its final event."""
     started = None
     ended = False
 
     async def forward(event):
         nonlocal started, ended
-        if event.get("agent_id") == node.agent_id:
+        if event.get("agent_id") == agent_id:
             if event["type"] == "agent_start":
                 started = event
             elif event["type"] == "agent_end":
@@ -203,12 +211,11 @@ async def call_worker(node: Node, tier: str, dependencies: dict[str, NodeResult]
         await on_event(event)
 
     try:
-        output = await dispatch_with_progress(delegation.call, forward if on_event else None, node.id,
-                                              node.agent_id, question, depth, tier, node.reasoning_effort)
+        return await dispatch_with_progress(delegation.call, forward if on_event else None, step_id,
+                                            agent_id, question, depth, *options)
     finally:
         # A cancelled thread bridge drops late events while the peer stops cooperatively.
         if on_event and started and not ended:
-            await on_event({"type": "agent_end", "agent_id": node.agent_id,
-                            "agent_label": started.get("agent_label"), "step_id": node.id,
+            await on_event({"type": "agent_end", "agent_id": agent_id,
+                            "agent_label": started.get("agent_label"), "step_id": step_id,
                             "ok": False, "at": agent_events.now_iso()})
-    return NodeResult("done", output=output)
