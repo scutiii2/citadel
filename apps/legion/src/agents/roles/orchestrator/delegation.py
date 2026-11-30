@@ -89,20 +89,72 @@ def record_usage(rows: list[dict[str, Any]]) -> None:
         sink.extend(rows)
 
 _attachments: ContextVar[str] = ContextVar("delegation_pdf_attachments", default="")
+_source_attachments: ContextVar[tuple[tuple[str, str, str], ...]] = ContextVar("delegation_source_attachments", default=())
+_ATTACHMENT_START = r'\[\[ATTACHMENT filename="([^"]*)" chars="\d+" truncated="(?:true|false)"\]\]\n'
+_ATTACHMENT_BLOCK = re.compile(_ATTACHMENT_START + r'(.*?)\n\[\[/ATTACHMENT\]\]', re.DOTALL)
+_SOURCE_ATTACHMENT_LIMIT = 40_000
 
 
-def bind_attachments(question: str, history: list[dict[str, Any]]) -> Token:
-    # Carry only file metadata, never the extracted document text or unrelated history.
+def bind_attachments(question: str, history: list[dict[str, Any]]) -> tuple[Token, Token]:
+    # code.py imports the architect executor, which imports delegation.
+    from src.agents.roles.architect.code import CODE_EXTENSIONS
+
+    # Keep file references for all delegates and named source text for Code Architect only.
     sources = [str(item.get("content", "")) for item in history if item.get("role") == "user"] + [question]
-    pattern = r'\[\[ATTACHMENT filename="([^"]*)" chars="\d+" truncated="(?:true|false)"\]\]\n(\[(?:File|PDFMerger|Image) file_id:[^\n]*\])'
+    pattern = _ATTACHMENT_START + r'(\[(?:File|PDFMerger|Image) file_id:[^\n]*\])'
     references = list(dict.fromkeys(f"{name}: {header}" for source in sources for name, header in re.findall(pattern, source)))
     # Nested delegates inherit the references appended by the preceding hop.
     references += [f"{name}: {header}" for source in sources for name, header in re.findall(r'^([^\n]+): (\[(?:File|PDFMerger|Image) file_id:[^\n]*\])$', source, re.MULTILINE)]
-    return _attachments.set("\n".join(dict.fromkeys(references)))
+    blocks = {}
+    for source in sources:
+        for match in _ATTACHMENT_BLOCK.finditer(source):
+            name, body = match.groups()
+            _, dot, extension = name.casefold().rpartition(".")
+            if not dot or extension not in CODE_EXTENSIONS:
+                continue
+            key = name.casefold()
+            blocks.pop(key, None)
+            # Stored text files have a reference header that pasted code may omit.
+            header, _, text = body.partition("\n")
+            if header.startswith(("[Image file_id:", "[PDFMerger file_id:", "[table_id:")):
+                continue
+            if header.startswith("[File file_id:"):
+                if not re.match(r"\[File file_id:[^|\]\n]+\| text(?: \||\])", header) or text.startswith("[table_id:"):
+                    continue
+                body = text
+            if body.strip():
+                blocks[key] = (name, body, match[0])
+    return _attachments.set("\n".join(dict.fromkeys(references))), _source_attachments.set(tuple(blocks.values()))
 
 
-def reset_attachments(token: Token) -> None:
-    _attachments.reset(token)
+def reset_attachments(tokens: tuple[Token, Token]) -> None:
+    references, source = tokens
+    _source_attachments.reset(source)
+    _attachments.reset(references)
+
+
+def _with_source_attachments(question: str) -> str:
+    blocks = _source_attachments.get()
+    if not blocks:
+        return question
+    present = {match[1].casefold() for match in _ATTACHMENT_BLOCK.finditer(question)}
+    remaining = _SOURCE_ATTACHMENT_LIMIT
+    additions = []
+    for name, body, block in blocks:
+        if name.casefold() in present or body in question:
+            continue
+        if not re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w-]|\.[\w.-])", question, re.IGNORECASE):
+            continue
+        if len(block) <= remaining:
+            additions.append(block)
+            remaining -= len(block)
+        else:
+            additions.append(f"{name}: attachment text was not included (size limit).")
+    return question + "\n\n" + "\n\n".join(additions) if additions else question
+
+
+def attachment_names_only(question: str) -> str:
+    return _ATTACHMENT_BLOCK.sub(lambda match: match[1], question)
 
 
 _caveman: ContextVar[bool] = ContextVar("delegation_caveman", default=False)
@@ -303,10 +355,6 @@ def call(
     if depth >= _MAX_DELEGATION_DEPTH:
         raise ValueError(f"max delegation depth ({_MAX_DELEGATION_DEPTH}) reached")
 
-    references = _attachments.get()
-    if references and references not in question:
-        question += "\n\nUploaded file references (original attachment order):\n" + references
-
     # Specialists start and stop on their own - read the current registry.
     agent_registry.reload()
     agent = agent_registry.get_agent(agent_id)
@@ -318,13 +366,16 @@ def call(
         # The roster omits it, but the model may still name it.
         raise PermissionError(f"agent {agent_id!r} is switched off for this user")
 
+    references = _attachments.get()
+    reference_suffix = "\n\nUploaded file references (original attachment order):\n" + references if references and references not in question else ""
+    forwarded_question = _with_source_attachments(question) if agent.get("kind") == "code" else question
     me = agent_spec.current().id
     label = agent.get("label") or agent_id
     step_id = agent_events.current_step_id()
     sink = agent_events.emitter()
     agent_events.emit({
         "type": "agent_start", "agent_id": agent_id, "agent_label": label, "delegated_by": me,
-        "question": question, "step_id": step_id, "at": agent_events.now_iso(),
+        "question": question + reference_suffix, "step_id": step_id, "at": agent_events.now_iso(),
     })
     ok = False
     parent_id = cancellation.current_request_id()
@@ -335,7 +386,7 @@ def call(
         cancellation.link(parent_id, child_id)
     try:
         arguments: dict[str, Any] = {
-            "question": question,
+            "question": forwarded_question + reference_suffix,
             "history": [],
             "request_id": child_id,
             "depth": depth + 1,

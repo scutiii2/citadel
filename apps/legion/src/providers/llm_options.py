@@ -89,15 +89,19 @@ class LlmOptions:
                 kwargs["reasoning"] = {"effort": self._effort(effort)}
         return kwargs
 
-    def drop_rejected(self, message: str, model: str, effort: str | None = None) -> bool:
-        """True when `message` (a 400's text) names an option we sent; that
-        option is then never sent again to that model (other models still get
-        it). False = not ours, re-raise."""
+    def drop_rejected(self, message: str, model: str, sent: dict[str, Any]) -> bool:
+        """Retry if the rejection names an option sent on this request."""
+        carried = {
+            "temperature": "temperature" in sent or "temperature" in sent.get("extra_body", {}),
+            "reasoning": "reasoning" in sent or "output_config" in sent,
+        }
         text = message.lower()
-        for option in self._sent(model, effort):
-            if any(marker in text for marker in _MARKERS[option]):
-                self._dropped.add((model, option))
-                _log.warning("agent %s: model %s rejected %s; no longer sending it to it", self._agent_id, model, option)
+        for option, markers in _MARKERS.items():
+            if carried[option] and any(marker in text for marker in markers):
+                key = (model, option)
+                if key not in self._dropped:
+                    self._dropped.add(key)
+                    _log.warning("agent %s: model %s rejected %s; omitting it from future requests", self._agent_id, model, option)
                 return True
         return False
 
