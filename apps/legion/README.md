@@ -936,3 +936,4 @@ HTTP 200 with dependency addresses and states (`configured`, `reachable`,
 | 1005 | `DEP_ERROR` | Maybe |
 
 Legion stops a repeated call with the same arguments when its previous failure was non-retryable.
+Read-only built-in polling tools may repeat identical calls, subject to the turn's other limits.

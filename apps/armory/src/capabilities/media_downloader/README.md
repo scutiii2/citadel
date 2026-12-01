@@ -19,7 +19,7 @@ handled by yt-dlp; gallery-dl discovers photo URLs only.
 | --- | --- | --- |
 | `tool_media_probe` | Inspect public media and its unblocked download options | Public HTTP(S) |
 | `tool_media_download` | Queue a download and return a job id immediately | Public HTTP(S), local FFmpeg |
-| `tool_media_status` | Poll your job and get a fresh signed link | Local queue |
+| `tool_media_status` | Wait up to 20 seconds for your job, then return its status and a fresh signed link when available | Local queue |
 | `tool_media_listFiles` | List your unexpired files with fresh signed links | Local store |
 | `tool_media_package` | Create a group, add/remove media, or start its locked ZIP download | Public HTTP(S), local queue/store |
 | `tool_media_packages` | List groups or inspect package items, failures and fresh ZIP links | Local queue/store |
