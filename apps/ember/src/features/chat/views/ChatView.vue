@@ -54,6 +54,9 @@ const {
   liveSteps,
   livePlans,
   busy,
+  queued,
+  queuePaused,
+  queueing,
   caveman,
   independent,
   plan,
@@ -174,6 +177,14 @@ function onChatDrop(event: DragEvent): void {
 /** A question ember_api did not take (no entry agent, limit reached ...) goes
  * back into the box, as typed, along with its files. */
 async function onSend(question: string): Promise<void> {
+  if (chat.queueing) {
+    // The box empties after this event; a message the queue refused goes back into it then.
+    if (!chat.queueMessage(question)) {
+      await nextTick();
+      input.value?.restore(question);
+    }
+    return;
+  }
   if (retry.active.value && !question.startsWith("/")) {
     if (!(await retry.resend(question, chat.send))) input.value?.restore(question);
     return;
@@ -213,8 +224,8 @@ function runBuiltin(command: BuiltinCommand): boolean {
 
 function runCommandForm(text: string): void {
   closeCommandForm();
-  // An answer is still being written: leave the command ready to send.
-  if (busy.value) {
+  // An answer is still being written, or messages wait for it: leave the command ready to send.
+  if (busy.value || queueing.value) {
     input.value?.setDraft(text);
     return;
   }
@@ -520,6 +531,12 @@ useChatShortcuts({
           ref="input"
           :conversation-id="activeId"
           :busy="busy"
+          :queueing="queueing"
+          :queued="queued"
+          :queue-paused="queuePaused"
+          :retrying="retry.active.value"
+          @unqueue="chat.removeQueued"
+          @send-queued="chat.sendQueuedNow"
           :commands="commands"
           :history="history"
           :suggestion="suggestion"

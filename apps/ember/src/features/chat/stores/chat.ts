@@ -42,6 +42,7 @@ import { toolTitle } from "../../../utils/tools/toolTitles";
 import { triageAnswerText, triageQuestionText } from "../utils/triageMessage";
 import { readStored, writeStored } from "../../../utils/browser/storage";
 import { useAuthStore } from "../../../stores/auth";
+import { createMessageQueues, MAX_QUEUED } from "./messageQueue";
 
 const TITLE_MAX_CHARS = 60;
 // While a chat other than the open one is still being answered, the list is
@@ -188,6 +189,9 @@ export const useChatStore = defineStore("chat", () => {
   const agentText = ref<Record<string, string>>({}); // a delegated agent's streamed text, by stepKey(that agent, delegate step id)
   const liveStepIndex = new Map<string, number>(); // by stepKey: two agents may reuse a step id
   const starting = ref(false); // question sent, turn not confirmed yet
+  let startingId: string | null = null; // the chat that question is in
+  // Messages typed while an answer was being written.
+  const queues = createMessageQueues();
   // "Terse replies": asks ai_agent for short answers. Remembered per account.
   const caveman = ref(false);
   // "Independent prompts": each question is sent without the chat's earlier messages. Remembered per account.
@@ -273,6 +277,12 @@ export const useChatStore = defineStore("chat", () => {
   const messages = computed<ChatMessage[]>(() => active.value?.messages ?? []);
   /** The open chat is being answered (or its question is on its way). */
   const busy = computed(() => starting.value || active.value?.running === true);
+  /** The open chat's waiting messages, oldest first. */
+  const queued = computed(() => queues.items(activeId.value));
+  const queuePaused = computed(() => queues.isPaused(activeId.value));
+  /** A new message of the open chat joins its queue: an answer is being written, or earlier
+   * messages are still about to go out. */
+  const queueing = computed(() => activeId.value !== null && (busy.value || queues.isWaiting(activeId.value)));
   /** Newest activity first, for the sidebar. */
   const sortedConversations = computed(() =>
     [...conversations.value].sort((a, b) => b.updatedAt - a.updatedAt),
@@ -480,6 +490,7 @@ export const useChatStore = defineStore("chat", () => {
       activeId.value = null;
       jumpIndex.value = null;
       conversations.value = [];
+      queues.clear();
       listReady.value = false;
       setSearch("");
       caveman.value = accountId !== null && readStored(cavemanKey(accountId)) === "1";
@@ -707,11 +718,16 @@ export const useChatStore = defineStore("chat", () => {
         const conversation = find(id);
         if (conversation) conversation.running = false;
         if (watcher === controller) unfollow();
+        // Only an answer lets the next queued message go out by itself.
+        if (!answered) queues.pause(id);
         await loadChat(id);
-        if (answered && activeId.value === id) void fetchSuggestion(id);
+        if (!answered || started !== generation) return;
+        if (queues.isWaiting(id)) await sendNextQueued(id);
+        else if (activeId.value === id) void fetchSuggestion(id);
       })
       .catch((err: unknown) => {
         if (started !== generation || controller.signal.aborted) return;
+        queues.pause(id);
         if (watcher === controller) unfollow();
         loadError.value = `Lost the live answer: ${errorMessage(err)}. Reopen the chat to see it.`;
       })
@@ -861,6 +877,7 @@ export const useChatStore = defineStore("chat", () => {
     conversation.messages =
       truncateTo === undefined ? [...previous, shown] : [...previous.slice(0, truncateTo), shown];
     starting.value = true;
+    startingId = id;
     const began = Date.now();
     clockStart.value = began;
     const started = generation;
@@ -898,13 +915,56 @@ export const useChatStore = defineStore("chat", () => {
       conversation.messages = previous;
       if (isNew) {
         conversations.value = conversations.value.filter((c) => c.id !== id);
+        queues.drop(id);
         if (activeId.value === id) activeId.value = null;
       }
       sendError.value = errorMessage(err);
       return false;
     } finally {
       starting.value = false;
+      startingId = null;
+      // Another chat was opened meanwhile: nothing there waits for this answer.
+      if (activeId.value !== null && activeId.value !== id) pauseIfIdle(activeId.value);
     }
+  }
+
+  // --- queued messages ------------------------------------------------------
+
+  /** Puts a message at the back of the open chat's queue. False when it was not taken. */
+  function queueMessage(question: string): boolean {
+    const id = activeId.value;
+    if (id === null || !question || !queueing.value) return false;
+    if (queues.add(id, question)) return true;
+    sendError.value = `The queue is full (${MAX_QUEUED} messages).`;
+    return false;
+  }
+
+  function removeQueued(itemId: number): void {
+    if (activeId.value !== null) queues.remove(activeId.value, itemId);
+  }
+
+  /** Sends chat `id`'s oldest queued message, never into another chat. */
+  async function sendNextQueued(id: string): Promise<void> {
+    if (activeId.value !== id) return queues.pause(id);
+    if (busy.value) return; // another turn is running: its answer sends the next one
+    const next = queues.takeNext(id);
+    if (!next) return;
+    const started = generation;
+    const sent = await send(next.question);
+    if (!sent && started === generation && find(id)) queues.putBack(id, next);
+  }
+
+  /** "Send now": unpauses the open chat's queue and, when it is idle, sends the oldest message. */
+  async function sendQueuedNow(): Promise<void> {
+    const id = activeId.value;
+    if (id === null || (!busy.value && (chatLoading.value || working.value))) return;
+    queues.resume(id);
+    await sendNextQueued(id);
+  }
+
+  /** A queue only goes out on its own behind a running answer; a chat without one waits for the user. */
+  function pauseIfIdle(id: string): void {
+    if (startingId !== id && !find(id)?.running) queues.pause(id);
   }
 
   /** Index of the open chat's last typed question when the chat ends with
@@ -992,6 +1052,8 @@ export const useChatStore = defineStore("chat", () => {
   async function stop(): Promise<void> {
     const conversation = active.value;
     if (!conversation?.running) return;
+    // At once: an answer that finishes before the cancel arrives must not send the next message.
+    queues.pause(conversation.id);
     try {
       await chatsClient.cancel(conversation.id);
     } catch (err) {
@@ -1064,6 +1126,7 @@ export const useChatStore = defineStore("chat", () => {
     activeId.value = id;
     scheduleBackgroundPoll();
     if (conversation.messagesLoaded === false || conversation.running) await loadChat(id);
+    pauseIfIdle(id);
     if (activeId.value === id && !find(id)?.running) void fetchSuggestion(id);
   }
 
@@ -1099,7 +1162,10 @@ export const useChatStore = defineStore("chat", () => {
     }
     conversations.value = conversations.value.filter((c) => !doomed.has(c.id));
     searchHits.value = searchHits.value.filter((h) => !doomed.has(h.id));
-    for (const id of doomed) clearAllowedTools(id);
+    for (const id of doomed) {
+      clearAllowedTools(id);
+      queues.drop(id);
+    }
   }
 
   /** Whether chat `id` is in this account's list. */
@@ -1296,6 +1362,7 @@ export const useChatStore = defineStore("chat", () => {
   function deleteAllChats(): void {
     unfollow();
     conversations.value = [];
+    queues.clear();
     searchHits.value = [];
     activeId.value = null;
     allowedTools.value = {};
@@ -1466,5 +1533,11 @@ export const useChatStore = defineStore("chat", () => {
     loadCommands,
     retrySave,
     reload: loadList,
+    queued,
+    queuePaused,
+    queueing,
+    queueMessage,
+    removeQueued,
+    sendQueuedNow,
   };
 });

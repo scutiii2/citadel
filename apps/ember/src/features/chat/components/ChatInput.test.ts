@@ -1326,3 +1326,69 @@ it("turns the message box border while an answer is written", () => {
   expect(mountInput({ busy: true }).get(".box").classes()).toContain("working");
   expect(mountInput().get(".box").classes()).not.toContain("working");
 });
+
+describe("queueing while an answer is written", () => {
+  const waiting = [{ id: 1, question: "first waiting" }, { id: 2, question: withAttachments("with a file", [{ filename: "a.txt", chars: 1, truncated: false, text: "x" }]) }];
+  const box = (wrapper: ReturnType<typeof mountInput>) => wrapper.find("textarea").element as HTMLTextAreaElement;
+  const enter = (wrapper: ReturnType<typeof mountInput>) => wrapper.find("textarea").trigger("keydown", { key: "Enter" });
+
+  it("Enter sends the message to the queue, empties the box and says so", async () => {
+    const wrapper = mountInput({ busy: true, queueing: true });
+    await wrapper.find("textarea").setValue("later");
+    await enter(wrapper);
+
+    expect(wrapper.emitted("send")).toEqual([["later"]]);
+    expect(box(wrapper).value).toBe("");
+    expect(wrapper.get(".queue-status").text()).toBe("Message queued. 1 waiting.");
+  });
+
+  it.each([
+    ["a slash command", { }, "/clear", "Slash commands"],
+    ["a retried question", { retrying: true }, "again", "retried question"],
+    ["a full queue", { queued: Array.from({ length: 10 }, (_, i) => ({ id: i, question: `q${i}` })) }, "more", "queue is full"],
+  ])("keeps %s in the box and says why", async (_name, props, typed, reason) => {
+    const wrapper = mountInput({ busy: true, queueing: true, ...props });
+    await wrapper.find("textarea").setValue(typed);
+    await wrapper.find("form").trigger("submit");
+
+    expect(wrapper.emitted("send")).toBeUndefined();
+    expect(box(wrapper).value).toBe(typed);
+    expect(wrapper.get(".queue-note").text()).toContain(reason);
+  });
+
+  it("shows Queue beside Stop only for a message that can wait", async () => {
+    const wrapper = mountInput({ busy: true, queueing: true });
+    expect(wrapper.find("button.queue").exists()).toBe(false);
+    expect(wrapper.find(".queue-slot").exists()).toBe(true);
+
+    await wrapper.find("textarea").setValue("later");
+    expect(wrapper.find("button.queue").attributes("aria-label")).toBe("Queue message");
+    expect(wrapper.find("button.stop").exists()).toBe(true);
+
+    await wrapper.find("textarea").setValue("/clear");
+    expect(wrapper.find("button.queue").exists()).toBe(false);
+  });
+
+  it("puts a waiting message back into an empty box, files included", async () => {
+    const wrapper = mountInput({ busy: true, queueing: true, queued: waiting });
+    expect(wrapper.get(".queued").text()).toContain("1 file");
+
+    await wrapper.findAll(".queued button.edit")[1]!.trigger("click");
+
+    expect(box(wrapper).value).toBe("with a file");
+    expect(wrapper.find(".attachments").text()).toContain("a.txt");
+    expect(wrapper.emitted("unqueue")).toEqual([[2]]);
+    expect(wrapper.find(".queued button.edit").attributes("disabled")).toBeDefined();
+  });
+
+  it("removes a message, and offers Send now only while paused", async () => {
+    const wrapper = mountInput({ queued: waiting });
+    expect(wrapper.find("button.send-now").exists()).toBe(false);
+    await wrapper.find(".queued button.remove").trigger("click");
+    expect(wrapper.emitted("unqueue")).toEqual([[1]]);
+
+    await wrapper.setProps({ queuePaused: true });
+    await wrapper.get("button.send-now").trigger("click");
+    expect(wrapper.emitted("sendQueued")).toHaveLength(1);
+  });
+});
