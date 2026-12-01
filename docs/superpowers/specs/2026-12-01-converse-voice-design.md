@@ -1,6 +1,6 @@
 # Converse voice page in Ember
 
-Status: draft for review (2026-12-01).
+Status: reviewed, with voice approval and server-side settings added (2026-12-01).
 
 ## Goal
 
@@ -13,9 +13,10 @@ Ember already has speech to text (Scribe), text to speech (Bard) and server-run 
 - The user holds a multi-turn conversation without touching the screen after pressing Start.
 - Speaking over a reply stops the reply, and the next utterance is answered.
 - A background task runs while the user keeps talking. Its result is announced at a natural pause, with a lead-in such as "Going back to your earlier question about ...".
-- The user can choose the conversation gateway. The page shows when another gateway answered.
+- The user can choose the conversation gateway and voice. Both are saved on the server. The page shows when another gateway answered.
+- The user approves or denies a tool by voice on the voice page.
 - Task results survive a page close and a Stronghold restart. Unannounced results are announced in the next voice session.
-- No permission or tool approval is weaker than in the chat page.
+- Permissions equal those of the chat page. A voice approval allows one tool run only. It does not identify the speaker (see Risks).
 
 ## Approach
 
@@ -52,14 +53,24 @@ An administrator adds a selectable gateway by adding it to this agent in Legion 
 
 ### 2. Stronghold: voice turns
 
-`TurnRequest` gets `voice: bool` and `gateway: str | None`. Portcullis passes both through.
+`TurnRequest` gets `voice: bool`. Portcullis passes it through. The gateway is not part of the request: Stronghold reads the account's saved voice settings.
 
 - A voice turn goes to the `converse` agent instead of the entry agent. If that agent is not running, the turn is refused with 503.
-- A voice turn sets `can_ask` and `can_elicit` to false.
+- A voice turn sends the saved gateway to `ask`. If the agent no longer lists that gateway, the turn uses the default order and shows a notice.
+- A voice turn sets `can_ask` and `can_elicit` to false. Tool approvals stay on.
 - The saved answer records `gateway`, the gateway that answered, taken from the agent's own usage row. `MessageIn` accepts the field.
 - Everything else is the normal turn: history, summarization, usage limits, approvals, cancel and events.
 
 A voice conversation is an ordinary saved chat. It appears in the chat list.
+
+**Voice settings.** Collection `voice_settings` holds one record per account:
+
+| Field | Meaning |
+|---|---|
+| `gateway` | Conversation gateway. Empty means the agent's default order. |
+| `voice` | Speech voice. Empty means the first installed voice. |
+
+A change applies from the next turn and on every device. Account deletion removes the record.
 
 ### 3. Stronghold: background tasks
 
@@ -113,8 +124,9 @@ Portcullis exposes these under `/api/voice` with the same login check as chat, a
 
 | Route | Does |
 |---|---|
-| `GET /voice` | `{ready, reason, gateways: [{id, label}]}` |
-| `GET /voice/tasks` | Recent task records, with the derived `waiting` status and any pending approval's `step_id` |
+| `GET /voice` | `{ready, reason, gateways: [{id, label}], settings: {gateway, voice}}` |
+| `PUT /voice/settings` | Saves `{gateway, voice}`. A gateway outside the agent's list is refused. |
+| `GET /voice/tasks` | Recent task records, with the derived `waiting` status and any pending approval (`step_id`, `tool`, `label`, `arguments`) |
 | `POST /voice/{chat_id}/announce` | Claims all `done` or `failed` tasks with `notice: pending` and starts the announcement turn. Returns `{task_ids, sequence}`, 204 when there is nothing, 409 when a turn is running. |
 | `POST /voice/tasks/ack` | `{task_ids}`: `claimed` becomes `delivered` |
 
@@ -138,6 +150,7 @@ Files under `apps/ember/src/features/voice/`:
 | `voiceDetector.ts` | Pure speech detection on 16 kHz PCM chunks: adaptive noise floor, onset, end of speech, pre-roll |
 | `sentenceChunker.ts` | Cuts streamed text into speakable sentences and strips Markdown (port of Converse's chunker) |
 | `speechQueue.ts` | Synthesizes one sentence ahead; pause, resume, stop |
+| `spokenDecision.ts` | Builds the spoken approval prompt; matches a transcript to allow, deny or no decision |
 | `voiceSession.ts` | The state machine. Microphone, transcription, turns and speech are injected. |
 | `useVoiceTasks.ts` | Polls tasks every 3 seconds while a session is active |
 | `VoiceView.vue` | The page |
@@ -148,10 +161,9 @@ Reuse:
 - `POST /api/attachments/dictate` with one WAV file per utterance. The streaming dictation socket is not used: one request is simpler, and the socket allows one stream per account.
 - `turnStream.ts` for turn events and reconnect.
 - `bardClient.speak` and the clip player in `useReadAloud.ts`. Move the player into a shared module.
-- The read-aloud voice setting; with none saved, use the first installed voice.
-- The existing approval card.
+- The existing approval route, `POST /api/chats/{id}/approvals`.
 
-States: `off`, `listening`, `hearing`, `transcribing`, `thinking`, `speaking`, `error`.
+States: `off`, `listening`, `hearing`, `transcribing`, `thinking`, `speaking`, `approving`, `error`.
 
 Starting defaults, to be tuned on real hardware:
 
@@ -163,7 +175,7 @@ Starting defaults, to be tuned on real hardware:
 | Longest utterance | 60 s |
 | Quiet time before an announcement | 1.5 s |
 
-Turn-taking:
+Turn-taking (these rules pause while the state is `approving`):
 
 1. Speech onset pauses playback.
 2. An empty transcript resumes playback. A cough does not cancel the reply.
@@ -171,17 +183,36 @@ Turn-taking:
 4. A cancelled task start does not cancel the task. Tasks are independent once started.
 5. On `token_reset`, the page drops unspoken sentences.
 
-Announcements: when a task is ready and the session has been quiet for 1.5 s, with no turn running and nothing playing, the page calls `announce`. It sends `ack` when the first audio of that reply starts. A task that needs approval is shown with its approval card, and the page speaks one fixed sentence, once per approval: "Your task *title* needs your approval on screen." Approval is by tap only, never by voice.
+Announcements: when a task is ready and the session has been quiet for 1.5 s, with no turn running and nothing playing, the page calls `announce`. It sends `ack` when the first audio of that reply starts. A pending task approval is asked at the same kind of pause, before any announcement (see section 6).
 
 Layout (follow `ember-frontend-design`):
 
 - Header: `PanelHelp`, then icon buttons for new conversation and settings.
 - Main: the current state as icon plus text, a microphone level, one Start or End button, an Interrupt button while speaking, and the transcript.
-- Tasks panel: title, status as icon plus text, a link that opens the task chat, and approval cards.
-- Settings drawer (`RecordDrawer`): gateway (`ToggleSwitch` choice), voice, and "interrupt by speaking" on or off. These are saved on this device per account and apply instantly.
+- Tasks panel: title, status as icon plus text, a link that opens the task chat, and the details of a pending approval.
+- Settings drawer (`RecordDrawer`): gateway and voice (`ToggleSwitch` choices), saved on the server. Each control stays pending until the server answers. "Interrupt by speaking" depends on the microphone and speakers, so this device saves it and it applies instantly.
 - When the answering gateway differs from the chosen one, show "Answered by *label*".
 
 Cleanup: End, leaving the page or signing out stops the microphone tracks, closes the audio context, aborts requests, stops playback and cancels the running voice turn. Background tasks keep running.
+
+### 6. Voice approval
+
+The voice page asks for approval by voice, for its own turns and for tasks. It has no approve or deny buttons. It shows the tool and its arguments as text. The chat page keeps its buttons, so the user can also decide a task in its task chat.
+
+- **Prompt.** The page builds it from the approval event with a fixed template, never from model text: "Approval needed for *task title*: *label*. *Arguments*. Say approve or deny." It reads up to 200 characters of arguments. If there are more, it adds "More details are on screen."
+- **Listening.** Only speech that starts after the prompt has finished playing counts. This stops the speaker from answering itself. The window is 15 s.
+- **Match.** The whole transcript, lower-cased and without punctuation, must equal one of the words below. No model judges the answer. Allow uses `approve`, not "yes", because transcription can invent short words from noise.
+
+| Decision | Accepted transcripts |
+|---|---|
+| allow | `approve`, `approved`, `i approve` |
+| deny | `deny`, `denied`, `no`, `cancel`, `stop` |
+
+- **Scope.** The decision goes to the `step_id` that was just read. Voice sends `allow` or `deny`, never `always`. The page asks one approval at a time.
+- **Confirmation.** The page says "Approved" or "Denied". If the step is no longer waiting, it says so.
+- **No decision in a voice turn.** The page repeats the prompt once. After a second miss it denies the step. Any words heard then become the next question.
+- **No decision for a task.** The page handles any words heard as normal speech. It asks once more at the next quiet pause. After that, Legion's timeout declines the step unless the user decides in the task chat.
+- **Switches and failures.** Approval listening works when "interrupt by speaking" is off. If speech synthesis fails, the page shows the prompt as text and starts listening. Without an active session, voice decides nothing.
 
 ## Errors
 
@@ -211,14 +242,16 @@ Check the first item before building tasks. It decides whether the tool design w
 5. Windows app and mobile browsers: microphone permission, autoplay, and behaviour when hidden or locked.
 6. Scribe and Bard share local hardware with other local models.
 7. The light-tier model must start and read tasks reliably. Check with real calls on both Claude and GPT.
+8. Voice approval does not identify the speaker. Anyone in earshot, or recorded audio, can approve a waiting tool. Scribe's main-voice filter is not an identity check, and this design does not rely on it. Permissions and the administrator's forced approval still apply.
+9. Check that Scribe transcribes a single spoken "approve" or "deny" reliably.
 
 ## Build order and tests
 
 Each step works on its own. Run only the listed tests.
 
 1. **Gateway choice and agent** (Legion). `uv run pytest tests/test_gateway_choice.py` in `apps/legion`: order with a chosen gateway, rejected unknown value, light tier on the backup.
-2. **Voice turns** (Stronghold, Portcullis). `uv run pytest tests/test_voice_turns.py` in `apps/stronghold`: agent selection, gateway recorded. Portcullis: the nearest chat turn test file, for passing the fields through.
-3. **Voice loop** (Ember). `pnpm exec vitest run src/features/voice` and `pnpm exec vue-tsc -b` in `apps/ember`: detector, chunker, state machine with fakes.
+2. **Voice turns** (Stronghold, Portcullis). `uv run pytest tests/test_voice_turns.py` in `apps/stronghold`: agent selection, saved settings, unlisted gateway skipped, gateway recorded. Portcullis: the nearest chat turn test file, for passing `voice` through.
+3. **Voice loop** (Ember). `pnpm exec vitest run src/features/voice` and `pnpm exec vue-tsc -b` in `apps/ember`: detector, chunker, spoken decision, state machine with fakes, including approval.
 4. **Tasks** (Stronghold). `uv run pytest tests/test_voice_tasks.py`: ownership, fail-closed scope, inherited limits, capacity, restart, finish hook.
 5. **Announcements** (Stronghold, Portcullis, Ember). `uv run pytest tests/test_voice_announce.py` and the voice Vitest folder: atomic claim, expiry, ack, tools disabled, quiet-pause trigger.
 

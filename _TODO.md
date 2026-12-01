@@ -13,9 +13,9 @@ Deferred items — not scheduled, revisit when the trigger condition below is me
 - When a task completes, announce its result conversationally in any active voice conversation, even if the topic has changed. Wait for a natural pause, introduce the earlier request, and give a brief summary. Support follow-up questions or deferring the result. If several tasks complete, let the user choose which to hear. Keep unannounced results available when no voice session is active.
 - Verify light-tier delegation, context handoff, gateway fallback, microphone and playback behavior, interruption, and inference resource contention. Respect existing authentication, permissions and approval flows.
 
-**Spec**: `docs/superpowers/specs/2026-12-01-converse-voice-design.md` (draft for review). It records what the existing task execution, conversation access and gateway configuration already cover.
+**Spec**: `docs/superpowers/specs/2026-12-01-converse-voice-design.md` (reviewed). It records what the existing task execution, conversation access and gateway configuration already cover.
 
-**Revisit when**: user wants the voice page built. Review the spec first.
+**Revisit when**: user wants the voice page built. Write the implementation plan from the spec first.
 
 ## server_manager capability page (added 2026-10-06)
 
