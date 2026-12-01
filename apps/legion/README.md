@@ -766,6 +766,10 @@ Treasury. A saved server with the ID `stronghold` overrides the built-in address
 credentials go only to the Stronghold address registered in Treasury.
 Legion starts without Stronghold and retries the connection in the background.
 
+A server that restarted no longer knows Legion's session (`Session not found` or `Session terminated`). For every
+connection, Armory and Stronghold included, Legion then opens one new session and sends the call again; such a call
+never ran. After a closed connection it reconnects but does not repeat the call, because the tool may have run.
+
 Agents need `tools.allow: ["stronghold__*"]` or a matching individual tool entry
 to see and use stack tools. Stronghold supplies the optional `chat_id` argument
 of `ask`. Legion forwards it with the signed requester as Stronghold MCP call

@@ -30,7 +30,7 @@ from src.citadel_auth import resolved
 from src.tools.mcp_client import input_loop
 from src.tools.mcp_client.config import OriginRef, ServerConfig, load_servers_config
 from src.tools.mcp_client.schema import inline_refs
-from src.tools.mcp_client.transports import open_session
+from src.tools.mcp_client.transports import open_session, session_lost
 
 # "__" rather than "_": several servers this connects to (mcp_server's own
 # tools among them) already use single underscores as ordinary word
@@ -163,8 +163,23 @@ class McpClientRegistry:
         while True:
             session = self._sessions.get(server_id)
             if session is None or session in self._origin_errors:
-                await self._reconnect(server_id)
+                await self._replace(server_id, session)
             await asyncio.sleep(ORIGIN_COOLDOWN_SECONDS)
+
+    def _lock(self, server_id: str) -> asyncio.Lock:
+        return self._origin_locks.setdefault(server_id, asyncio.Lock())
+
+    async def _replace(self, server_id: str, dead: ClientSession | None) -> None:
+        """Open a new session in place of `dead`, unless another caller already did."""
+        async with self._lock(server_id):
+            if self._sessions.get(server_id) is not dead:
+                return
+            config = self._configs.get(server_id)
+            if config is not None and config.origins:
+                await self._drop_origin(server_id)
+                await self._connect_origins(config, self._eligible_origins(config) or list(config.origins))
+            else:
+                await self._reconnect(server_id)
 
     async def _reconnect(self, server_id: str) -> None:
         """Replace one dead upstream session using its startup config."""
@@ -421,6 +436,9 @@ class McpClientRegistry:
             await self._refresh_origin(config)
         elif separator and session is None:
             await self._recover_catalog_connections()
+        if separator and server_id not in self._sessions and server_id in self._origin_locks:
+            async with self._lock(server_id):  # another caller may be reconnecting it
+                pass
         session = self._sessions.get(server_id) if separator else None
         if session is None:
             raise KeyError(f"No tool named {name!r} on any connected server")
@@ -433,15 +451,18 @@ class McpClientRegistry:
                     on_progress(message)
 
             extra["progress_callback"] = progress_callback
-        if meta is not None and not origin_connection and (
-            server_id not in self._builtin_tasks or self._signed_builtins.get(server_id) is session
-        ):
-            extra["meta"] = meta
 
         async def call(on: Any) -> types.CallToolResult:
+            # Decided per session: a replacement may not be the signed internal peer.
+            signed = meta is not None and not origin_connection and (
+                server_id not in self._builtin_tasks or self._signed_builtins.get(server_id) is on
+            )
+            identity = {"meta": meta} if signed else {}
+
             async def send(**round_arguments: Any):
                 return await on.call_tool(
-                    upstream_name, arguments, read_timeout_seconds=CALL_TIMEOUT_SECONDS, **extra, **round_arguments
+                    upstream_name, arguments, read_timeout_seconds=CALL_TIMEOUT_SECONDS, **extra, **identity,
+                    **round_arguments
                 )
 
             if not input_loop.speaks_input(on):
@@ -450,39 +471,37 @@ class McpClientRegistry:
             label = config.label if config else server_id
             return await input_loop.call_with_input(send, partial(elicit, label, upstream_name) if elicit else None)
 
-        if origin_connection:
-            self._origin_calls[session] = self._origin_calls.get(session, 0) + 1
+        async def on_origin(on: ClientSession) -> types.CallToolResult:
+            self._origin_calls[on] = self._origin_calls.get(on, 0) + 1
             try:
-                return await call(session)
+                return await call(on)
             except Exception as error:
                 # The SDK can report a timeout after the transport closed on an HTTP refusal.
-                if is_connection_failure(self._origin_errors.get(session, error)):
-                    await self._fail_over(config, session)
+                if is_connection_failure(self._origin_errors.get(on, error)):
+                    await self._fail_over(config, on)
                 raise
             finally:
-                self._origin_calls[session] -= 1
-                if self._origin_calls[session] == 0:
-                    self._origin_calls.pop(session)
-                    retired = self._retired_origins.pop(session, None)
+                self._origin_calls[on] -= 1
+                if self._origin_calls[on] == 0:
+                    self._origin_calls.pop(on)
+                    retired = self._retired_origins.pop(on, None)
                     if retired is not None:
                         await retired.aclose()
 
+        run = on_origin if origin_connection else call
         try:
-            return await call(session)
+            return await run(session)
         except MCPError as error:
-            terminated = error.message == "Session terminated"
-            if not terminated and error.code != CONNECTION_CLOSED:
+            lost = session_lost(error)
+            # A failed origin was already handled by on_origin.
+            if not lost and (origin_connection or error.code != CONNECTION_CLOSED):
                 raise
-            if server_id in self._builtin_tasks:
-                # The SDK no longer raises transport errors to the owner task: mark it for _retry_builtin.
-                self._origin_errors[session] = error
+            await self._replace(server_id, session)
+            replacement = self._sessions.get(server_id)
+            # A closed connection may have run the tool already, so only a lost session is replayed.
+            if not lost or replacement is None:
                 raise
-            await self._reconnect(server_id)
-            recovered_session = self._sessions.get(server_id)
-            # A closed connection may have run the tool already, so only a terminated session is replayed.
-            if not terminated or recovered_session is None:
-                raise
-            return await call(recovered_session)
+            return await run(replacement)
 
     async def aclose(self) -> None:
         """Close every open connection. One server failing to close

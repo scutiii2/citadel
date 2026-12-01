@@ -48,6 +48,39 @@ def test_call_tool_reconnects_once_after_a_terminated_session(monkeypatch):
     assert reconnects == ["main"]
 
 
+@pytest.mark.parametrize("server_id,builtin", [("main", False), ("stronghold", True)])
+def test_calls_to_a_restarted_server_share_one_reconnect(monkeypatch, server_id, builtin):
+    """The server answers "Session not found" after a restart; every waiting call is sent again."""
+    class Restarted:
+        async def call_tool(self, name, arguments, read_timeout_seconds):
+            await asyncio.sleep(0)
+            raise MCPError(INVALID_REQUEST, "Session not found")
+
+    registry = McpClientRegistry()
+    registry._sessions[server_id] = Restarted()
+    if builtin:
+        registry._builtin_tasks[server_id] = None
+    reconnects = []
+
+    async def reconnect(name):
+        reconnects.append(name)
+        registry._sessions.pop(name)
+        await asyncio.sleep(0.01)  # no session while the new one opens
+        registry._sessions[name] = _Session(result="recovered")
+
+    monkeypatch.setattr(registry, "_reconnect", reconnect)
+
+    async def scenario():
+        first = asyncio.create_task(registry.call_tool(f"{server_id}__tool", {}))
+        second = asyncio.create_task(registry.call_tool(f"{server_id}__tool", {}))
+        await asyncio.sleep(0.005)
+        late = registry.call_tool(f"{server_id}__tool", {})  # arrives during the reconnect
+        return await asyncio.gather(first, second, late)
+
+    assert asyncio.run(scenario()) == ["recovered"] * 3
+    assert reconnects == [server_id]
+
+
 def test_a_closed_connection_reconnects_without_replaying_the_call(monkeypatch):
     registry = McpClientRegistry()
     registry._sessions["main"] = _Session(error=MCPError(CONNECTION_CLOSED, "Connection closed"))
