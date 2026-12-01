@@ -240,12 +240,16 @@ async def run_chat(
             result.delegated_tool_calls = delegated_tools
             return result
         if getattr(spec, "role", None) == "architect":
-            from src.agents.roles.architect import pipeline
+            from src.agents.roles.architect import pipeline, registry
 
-            model = model_tiers.resolve("heavy", model_tiers.own_tiers(), MODEL, spec.id).model
+            def on_tier(tier):
+                model = model_tiers.resolve(tier, model_tiers.own_tiers(), MODEL, spec.id).model
+                return lambda text: _PROVIDER_MODULE.run_interpret(text, model)
+
+            assembly_tier = getattr(registry.KINDS.get(spec.kind), "assembly_tier", "heavy")
             if tool_filter.REVIEW_RESERVED in tool_filter.blocked():
                 spec = dataclasses.replace(spec, workers=tuple(worker for worker in spec.workers if worker != "reviewer"))
-            result = await pipeline.run(spec, question, lambda text: _PROVIDER_MODULE.run_interpret(text, model),
+            result = await pipeline.run(spec, question, on_tier("heavy"), assemble=on_tier(assembly_tier),
                                         request_id=request_id, depth=depth, delegated_by=delegated_by, on_event=on_event)
             delegation.record_usage(result.delegated_usage)
             result.delegated_usage = delegated_usage

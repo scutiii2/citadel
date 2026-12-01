@@ -46,6 +46,7 @@ def _check(request_id: str) -> None:
 
 
 async def run(spec: AgentSpec, brief: str, complete: Callable[[str], ChatResult], *,
+              assemble: Callable[[str], ChatResult] | None = None,
               request_id: str | None = None, depth: int = 0, delegated_by: str | None = None,
               on_event: OnEvent | None = None) -> ChatResult:
     handler = registry.KINDS.get(spec.kind)
@@ -57,11 +58,11 @@ async def run(spec: AgentSpec, brief: str, complete: Callable[[str], ChatResult]
     usage, usage_token = delegation.bind_usage()
     completions = []
 
-    async def interpret(prompt: str) -> ChatResult:
+    async def interpret(prompt: str, completion: Callable[[str], ChatResult] = complete) -> ChatResult:
         _check(request_id)
         def finish() -> ChatResult:
             started = agent_events.now_iso()
-            result = complete(prompt)
+            result = completion(prompt)
             row = {**usage_log.own_row(result, agent_id=spec.id, agent_label=spec.label,
                      gateway=spec.effective_gateway(), started_at=started, finished_at=agent_events.now_iso(),
                      delegated_by=delegated_by, model_tier=result.model_tier), "request_id": request_id, "depth": depth}
@@ -145,7 +146,7 @@ async def run(spec: AgentSpec, brief: str, complete: Callable[[str], ChatResult]
             if getattr(handler, "single_passthrough", False) and only and only.status == "done":
                 assembled, response, valid = completions[-1], only.output, True
             else:
-                assembled = await interpret(handler.assemble_prompt(brief, planned, results))
+                assembled = await interpret(handler.assemble_prompt(brief, planned, results), assemble or complete)
                 response, valid = handler.review_assembly(assembled.response, planned, brief, results)
             missing = [f"{key} ({result.status}{': ' + result.error if result.error else ''})"
                        for key, result in results.items() if result.status != "done"]

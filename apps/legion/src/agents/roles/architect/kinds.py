@@ -39,8 +39,10 @@ class ReviewArchitect(TaskArchitect):
 class WritingArchitect(TaskArchitect):
     single_passthrough = False
     check_figures = False
+    # Joining prose needs no heavy model, and the heavy tier's join nearly used up the whole plan step.
+    assembly_tier = "standard"
     guidance = (
-        "For a long text: one outline unit with no dependencies, then one unit per section that depends only on "
+        "For a long text:one outline unit with no dependencies, then one unit per section that depends only on "
         "the outline, so sections run in parallel. A short text is one unit. "
     )
 
