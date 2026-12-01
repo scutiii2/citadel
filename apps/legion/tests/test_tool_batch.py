@@ -159,6 +159,41 @@ def test_the_guard_stops_the_round_before_any_tool_runs():
     assert ran == [] and used == []
 
 
+def test_polling_builtin_repeats_but_non_polling_stops(monkeypatch):
+    from types import SimpleNamespace
+    from src.tools.mcp_client import mcp_upstream
+
+    def tool(name, polls, read_only=True):
+        return SimpleNamespace(name=name, meta={"polls": polls},
+                               annotations=SimpleNamespace(read_only_hint=read_only))
+    tools = [tool("main__poll", True), tool("main__ordinary", False),
+             tool("main__write", True, False), tool("main__extension__poll", True),
+             tool("private__poll", True), tool("other__poll", True)]
+    monkeypatch.setattr(mcp_upstream, "_read_only_builtins", frozenset())
+    monkeypatch.setattr(mcp_upstream, "_polling_builtins", frozenset())
+    mcp_upstream._remember_read_only(tools)
+    assert mcp_upstream.is_polling_builtin("main__poll")
+    assert all(not mcp_upstream.is_polling_builtin(t.name) for t in tools[1:])
+    runner, _, records = make_round(lambda *args: "running")
+    for i in range(5):
+        asyncio.run(runner.run([Call(str(i), "main__poll", {"job_id": "j"})]))
+    assert len(records) == 5
+    runner, _, _ = make_round(lambda *args: "running")
+    for i in range(2):
+        asyncio.run(runner.run([Call(str(i), "main__ordinary", {})]))
+    with pytest.raises(TurnStopped, match="repeated the same arguments"):
+        asyncio.run(runner.run([Call("2", "main__ordinary", {})]))
+
+
+def test_non_retryable_failure_stops_polling(monkeypatch):
+    monkeypatch.setattr(tool_batch, "is_polling_builtin", lambda name: True)
+    runner, _, _ = make_round(lambda *args: NumberedFailureText("[1004] DEP_AUTH_REJECTED treasury rejected the service token"))
+    call = Call("1", "main__poll", {"job_id": "j"})
+    asyncio.run(runner.run([call]))
+    with pytest.raises(TurnStopped, match="1004"):
+        asyncio.run(runner.run([call]))
+
+
 def test_a_tool_that_reports_an_error_ends_its_step_as_failed_without_feeding_the_guard():
     lookalike = "[1004] DEP_AUTH_REJECTED treasury rejected the service token"
 

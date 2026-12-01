@@ -51,6 +51,7 @@ client = SyncMcpClient(resolve_origin=catalog.outside_origin)
 # The built-in mcp_server tools (agent-facing names, "main__<tool>") that declare readOnlyHint, from
 # the last list_tools(). A new frozenset each time, so a reader never sees a half-built one.
 _read_only_builtins: frozenset[str] = frozenset()
+_polling_builtins: frozenset[str] = frozenset()
 
 # Sessions to the users' own MCP servers (see src/private_extensions/); they
 # live on the same connection loop as `client`.
@@ -166,7 +167,7 @@ def own_only(tools: list[Any]) -> list[Any]:
 
 
 def _remember_read_only(tools: list[Any]) -> None:
-    global _read_only_builtins
+    global _read_only_builtins, _polling_builtins
     _read_only_builtins = frozenset(
         tool.name
         for tool in tools
@@ -175,6 +176,15 @@ def _remember_read_only(tools: list[Any]) -> None:
         and (annotations := getattr(tool, "annotations", None)) is not None
         and annotations.read_only_hint is True
     )
+    _polling_builtins = frozenset(
+        tool.name for tool in tools
+        if tool.name in _read_only_builtins and (getattr(tool, "meta", None) or {}).get("polls") is True
+    )
+
+
+def is_polling_builtin(name: str) -> bool:
+    """True only for read-only built-in tools that declare polling."""
+    return name in _polling_builtins
 
 
 def is_read_only_builtin(name: str) -> bool:

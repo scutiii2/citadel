@@ -1,6 +1,7 @@
 """Typed, protocol-independent operations on the process-owned download runtime."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import shutil
 
@@ -14,6 +15,7 @@ from src.services.untrusted import fenced_and_capped
 from src.capabilities.media_downloader.utils.media_downloads import get_runtime
 
 logger = logging.getLogger(__name__)
+STATUS_WAIT_SECONDS = 20
 
 
 def caller() -> Caller:
@@ -61,6 +63,12 @@ class MediaDesk:
     def status(self, job_id: str) -> StatusToolResult:
         owner = caller()
         async def operation(service):
+            job = service.get_job(owner, job_id)
+            if not job.finished:
+                try:
+                    await asyncio.wait_for(service.wait(job), timeout=STATUS_WAIT_SECONDS)
+                except TimeoutError:
+                    pass
             result = service.job_status(owner, job_id)
             if result.file:
                 result.file.name = _text(result.file.name)

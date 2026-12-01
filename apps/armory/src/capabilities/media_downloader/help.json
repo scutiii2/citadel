@@ -1,5 +1,5 @@
 {
-  "summary": "Probe and download public media, or collect links in draft groups and start locked ZIP packages. Account-scoped files expire automatically; tools return immediately.",
+  "summary": "Probe and download public media, or collect links in draft groups and start locked ZIP packages. Account-scoped files expire automatically; status waits up to 20 seconds for completion.",
   "tools": [
     {
       "name": "tool_media_probe",
@@ -19,7 +19,7 @@
     },
     {
       "name": "tool_media_status",
-      "purpose": "Poll your job and get a fresh signed link",
+      "purpose": "Wait up to 20 seconds for your job and get its status and a fresh signed link when available",
       "connection": "Local queue",
       "commands": [
         "status"

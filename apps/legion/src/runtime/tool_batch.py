@@ -21,7 +21,7 @@ from src.citadel_auth.failure import Code, parse as parse_failure
 from src.providers.base_provider import OnEvent, ToolCallRecord, dispatch_with_progress, step_event
 from src.providers.turn_guard import TurnGuard
 from src.runtime import approvals, counters, questions, run_tools, tool_batch_settings
-from src.tools.mcp_client.mcp_upstream import FailedToolText, NumberedFailureText, is_read_only_builtin
+from src.tools.mcp_client.mcp_upstream import FailedToolText, NumberedFailureText, is_polling_builtin, is_read_only_builtin
 
 NOT_CONFIGURED_HINT = (
     "This is not set up on the server, so new arguments will fail too. Do not call this tool again in this "
@@ -72,7 +72,7 @@ class ToolRound:
         self.settings = tool_batch_settings.current()  # an edit on the Tuning page applies from the next round
         # The guard sees the calls in order before anything runs, so a stopped turn starts no tool.
         for call in calls:
-            self.guard.check_call(call.name, call.arguments)
+            self.guard.check_call(call.name, call.arguments, polling=is_polling_builtin(call.name))
         outcomes: list[Outcome] = []
         index = 0
         while index < len(calls):

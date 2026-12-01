@@ -28,6 +28,7 @@ from tests.media_downloader.conftest import public_resolver
 def native(settings, fake_extractor, monkeypatch):
     runtime = media_downloads.MediaRuntime(settings, extractor=fake_extractor, policy=UrlPolicy(public_resolver), max_caller_downloads=1)
     monkeypatch.setattr(domain, "get_runtime", lambda: runtime)
+    monkeypatch.setattr(domain, "STATUS_WAIT_SECONDS", 0.05)
     monkeypatch.setattr(domain.shutil, "which", lambda name: "/mock/ffmpeg")
     monkeypatch.setattr(domain, "settings", replace(domain.settings, host="127.0.0.1"))
     token = identity_context._uid.set("alice-id")
@@ -123,6 +124,48 @@ def test_job_returns_before_download_finishes_and_accounts_are_isolated(native, 
         assert domain.desk.status(job_id).file.file_id == result.file.file_id
     finally:
         identity_context._username.reset(username)
+
+
+def test_status_waits_until_job_finishes(native, fake_extractor, monkeypatch):
+    fake_extractor.hold = threading.Event()
+    monkeypatch.setattr(domain, "STATUS_WAIT_SECONDS", 3)
+    job_id = domain.desk.download("https://example.com/v", "720p").job_id
+    timer = threading.Timer(0.1, fake_extractor.hold.set)
+    timer.start()
+    try:
+        assert domain.desk.status(job_id).state == "done"
+    finally:
+        timer.join()
+
+
+def test_status_timeout_leaves_job_running_and_cleans_waiter(native, fake_extractor, monkeypatch):
+    fake_extractor.hold = threading.Event()
+    job_id = domain.desk.download("https://example.com/v", "720p").job_id
+    assert domain.desk.status(job_id).state != "done"
+    owner = domain.caller()
+    async def inspect(service):
+        job = service.get_job(owner, job_id)
+        assert not job.finished and not job.cancel_event.is_set()
+        assert not job._changed._waiters
+    native.call(inspect)
+    monkeypatch.setattr(domain, "STATUS_WAIT_SECONDS", 3)
+    fake_extractor.hold.set()
+    assert domain.desk.status(job_id).state == "done"
+
+
+def test_foreign_status_does_not_wait(native, fake_extractor, monkeypatch):
+    fake_extractor.hold = threading.Event()
+    job_id = domain.desk.download("https://example.com/v", "720p").job_id
+    async def forbid_wait(service):
+        monkeypatch.setattr(service, "wait", lambda job: pytest.fail("must not wait for foreign job"))
+    native.call(forbid_wait)
+    token = identity_context._uid.set("bob-id")
+    try:
+        with pytest.raises(DownloaderError):
+            domain.desk.status(job_id)
+    finally:
+        identity_context._uid.reset(token)
+        fake_extractor.hold.set()
 
 
 def test_close_cancels_jobs_and_stops_loop(native, fake_extractor):

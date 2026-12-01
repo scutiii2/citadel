@@ -77,13 +77,13 @@ class TurnGuard:
         elif key == self._last_call:
             self._last_call = None
 
-    def check_call(self, name: str, arguments: Any) -> None:
+    def check_call(self, name: str, arguments: Any, *, polling: bool = False) -> None:
         key = self._call_key(name, arguments)
         if key in self._failures:
             raise TurnStopped(self._failures[key], "non-retryable tool failure")
         self._repetitions = self._repetitions + 1 if key == self._last_call else 1
         self._last_call = key
-        if self._repetitions >= 3:
+        if self._repetitions >= 3 and not polling:
             raise TurnStopped(f"Stopped: tool '{name}' repeated the same arguments three times without progress.", "repeated tool call")
 
     def time_message(self) -> str:
