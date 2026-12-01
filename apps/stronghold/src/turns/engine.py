@@ -20,7 +20,7 @@ import logging
 import traceback
 import uuid
 from collections import deque
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Coroutine
 from dataclasses import dataclass, field, replace
 from itertools import count
 from time import monotonic
@@ -47,6 +47,8 @@ TERMINAL = ("final", "error")
 # folded into Turn.text instead, so this bounds memory, not answer length.
 EVENT_BUFFER = 256
 HEARTBEAT_SECONDS = 15.0
+# How long a stopped answer is still awaited in the background, to record its usage.
+STOP_GRACE_SECONDS = 120.0
 # How much of an answer the chat-turn log keeps.
 TRACE_RESPONSE_MAX = 4000
 # How much of each tool step's result is saved on the answer (chat_app's
@@ -226,6 +228,8 @@ class Turn:
     condition: asyncio.Condition = field(default_factory=asyncio.Condition)
     cancel_requested: bool = False
     asking: bool = False
+    stop_overdue: asyncio.Event = field(default_factory=asyncio.Event)
+    finishing: bool = False  # the answer is being saved: only one ending per turn
     task: asyncio.Task | None = None
     finished_at: float | None = None
     requester_token: str = field(default="", repr=False)
@@ -357,6 +361,7 @@ class TurnRegistry:
         self._requester_refresh, self._keyring = requester_refresh, keyring
         self._turns: dict[tuple[str, str], Turn] = {}
         self._sequences = count(1)
+        self._background: set[asyncio.Task] = set()  # stopped answers and stop requests still running
 
     # --- queries -------------------------------------------------------------
 
@@ -393,19 +398,47 @@ class TurnRegistry:
         return turn
 
     async def cancel(self, owner: str, chat_id: str) -> bool:
-        """Cooperative, like chat_app: ai_agent stops at its next round and
-        the turn ends with whatever had streamed."""
+        """Ends the turn for the user at once, with whatever had streamed. The
+        agent is told to stop in the background: it may be slow, restarted or
+        frozen. Its late answer is not saved, but its usage is still recorded."""
         turn = self.get(owner, chat_id)
         if turn is None or turn.status != "running" or turn.cancel_requested:
             return False
         turn.cancel_requested = True
-        await self._publish(turn, {"type": "cancelling"})
+        self._keep(turn.task)
         if turn.asking:
-            try:
-                await self._gateway.cancel(turn.agent.url, turn.caller, turn.request_id)
-            except AgentCallError as error:
-                logger.warning("cancel of turn %s failed: %s", turn.request_id, error)
+            asyncio.get_running_loop().call_later(STOP_GRACE_SECONDS, turn.stop_overdue.set)
+            self._keep(asyncio.create_task(self._stop_agent(turn), name=f"stop {chat_id}"))
+        await self._publish(turn, {"type": "cancelling"})
+        if not turn.finishing:  # else the answer arrived first and is being saved
+            await self._end_stopped(turn)
         return True
+
+    def _keep(self, task: asyncio.Task) -> None:
+        """Holds a background task until it ends: its turn may be replaced by the chat's next one."""
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+
+    async def _stop_agent(self, turn: Turn) -> None:
+        try:
+            await _unless_overdue(
+                turn.stop_overdue, self._gateway.cancel(turn.agent.url, turn.caller, turn.request_id))
+        except AgentCallError as error:
+            logger.warning("cancel of turn %s failed: %s", turn.request_id, error)
+
+    async def _end_stopped(self, turn: Turn) -> None:
+        # Nothing may be left looking as if it still runs or waits for the user.
+        for kind, pending in (("approval", turn.pending_approvals), ("question", turn.pending_questions),
+                              ("elicitation", turn.pending_elicitations)):
+            for item_id in list(pending):
+                await self._publish(turn, {"type": f"{kind}_resolved", "id": item_id, "outcome": "cancelled"})
+        for step in [step for step in turn.steps if step["ok"] is None]:
+            agent = {"agent_id": step["agent_id"]} if "agent_id" in step else {}
+            await self._publish(turn, {"type": "step_end", "id": step["id"], **agent, "ok": False, "result": "Stopped."})
+        content = f"{turn.text}\n\n⏹️ Cancelled." if turn.text else "⏹️ Cancelled."
+        message = {"role": "assistant", "content": content, "agent": turn.agent.id,
+                   "duration_s": round(monotonic() - turn.started_at, 1)}
+        await self._finish(turn, message, status="cancelled", error=None, cancelled=True)
 
     def pending_approval(self, owner: str, chat_id: str, step_id: str) -> dict[str, Any] | None:
         """The tool run of this step that is waiting for an answer, if any."""
@@ -477,6 +510,7 @@ class TurnRegistry:
 
     async def shutdown(self) -> None:
         tasks = [t.task for t in self._turns.values() if t.task and not t.task.done()]
+        tasks = list({*tasks, *self._background})
         for task in tasks:
             task.cancel()
         if tasks:
@@ -523,6 +557,8 @@ class TurnRegistry:
         """Adds one event; a terminal one also sets the final status, under
         the same lock, so no watcher sees "finished" without the event."""
         async with turn.condition:
+            if turn.status != "running":
+                return  # a stopped answer still winding down
             turn.sequence = next(self._sequences)
             kind = event.get("type")
             if kind == "token":
@@ -638,6 +674,8 @@ class TurnRegistry:
         async def on_event(event: dict[str, Any]) -> None:
             if is_private_memory_tool(event.get("tool")):
                 turn.stack_tool_used = True
+            if turn.cancel_requested:
+                return
             if event.get("type") in (
                 "token", "token_reset", "step_start", "step_progress", "step_end", "usage",
                 "approval_request", "approval_resolved", "question_request", "question_resolved",
@@ -656,7 +694,7 @@ class TurnRegistry:
 
         turn.asking = True
         try:
-            result = await self._gateway.ask(
+            result = await _unless_overdue(turn.stop_overdue, self._gateway.ask(
                 turn.agent.url,
                 replace(turn.caller, chat_id=turn.chat_id),
                 question=question,
@@ -675,7 +713,7 @@ class TurnRegistry:
                 exact_context=turn.options.exact_context,
                 private_extensions=list(turn.options.private_extensions) or None,
                 limits=dict(turn.options.limits) or None,
-            )
+            ))
         except AgentCallError as error:
             message = "The answer could not be completed." if turn.stack_tool_used else str(error)
             await self._logs.error(turn.owner, "chat.answer", f"{turn.agent.id}: {message}")
@@ -683,6 +721,8 @@ class TurnRegistry:
             return
         finally:
             turn.asking = False
+        if result is None:
+            return  # stopped, and the agent never answered: cancel() already ended the turn
 
         calls = result.get("tool_calls")
         if isinstance(calls, list) and any(
@@ -790,6 +830,8 @@ class TurnRegistry:
         for result in outcome.results:
             await self._record_usage(turn, "summary", result)
         history = [*outcome.messages, *earlier[cut:]]
+        if turn.cancel_requested:  # Stop saved its answer, and a new question may follow: do not overwrite them
+            return earlier
         try:
             await self._chats.replace_messages(turn.owner, turn.chat_id, [*history, question])
         except ChatNotFound:
@@ -816,7 +858,11 @@ class TurnRegistry:
         cancelled: bool = False,
     ) -> None:
         """Appends the answer to the chat as it is now (it may have been
-        renamed, or deleted, meanwhile), then ends the turn for watchers."""
+        renamed, or deleted, meanwhile), then ends the turn for watchers.
+        Only the first ending counts."""
+        if turn.finishing:
+            return
+        turn.finishing = True
         message = answer if isinstance(answer, dict) else {"role": "assistant", "content": answer}
         message = {**message, "at": message_time()}
         if turn.steps:
@@ -830,6 +876,9 @@ class TurnRegistry:
             )
         except ChatNotFound:
             pass  # deleted while the answer was running
+        except asyncio.CancelledError:
+            turn.finishing = False  # shutdown cut the save short: _run saves what there is
+            raise
         except Exception as save_error:
             if turn.stack_tool_used:
                 logger.warning("Saving turn %s failed: %s", turn.request_id, type(save_error).__name__)
@@ -867,6 +916,20 @@ class TurnRegistry:
             json.dumps(details, ensure_ascii=False, indent=2),
             json.dumps(turn.trace_prompts, ensure_ascii=False) if turn.trace_prompts and not turn.stack_tool_used else None,
         )
+
+
+async def _unless_overdue(overdue: asyncio.Event, call: Coroutine[Any, Any, dict[str, Any]]) -> dict[str, Any] | None:
+    """`call`'s result, or None once `overdue` is set first. A given-up call is cancelled but not awaited:
+    closing a session to a lost agent can hang just as the call did."""
+    task = asyncio.ensure_future(call)
+    waiter = asyncio.ensure_future(overdue.wait())
+    try:
+        await asyncio.wait({task, waiter}, return_when=asyncio.FIRST_COMPLETED)
+        return task.result() if task.done() else None
+    finally:
+        waiter.cancel()
+        task.cancel()  # does nothing to a finished call
+        task.add_done_callback(lambda done: done.cancelled() or done.exception())
 
 
 def _clip_prompt(messages: Any) -> dict[str, Any]:

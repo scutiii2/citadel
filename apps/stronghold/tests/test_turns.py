@@ -3,6 +3,7 @@
 from __future__ import annotations
 from tests.auth_helpers import identity, IdentityHeaders
 
+import asyncio
 import json
 import re
 import threading
@@ -212,6 +213,34 @@ def test_cancel_keeps_what_streamed(client: TestClient, agent: TurnAgent) -> Non
     assert stream[-1]["type"] == "final" and stream[-1]["cancelled"] is True
     assert chat(client, chat_id)["messages"][1]["content"].startswith("Hello!")
     assert client.post(f"/turns/{chat_id}/cancel").json() == {"cancelled": False}
+
+
+def test_cancel_ends_the_turn_at_once_even_if_the_agent_is_stuck(
+    client: TestClient, agent: TurnAgent, monkeypatch,
+) -> None:
+    async def stuck(url, caller, request_id):  # neither the stop nor the answer ever returns
+        await asyncio.Event().wait()
+
+    agent.hold = True
+    monkeypatch.setattr(agent, "cancel", stuck)
+    chat_id = new_id()
+    start(client, chat_id)
+    wait_until(lambda: agent.gate is not None)
+    assert client.post(f"/turns/{chat_id}/cancel").json() == {"cancelled": True}
+    assert running(client) == []
+    stream = events(client, chat_id)
+    assert stream[-1]["type"] == "final" and stream[-1]["cancelled"] is True
+    saved = chat(client, chat_id)["messages"]
+    assert saved[1]["content"] == "Hello!\n\n⏹️ Cancelled."
+
+    # The next question runs while the old answer is still open; the old one adds nothing when it ends.
+    agent.hold = False
+    assert start(client, chat_id, "again").status_code == 202
+    events(client, chat_id)
+    agent.release()
+    wait_until(lambda: len(client.get("/usage/records").json()) == 2)  # the late answer's tokens still count
+    assert [m["content"] for m in chat(client, chat_id)["messages"]] == [
+        saved[0]["content"], saved[1]["content"], "again", "Hello!"]
 
 
 def test_discarding_a_running_chat_stops_it(client: TestClient, agent: TurnAgent) -> None:
