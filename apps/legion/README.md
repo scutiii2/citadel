@@ -257,6 +257,9 @@ A rejected plan is logged with the validation error, not the reply.
 Architects plan and assemble on their gateway's `heavy` tier. A `writing` architect assembles on the `standard` tier,
 because a heavy join can use up most of the plan step's time limit.
 
+`mail-secrets` (port 29625) handles password, PIN, TOTP generation and email.
+It permits `tool_gen_*` for generating secrets, `tool_email_sendEmail` and `tool_email_replyEmail` for email, and `stronghold__tool_ticket_createTicket` for ticket filing.
+
 `mathematician` (port 29620) handles standalone mathematical questions through
 Armory's `tool_math_*` tools: equations, units, matrices, calculus, and repeated
 formulas. Its answers retain verification, completeness, assumptions and domain

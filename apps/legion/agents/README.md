@@ -52,6 +52,7 @@ attached-table formulas and reads the requester’s token usage with
 independently and is offered only the tools listed in `reviewer.json`.
 Armory's Mathematics capability must be enabled for math tools to be offered.
 
+`mail-secrets.json` is a specialist on port 29625 that handles password/PIN/TOTP generation and email sending/replying.
 `transcriber.json` is a tool-free, non-delegable helper on port 29630 that writes
 down attached audio for the other agents (see "Attached audio" in the Legion README).
 
