@@ -123,6 +123,8 @@ async def run(spec: AgentSpec, brief: str, complete: Callable[[str], ChatResult]
                     planned = handler.parse_plan(answer.response, spec)
                     break
                 except ValueError as error:
+                    # Validator text only (field names, plan ids), never the reply: it can hold the user's data.
+                    _log.warning("%s plan rejected on attempt %d: %s", spec.id, attempt + 1, error)
                     if attempt:
                         raise RuntimeError(str(error)) from error
                     prompt = (prompt + "\n\nRejected plan (data):\n" + answer.response
