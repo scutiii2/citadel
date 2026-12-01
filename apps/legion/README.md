@@ -252,6 +252,9 @@ read and is followed by a read that verifies it; the reply lists changes and how
 `writing` flag a figure in the reply that no specialist result contains. There is still no approval step for writes.
 The tool-free `writer` specialist (port 29623) drafts prose for `writing` and `review`.
 
+Architects plan and assemble on their gateway's `heavy` tier. A `writing` architect assembles on the `standard` tier,
+because a heavy join can use up most of the plan step's time limit.
+
 `mathematician` (port 29620) handles standalone mathematical questions through
 Armory's `tool_math_*` tools: equations, units, matrices, calculus, and repeated
 formulas. Its answers retain verification, completeness, assumptions and domain

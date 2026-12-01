@@ -308,6 +308,23 @@ def test_agent_config_uses_provider_one_shot_and_returns_per_call_usage(monkeypa
     assert reply["total_tokens"] == 30 and models == ["combo/heavy"] * 2
 
 
+def test_writing_architect_plans_heavy_and_assembles_standard(monkeypatch, spec):
+    prompts, models = [], []
+    sections = json.dumps({"units": [
+        {"id": key, "agent": "writer", "spec": f"Write {key}.", "depends_on": needs, "effect": "read",
+         "tier_hint": "standard"} for key, needs in (("outline", []), ("section", ["outline"]))]})
+    replies = completion_sequence([sections, "Joined text"], prompts)
+    def complete(text, model=None):
+        models.append(model)
+        return replies(text)
+    monkeypatch.setattr(agent_spec, "_current", replace(spec, kind="writing", workers=("writer",)))
+    monkeypatch.setattr(agent_config._PROVIDER_MODULE, "run_interpret", complete)
+    monkeypatch.setattr(delegation, "call", lambda *args: "Section text")
+    result = asyncio.run(agent_config.run_chat("Write a handover", [], depth=1))
+    assert result.response == "Joined text"
+    assert models == ["combo/heavy", "combo/standard"]
+
+
 def test_cancellation_interrupts_one_shot_wait_and_late_usage_is_logged(monkeypatch, spec, tmp_path):
     started, release = threading.Event(), threading.Event()
     def complete(prompt):
