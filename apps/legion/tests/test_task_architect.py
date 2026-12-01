@@ -134,6 +134,15 @@ def test_kind_rules_accept_a_good_plan_and_refuse_a_bad_one(spec, kind, workers,
         handler.parse_plan(plan(*bad), current)
 
 
+def test_a_rejected_plan_logs_its_reason(spec, caplog):
+    current = kind_spec(spec, "writing", "mathematician")
+    bad = plan(unit("o"), unit("s", depends_on=["o"]), unit("email", depends_on=["s"]))
+    good = plan(unit("o"), unit("s", depends_on=["o"]))
+    result, prompts = run(current, [bad, good, "Joined"], lambda *a, **k: "text")
+    assert result.response == "Joined" and "Plan no other units" in prompts[0]
+    assert "task-architect plan rejected on attempt 1: a long text needs one outline unit" in caplog.text
+
+
 def test_review_architect_accepts_answer_without_reserved_reviewer(spec):
     from src.runtime import tool_filter
     current = kind_spec(spec, "review", "mathematician")

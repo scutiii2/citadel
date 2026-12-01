@@ -44,6 +44,9 @@ class WritingArchitect(TaskArchitect):
     guidance = (
         "For a long text:one outline unit with no dependencies, then one unit per section that depends only on "
         "the outline, so sections run in parallel. A short text is one unit. "
+        "Plan no other units: no unit may depend on a section. Put a change to one section, such as shortening it, "
+        "in that section's spec. Joining, changes across sections and a covering message are done when the final "
+        "reply is written, so they get no unit. "
     )
 
     def check_plan(self, units: list[Unit]) -> None:

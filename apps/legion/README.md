@@ -252,6 +252,8 @@ read and is followed by a read that verifies it; the reply lists changes and how
 `writing` flag a figure in the reply that no specialist result contains. There is still no approval step for writes.
 The tool-free `writer` specialist (port 29623) drafts prose for `writing` and `review`.
 
+A rejected plan is logged with the validation error, not the reply.
+
 Architects plan and assemble on their gateway's `heavy` tier. A `writing` architect assembles on the `standard` tier,
 because a heavy join can use up most of the plan step's time limit.
 
