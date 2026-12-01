@@ -795,6 +795,8 @@ def main() -> None:
         role_info = {"kind": SPEC.kind, "workers": list(SPEC.workers)}
     decision = agent_config.PROVIDER_ID == "decision"
     router = SPEC.internal_role == "router"
+    if decision and not router:
+        role_info["provider"] = agent_config.PROVIDER_ID  # architects must write its steps as JSON
 
     def register_agent() -> None:
         agent_registry.register(

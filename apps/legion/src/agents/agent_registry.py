@@ -149,7 +149,7 @@ def register(
     tiers: list[dict[str, str]] | None = None, efforts: list[str] | None = None,
     tool_allow: list[str] | None = None, delegable: bool = True,
     decision: dict | None = None,
-    kind: str | None = None, workers: list[str] | None = None,
+    kind: str | None = None, workers: list[str] | None = None, provider: str | None = None,
 ) -> None:
     """Upserts this instance's own entry into the registry file, so no
     manual edit is needed to learn about a newly-started instance. Call once at startup, before
@@ -161,7 +161,8 @@ def register(
     tiers is this agent's allowed model tiers (model_tiers.as_records); an orchestrator offers them when delegating. It is stored only when non-empty.
     efforts is the reasoning efforts it accepts from a delegator (reasoning_effort.own_efforts); likewise stored only when non-empty.
     tool_allow is its tools.allow globs, so an orchestrator can leave it out of the roster while none of its tools exist; likewise stored only when non-empty.
-    delegable False keeps it out of every orchestrator's roster; stored only when False."""
+    delegable False keeps it out of every orchestrator's roster; stored only when False.
+    provider is stored only for "decision": an architect must write such a worker's step as JSON."""
     record: dict[str, Any] = {
         "id": agent_id, "label": label, "url": url,
         "entry": entry, "role": role, "focus": focus,
@@ -174,6 +175,8 @@ def register(
         record["tool_allow"] = list(tool_allow)
     if not delegable:
         record["delegable"] = False
+    if provider == "decision":
+        record["provider"] = provider
     if role == "router":
         record["decision"] = decision or {}
     if role == "architect":

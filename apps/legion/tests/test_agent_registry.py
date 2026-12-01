@@ -364,3 +364,15 @@ def test_register_publishes_tiers_only_when_there_are_some(monkeypatch, tmp_path
     records = {a["id"]: a for a in json.loads(config_path.read_text(encoding="utf-8"))["agents"]}
     assert records["calc"]["tiers"] == tiers
     assert "tiers" not in records["plain"]
+
+
+def test_register_marks_only_a_decision_agent_with_its_provider(tmp_path, monkeypatch):
+    monkeypatch.setattr(agent_registry, "_CONFIG_PATH", tmp_path / "agent_registry.json")
+
+    agent_registry.register("triage-assistant", "Triage", "http://x/mcp", provider="decision")
+    agent_registry.register("writer", "Writer", "http://y/mcp")
+
+    assert agent_registry.get_agent("triage-assistant")["provider"] == "decision"
+    assert "provider" not in agent_registry.get_agent("writer")
+    monkeypatch.undo()
+    agent_registry.reload()

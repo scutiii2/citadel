@@ -243,3 +243,44 @@ def test_only_analyst_units_with_nothing_between_them_merge(spec, units, expecte
     planned = TaskArchitect().parse_plan(plan(*units), replace(spec, workers=("data-analyst", "researcher")))
     assert {u.id: u.depends_on for u in planned.units} == expected
     assert all(u.needs_body_of == u.depends_on for u in planned.units)
+
+
+QUESTION = {"text": "App crashes on login",
+            "questions": {"urgency": {"type": "score", "instructions": "How urgent?", "criteria": ["low", "high"]}}}
+
+
+@pytest.fixture
+def triage(spec, monkeypatch):
+    entries = {"triage-assistant": {"focus": "Send the question as JSON.", "provider": "decision"},
+               "mathematician": {"focus": "math"}}
+    monkeypatch.setattr(agent_registry, "get_agent", entries.get)
+    monkeypatch.setattr(agent_registry, "reload", lambda: None)
+    return replace(spec, workers=("mathematician", "triage-assistant"))
+
+
+@pytest.mark.parametrize("written", [QUESTION, json.dumps(QUESTION)], ids=["object", "text"])
+def test_a_decision_step_reaches_the_worker_as_json_text(triage, written):
+    received = []
+    def worker(agent_id, question, depth, model_tier=None, reasoning_effort=None):
+        received.append(question)
+        return "urgency: high"
+    result, prompts = run(triage, [plan(unit(agent="triage-assistant", spec=written))], worker)
+    assert result.status == "done"
+    assert [json.loads(question) for question in received] == [QUESTION]
+    assert "Decision workers (triage-assistant) read only JSON" in prompts[0]
+
+
+def test_a_prose_decision_step_is_rejected_and_rewritten_before_anything_runs(triage):
+    received = []
+    def worker(agent_id, question, depth, model_tier=None, reasoning_effort=None):
+        received.append(question)
+        return "urgency: high"
+    prose = unit(agent="triage-assistant", spec="Classify: App crashes on login")
+    result, prompts = run(triage, [plan(prose), plan(unit(agent="triage-assistant", spec=QUESTION))], worker)
+    assert result.status == "done" and len(received) == 1
+    assert "units[0].spec: Invalid decision request: the question must be JSON" in prompts[1]
+
+
+def test_an_object_spec_stays_invalid_for_other_workers(triage):
+    with pytest.raises(ValueError, match=r"units\[0\].spec must be a non-empty string"):
+        TaskArchitect().parse_plan(plan(unit(spec=QUESTION)), triage)
