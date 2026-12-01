@@ -17,6 +17,8 @@ def test_focus_names_the_abilities_planners_must_find():
     focus = {row["id"]: row.get("focus", "") for row in _shipped()}
     assert "voices" in focus["shared-extensions"] and "probe" in focus["shared-extensions"]
     assert "crawl" in focus["researcher"]
+    assert "password" in focus["mail-secrets"].lower()
+    assert "email" in focus["mail-secrets"].lower()
 
 
 def test_shipped_catalog_fits_without_dropping_a_line():
