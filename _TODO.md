@@ -2,6 +2,21 @@
 
 Deferred items — not scheduled, revisit when the trigger condition below is met.
 
+## Converse voice page in Ember (added 2026-12-01)
+
+**Context**: Bring Converse's pseudo-duplex conversation experience into a native Ember page. Reuse Ember's existing STT, TTS and Legion-backed conversation features rather than duplicating the standalone Converse pipeline. Use Converse as a reference for turn-taking and interruption.
+
+- Coordinate continuous listening, speech detection, transcription, thinking, audio playback, interruption, errors and session cleanup. Stopping speech playback must allow the user to continue naturally.
+- Run the live conversation agent through Legion using a selectable gateway. Default to the Claude light tier, with the GPT light tier as fallback; persist the selection and indicate when fallback is used. Check existing gateway support and the cross-provider fallback item below.
+- Let the conversation agent delegate work asynchronously through Legion while the voice conversation continues. Background tasks select their own appropriate model and gateway; the conversation gateway selection does not constrain them.
+- Give each task its own conversation containing its details. Keep a lightweight task index with status and a link to that conversation, and allow authorized access to relevant task conversations without loading every task's full history into the voice agent's context. Persist task state and results across restarts.
+- When a task completes, announce its result conversationally in any active voice conversation, even if the topic has changed. Wait for a natural pause, introduce the earlier request, and give a brief summary. Support follow-up questions or deferring the result. If several tasks complete, let the user choose which to hear. Keep unannounced results available when no voice session is active.
+- Verify light-tier delegation, context handoff, gateway fallback, microphone and playback behavior, interruption, and inference resource contention. Respect existing authentication, permissions and approval flows.
+
+**Spec**: `docs/superpowers/specs/2026-12-01-converse-voice-design.md` (draft for review). It records what the existing task execution, conversation access and gateway configuration already cover.
+
+**Revisit when**: user wants the voice page built. Review the spec first.
+
 ## server_manager capability page (added 2026-10-06)
 
 **Context**: Capability pages are built (spec: `docs/superpowers/specs/2026-10-06-capability-pages-design.md`); only `generator` has a `gui/page.json`. `server_manager` (start, stop, restart, list Docker apps on the host; fetch an app's log) is the other built-in capability. Skipped for now.
