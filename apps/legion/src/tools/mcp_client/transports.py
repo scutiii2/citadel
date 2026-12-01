@@ -33,6 +33,14 @@ from src.citadel_auth import resolved
 # Citadel's own servers stay on the handshake-era protocol; every other connection is probed.
 _INTERNAL_IDS = frozenset({"main", "stronghold"})
 
+# How a server answers for a session it no longer knows (after a restart, for one).
+_LOST_SESSION = frozenset({"Session terminated", "Session not found"})
+
+
+def session_lost(error: MCPError) -> bool:
+    """Whether the server refused the request because it does not know the session. Such a request never ran."""
+    return error.message in _LOST_SESSION
+
 
 class AuthResolutionError(RuntimeError):
     """Raised when a server's auth block names something not actually

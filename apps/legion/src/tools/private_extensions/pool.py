@@ -30,7 +30,7 @@ from mcp_types import CONNECTION_CLOSED
 from mcp_types.version import LATEST_HANDSHAKE_VERSION
 
 from src.tools.mcp_client import input_loop
-from src.tools.mcp_client.transports import open_negotiated
+from src.tools.mcp_client.transports import open_negotiated, session_lost
 from src.tools.private_extensions.guard import guarded_client_factory
 from src.tools.private_extensions.spec import PrivateSpec
 
@@ -170,7 +170,7 @@ class PrivateSessionPool:
                 # Dead connection: forget it, but never replay a call that may have run.
                 await self.drop(account, spec)
                 raise
-            if "Session terminated" not in str(error):
+            if not session_lost(error):
                 raise
         # The server dropped the session: one fresh one, one retry.
         await self.drop(account, spec)
