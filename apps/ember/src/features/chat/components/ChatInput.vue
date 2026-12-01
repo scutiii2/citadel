@@ -12,6 +12,8 @@ import { paramSuggestions } from "../utils/commandParams";
 import { appendToDraft, filterTemplates, preview, templateQuery } from "../utils/templates";
 import { fieldsFromSchema, type ToolField } from "../../../utils/tools/toolSchema";
 import ComposerImage from "./ComposerImage.vue";
+import QueuedMessages from "./QueuedMessages.vue";
+import { MAX_QUEUED, type QueuedMessage } from "../stores/messageQueue";
 import TemplatePicker from "./TemplatePicker.vue";
 import { growToContent } from "../../../utils/browser/autoGrow";
 import { useOutsideClose } from "../../../composables/useOutsideClose";
@@ -24,8 +26,10 @@ let listModule: Promise<typeof import("./ListComposer.vue")> | undefined;
 const loadListComposer = () => listModule ??= import("./ListComposer.vue");
 const ListComposer = defineAsyncComponent(loadListComposer);
 
-// busy: a turn is running - Send becomes Stop. commands: slash commands to
-// suggest while "/..." is being typed (empty without tools.view).
+// busy: a turn is running - Send becomes Stop. queueing: a sent message waits
+// in the chat's queue (`queued`, `queuePaused`) instead of going out now.
+// retrying: the box holds a retried question, which cannot wait there.
+// commands: slash commands to suggest while "/..." is being typed (empty without tools.view).
 // history: the questions asked in this chat, oldest first. ↑ in an empty box
 // brings them back one at a time, ↓ goes forward again.
 // templates: the account's saved prompts, for the picker button and for
@@ -34,6 +38,10 @@ const ListComposer = defineAsyncComponent(loadListComposer);
 const props = withDefaults(
   defineProps<{
     busy: boolean;
+    queueing?: boolean;
+    queued?: QueuedMessage[];
+    queuePaused?: boolean;
+    retrying?: boolean;
     conversationId?: string | null;
     commands?: CommandInfo[];
     history?: string[];
@@ -44,7 +52,7 @@ const props = withDefaults(
     suggestion?: string | null;
     independent?: boolean;
   }>(),
-  { commands: () => [], history: () => [], templates: () => [], templatesLoading: false, templatesError: "", suggestion: null, independent: false },
+  { queued: () => [], commands: () => [], history: () => [], templates: () => [], templatesLoading: false, templatesError: "", suggestion: null, independent: false },
 );
 // suggestion: the predicted next question. It is the placeholder while the box
 // is empty; Tab on the empty box takes it (suggestionUsed), and it can be edited.
@@ -56,6 +64,8 @@ const props = withDefaults(
 const emit = defineEmits<{
   send: [question: string];
   stop: [];
+  unqueue: [id: number];
+  sendQueued: [];
   form: [command: CommandInfo];
   templatesNeeded: [];
   manageTemplates: [draft: string];
@@ -417,14 +427,43 @@ function autoGrow(): void {
   growToContent(textarea.value);
 }
 
+/** Why the typed message cannot wait in the queue; "" when it can. */
+function queueRefusal(): string {
+  if (isCommand.value) return "Slash commands can be sent after the answer.";
+  if (props.retrying) return "A retried question can be sent after the answer.";
+  if (props.queued.length >= MAX_QUEUED) return `The queue is full (${MAX_QUEUED} messages). Remove one or wait.`;
+  return "";
+}
+const queueNote = ref("");
+const queueAnnouncement = ref("");
+watch([draft, () => props.queueing], () => (queueNote.value = ""));
+const queueable = computed(() => canSend.value && !isCommand.value && !props.retrying);
+const canEditQueued = computed(() => !draftLocked.value && draft.value.trim() === "" && attachments.value.length === 0);
+
+function editQueued(item: QueuedMessage): void {
+  if (!isEmpty()) return;
+  restore(item.question);
+  emit("unqueue", item.id);
+}
+
+function removeQueued(id: number): void {
+  if (props.queued.length === 1) focus(); // the list goes away with its focused button
+  emit("unqueue", id);
+}
+
 function submit(): void {
-  if (!canSend.value || props.busy) return;
+  if (!canSend.value || (props.busy && !props.queueing)) return;
+  if (props.queueing) {
+    queueNote.value = queueRefusal();
+    if (queueNote.value) return;
+    queueAnnouncement.value = `Message queued. ${props.queued.length + 1} waiting.`;
+  }
   const typed = draft.value.trim();
   // Slash commands run a tool, not the agent: attachments wait for a question.
   const command = isCommand.value;
   const files = command ? [] : ready.value;
   emit("send", withAttachments(typed, files.map((a) => ({ filename: a.filename, chars: a.chars, truncated: a.truncated, text: a.text }))));
-  flights.value++;
+  if (!props.queueing) flights.value++;
   draft.value = "";
   recallIndex.value = null;
   if (!command) attachments.value = attachments.value.filter((a) => a.state !== "ready");
@@ -514,6 +553,8 @@ function onKeydown(event: KeyboardEvent): void {
     <p v-if="recallIndex !== null" class="recall" aria-live="polite">
       Earlier question {{ recallIndex + 1 }} of {{ history.length }} · ↑ older · ↓ newer
     </p>
+    <QueuedMessages v-if="queued.length" :items="queued" :paused="queuePaused === true" :busy="busy" :can-edit="canEditQueued"
+      @edit="editQueued" @remove="removeQueued" @send-now="emit('sendQueued')" />
     <span :id="messageLabelId" class="message-label">Message</span>
     <div :class="['box', { working: busy, dragging, 'draft-locked': draftLocked }]">
       <input ref="fileInput" type="file" multiple hidden @change="onPick" />
@@ -633,13 +674,21 @@ function onKeydown(event: KeyboardEvent): void {
             <path d="M12 7v5l3 2M4.5 7.5A9 9 0 1 1 3 12M3 4v4h4M3 3l18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
         </button>
+        <!-- Its room is held while messages can queue, so typing never moves Stop or resizes the box. -->
+        <span v-if="busy && queueing" class="queue-slot">
+          <button v-if="queueable" type="submit" class="queue" aria-label="Queue message" title="Queue message (Enter)">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <path d="M4 6h12M4 12h12M4 18h7M18 15v6M15 18h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+            </svg>
+          </button>
+        </span>
         <span class="send-slot">
           <button v-if="busy" type="button" class="round stop" title="Stop (Esc)" @click="emit('stop')">
             <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
               <rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" />
             </svg>
           </button>
-          <button v-else type="submit" class="round send" :title="reading ? 'Reading attachments …' : 'Send'" :disabled="!canSend">
+          <button v-else type="submit" class="round send" :title="reading ? 'Reading attachments …' : queueing ? 'Queue message' : 'Send'" :disabled="!canSend">
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
               <path
                 d="M12 19V5M5 12l7-7 7 7"
@@ -660,7 +709,9 @@ function onKeydown(event: KeyboardEvent): void {
     </div>
     <p v-if="dictationError || connectionNotice" class="dictation-error" role="alert">{{ dictationError || connectionNotice }}</p>
     <p class="dictation-status sr-only" role="status">{{ dictationAnnouncement }}</p>
-    <p class="keys" :class="{ 'locked-hint': draftLocked }"><span v-if="draftLocked && liveMode" class="live-badge" :class="liveMode" data-testid="live-mode">{{ liveMode === 'live' ? 'Live' : liveMode === 'periodic' ? 'Updating every few seconds' : 'Transcribes on stop' }}</span> {{ draftLocked ? (liveStatus || 'Draft locked during dictation · Cancel to restore') : 'Enter to send · Shift+Enter for a new line or next list item' }}</p>
+    <p v-if="queueNote" class="queue-note" role="alert">{{ queueNote }}</p>
+    <p class="queue-status sr-only" role="status">{{ queueAnnouncement }}</p>
+    <p class="keys" :class="{ 'locked-hint': draftLocked }"><span v-if="draftLocked && liveMode" class="live-badge" :class="liveMode" data-testid="live-mode">{{ liveMode === 'live' ? 'Live' : liveMode === 'periodic' ? 'Updating every few seconds' : 'Transcribes on stop' }}</span> {{ draftLocked ? (liveStatus || 'Draft locked during dictation · Cancel to restore') : `Enter to ${queueing ? 'queue' : 'send'} · Shift+Enter for a new line or next list item` }}</p>
   </form>
 </template>
 
@@ -700,6 +751,11 @@ button.dictation.ending { color: var(--danger); }
 .dictation:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .dictation-error { margin: 6px 0 0; font-size: 0.85em; overflow-wrap: anywhere; }
 .dictation-error { color: var(--danger); }
+.queue-note { margin: 6px 0 0; font-size: 0.85em; text-align: center; color: var(--warning); }
+.queue-slot { display: grid; flex-shrink: 0; width: 34px; height: 34px; }
+.queue { display: grid; place-items: center; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-md); cursor: pointer; color: var(--text); background: transparent; }
+.queue:hover { background: var(--bg); }
+.queue:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tools.dictating .toolbox,
 .tools.dictating > :not(.toolbox):not(.send-slot) { visibility: hidden; }
 .tools.dictating .more-tools { display: grid; width: 44px; min-height: 44px; visibility: visible; }
@@ -986,7 +1042,11 @@ textarea {
   .composer { padding: 8px 12px; }
   .box { padding: 8px; border-radius: var(--radius-lg); --box-fill: var(--bg); }
   textarea { padding: 6px 4px; }
-  .tools { gap: 2px; margin-left: 0; }
+  /* One row, also with Queue beside Stop: the approval chip gives up room, not the buttons. */
+  .tools { flex-wrap: nowrap; gap: 2px; margin-left: 0; }
+  .tools :deep(.approval-picker) { min-width: 0; }
+  .tools :deep(.mode-chip .label) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tools :deep(.mode-chip svg) { flex: none; }
   .toolbox { position: static; display: block; }
   .attach.more-tools { display: grid; width: 44px; }
   .extra-tools { display: none; }
@@ -1013,12 +1073,13 @@ textarea {
     overflow-y: auto; scrollbar-gutter: stable;
   }
   .round { width: 44px; height: 44px; }
+  .queue-slot { width: 44px; height: 44px; }
   .attach { width: 44px; min-height: 44px; border-radius: var(--radius-md); }
   .keys, .recall { display: none; }
   .keys.locked-hint { position: absolute; bottom: 100%; left: 12px; right: 12px; margin: 0; font-size: 0.75em; }
   .tools :deep(.trigger), .tools :deep(.gear) { width: 44px; min-height: 44px; }
   .tools :deep(.mode-chip) { min-height: 44px; }
-  .tools :deep(.mode-chip) { max-width: 140px; }
+  .tools :deep(.mode-chip) { max-width: min(140px, 100%); min-width: 44px; overflow: hidden; }
   .tools :deep(.settings-menu), .tools :deep(.approval-picker) { position: static; }
   .tools :deep(.settings-menu .panel), .tools :deep(.approval-picker .menu) {
     left: 12px;
@@ -1031,6 +1092,12 @@ textarea {
     overscroll-behavior: contain;
   }
   .attach:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+}
+/* The narrowest phones, with Queue shown: the approval chip is its icon, its label kept for screen readers. */
+@media (max-width: 360px) {
+  .tools:has(.queue-slot) :deep(.mode-chip) { justify-content: center; }
+  .tools:has(.queue-slot) :deep(.mode-chip .label) { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  .tools:has(.queue-slot) :deep(.mode-chip .lock-icon) { display: none; }
 }
 @keyframes plane-fly {
   0% {
