@@ -22,6 +22,7 @@ import { bardClips } from "../../../utils/tools/bardAudio";
 import { fileDownloads } from "../../../utils/tools/fileDownloads";
 import { compactNumber } from "../../../utils/analytics/usageFormat";
 import BardAudio from "./BardAudio.vue";
+import MessageAction from "./MessageAction.vue";
 import ReadAloudButton from "./ReadAloudButton.vue";
 import ChatAttachment from "../../../components/content/ChatAttachment.vue";
 import AgentActivity from "./AgentActivity.vue";
@@ -88,7 +89,11 @@ const emit = defineEmits<{
   "save-prompt": [text: string];
   regenerate: [];
   retry: [index: number];
+  /** Put the command or triage question at `index` back in the message box (nothing is hidden). */
+  rerun: [index: number];
   branch: [index: number];
+  /** Continue from before the question at `index` in a new chat, with its text in the box. */
+  fork: [index: number];
   jumped: [];
   decide: [stepId: string, decision: ApprovalDecision];
   "answer-question": [stepId: string, answers: QuestionAnswer[]];
@@ -114,7 +119,7 @@ function isSavedPrompt(text: string): boolean {
 /** Typed text worth saving as a prompt: not empty, and not the stand-in text of a question that is only files. */
 function savableText(index: number): string {
   const part = userParts.value[index];
-  if (!part) return "";
+  if (!part) return props.messages[index]?.content.trim() ?? ""; // a command or triage question is plain text
   const text = part.text.trim();
   return part.attachments.length > 0 && text === FILE_ONLY_QUESTION ? "" : text;
 }
@@ -131,6 +136,17 @@ const dividers = computed(() => dayDividers(props.messages));
 const userParts = computed(() =>
   props.messages.map((m) => (m.role === "user" && !m.kind ? splitAttachments(m.content) : null)),
 );
+
+// A command or triage question is not hidden and replaced like a typed one: its Retry puts it back in the box,
+// and only the last question of the chat has it.
+const isQuestion = (m: ChatMessage): boolean => m.role === "user" && (!m.kind || m.kind === "command" || m.kind === "triage");
+/** The nearest question at or before `index`; -1 for none. */
+function questionOf(index: number): number {
+  let i = index;
+  while (i >= 0 && !isQuestion(props.messages[i]!)) i -= 1;
+  return i;
+}
+const lastQuestionIndex = computed(() => questionOf(props.messages.length - 1));
 
 const scroller = ref<HTMLElement | null>(null);
 const { hasNew, stickToBottom, flashIndex, onScroll, jumpToNew } = useMessageScroll(
@@ -159,19 +175,34 @@ const { hasNew, stickToBottom, flashIndex, onScroll, jumpToNew } = useMessageScr
           <h4>Summary of the earlier conversation</h4>
           <MarkdownContent :text="m.content" />
         </section>
-        <div v-else-if="(m.kind === 'command' || m.kind === 'triage') && m.role === 'user'" class="user-bubble command" :class="{ triage: m.kind === 'triage' }">{{ m.content }}</div>
-        <div v-else-if="m.kind === 'command' || m.kind === 'triage'" class="assistant command-reply">
+        <div v-else-if="(m.kind === 'command' || m.kind === 'triage') && m.role !== 'user'" class="assistant command-reply">
           <MarkdownContent class="command-result" :text="parseDownloads(m.content).text" />
           <DownloadCards :downloads="parseDownloads(m.content).downloads" />
           <div class="actions">
             <time v-if="m.at" class="stamp" :datetime="m.at" :title="fullTime(m.at)">{{ clockTime(m.at) }}</time>
+            <CopyButton :text="parseDownloads(m.content).text" label="Copy result" />
             <ReadAloudButton :text="parseDownloads(m.content).text" :scope="conversationId" />
+            <MessageAction
+              v-if="canChange && i === messages.length - 1 && questionOf(i) >= 0"
+              icon="retry"
+              title="Retry: put this command back in the message box"
+              aria-label="Retry command"
+              @click="emit('rerun', questionOf(i))"
+            />
+            <MessageAction
+              v-if="canChange && questionOf(i) >= 0"
+              icon="fork"
+              title="Fork: continue from before this command in a new chat"
+              aria-label="Fork from this result"
+              @click="emit('fork', questionOf(i))"
+            />
             <UsageChip :message="m" :agent-label="agentLabel(m)" />
           </div>
         </div>
         <!-- Only model output is rendered as markdown; the user's own text stays literal. -->
         <div v-else-if="m.role === 'user'" class="user-row">
-          <div class="user-bubble">
+          <div v-if="m.kind === 'command' || m.kind === 'triage'" class="user-bubble command" :class="{ triage: m.kind === 'triage' }">{{ m.content }}</div>
+          <div v-else class="user-bubble">
             <template v-if="userParts[i]?.text">{{ userParts[i]?.text }}</template>
             <ChatAttachment v-for="(a, j) in userParts[i]?.attachments ?? []" :key="j" :attachment="a" />
           </div>
@@ -185,25 +216,27 @@ const { hasNew, stickToBottom, flashIndex, onScroll, jumpToNew } = useMessageScr
               :title="isSavedPrompt(savableText(i)) ? 'Already one of your saved prompts' : 'Save as a prompt'"
               @click="emit('save-prompt', savableText(i))"
             />
-            <button
+            <MessageAction
               v-if="canChange && i === retryIndex"
-              type="button"
-              class="action"
+              icon="retry"
               title="Retry: put this question back in the message box"
               aria-label="Retry"
               @click="emit('retry', i)"
-            >
-              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-                <path
-                  d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
-            </button>
+            />
+            <MessageAction
+              v-else-if="canChange && m.kind && i === lastQuestionIndex"
+              icon="retry"
+              title="Retry: put this command back in the message box"
+              aria-label="Retry command"
+              @click="emit('rerun', i)"
+            />
+            <MessageAction
+              v-if="canChange"
+              icon="fork"
+              title="Fork: continue from before this question in a new chat"
+              aria-label="Fork from this question"
+              @click="emit('fork', i)"
+            />
           </div>
         </div>
         <div v-else class="assistant">

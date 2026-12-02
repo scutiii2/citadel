@@ -152,6 +152,25 @@ function startRetry(index: number): void {
   sendError.value = retry.start(index) ? "" : "Send or clear what is in the message box first, then retry.";
 }
 
+/** A command or triage question goes back in the box to run again; the chat is left as it is. */
+function rerunCommand(index: number): void {
+  const text = messages.value[index]?.content;
+  if (!text || !input.value) return;
+  if (!input.value.isEmpty()) sendError.value = "Send or clear what is in the message box first, then retry.";
+  else {
+    sendError.value = "";
+    input.value.restore(text);
+  }
+}
+
+/** A new chat that ends before this question, with the question in its box. */
+async function forkQuestion(index: number): Promise<void> {
+  const text = await chat.forkBefore(index);
+  if (text === null) return;
+  await nextTick();
+  input.value?.restore(text);
+}
+
 async function openCommandForm(command: CommandInfo): Promise<void> {
   const schema = await chat.commandSchema(command);
   if (!schema) return; // no parameters: the typed command runs as it is
@@ -521,6 +540,8 @@ useChatShortcuts({
         @regenerate="chat.regenerate"
         @branch="chat.branchFrom"
         @retry="startRetry"
+        @rerun="rerunCommand"
+        @fork="forkQuestion"
       />
       <div class="composer-area">
         <p v-if="retry.active.value" class="retrying" role="status">
