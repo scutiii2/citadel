@@ -198,11 +198,13 @@ async def protect_round(route: GatewayRoute, results: list[str]) -> SwitchInfo |
 
 def protect_text_sync(text: str) -> None:
     """`protect_turn` for a worker thread (the single-completion `interpret` path). Inside a running event loop the
-    turn's own check already ran, so this does nothing there."""
+    turn's own check already ran, so this does nothing there. The mark is set here, not inside `asyncio.run`: that
+    runs on a copy of the context, so a mark set there is lost when it returns."""
     try:
         asyncio.get_running_loop()
     except RuntimeError:
-        asyncio.run(protect_turn(text))
+        if not _confidential.get() and has_untrusted_gateway() and asyncio.run(is_confidential(text)):
+            mark("interpret")
 
 
 def _require(route: GatewayRoute) -> SwitchInfo | None:
