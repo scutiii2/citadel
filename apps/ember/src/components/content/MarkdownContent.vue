@@ -104,6 +104,8 @@ async function onClick(event: MouseEvent): Promise<void> {
 .markdown :deep(td) {
   padding: 6px 10px;
   border: 1px solid var(--border);
+  /* A column keeps the width of its longest word; only a word wider than the table breaks. */
+  overflow-wrap: break-word;
 }
 .markdown :deep(th) {
   background: var(--surface);
