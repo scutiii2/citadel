@@ -7,6 +7,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { ticketsClient } from "../../features/tickets/api/TicketsClient";
 import { RouterLink, useRoute } from "vue-router";
 import AccountMenu from "./AccountMenu.vue";
+import UsageMeter from "../../features/usage/components/UsageMeter.vue";
 import EmberLogo from "./EmberLogo.vue";
 import { usePolling } from "../../composables/time/usePolling";
 import { THEME_LABELS, useTheme } from "@citadel/ui";
@@ -168,8 +169,9 @@ const logout = useLogout();
     </nav>
 
     <div class="bottom">
+      <UsageMeter v-if="auth.account && canBrowse" :details-link="menuGroups.some((g) => g.some((p) => p.to === '/usage'))" />
       <AccountMenu
-        v-if="auth.account && !canBrowse"
+        v-if="auth.account"
         :username="auth.account.username"
         :email="auth.account.email"
         :groups="menuGroups"

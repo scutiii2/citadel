@@ -7,7 +7,7 @@ const report = {
   hourly: Array(24).fill(0), group_by: "agent", groups: [],
 };
 
-test("the header's usage ring sits beside the account button and opens the numbers", async ({ page }) => {
+test("the sidebar's usage ring sits above the account button and opens the numbers", async ({ page }) => {
   await installFakeApi(page, newState());
   // Registered after the fake API, so this answers first.
   await page.route("**/api/usage?**", (route) => route.fulfill({ json: {
@@ -18,11 +18,11 @@ test("the header's usage ring sits beside the account button and opens the numbe
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/chat");
 
-  const ring = page.locator(".app-header button.meter");
+  const ring = page.locator(".rail button.meter");
   await expect(ring).toHaveAttribute("aria-label", "Usage limits: last 6 hours 25%, last 7 days 62%");
-  const [ringBox, accountBox] = [await ring.boundingBox(), await page.locator(".app-header button.account").boundingBox()];
-  expect(ringBox!.x + ringBox!.width).toBeLessThanOrEqual(accountBox!.x);
-  expect(accountBox!.x - ringBox!.x - ringBox!.width).toBeLessThanOrEqual(8);
+  const [ringBox, accountBox] = [await ring.boundingBox(), await page.locator(".rail button.account").boundingBox()];
+  expect(ringBox!.y + ringBox!.height).toBeLessThanOrEqual(accountBox!.y);
+  expect(accountBox!.y - ringBox!.y - ringBox!.height).toBeLessThanOrEqual(8);
 
   await ring.click();
   const panel = page.locator(".usage-meter .panel");
