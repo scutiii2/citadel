@@ -1047,6 +1047,26 @@ export const useChatStore = defineStore("chat", () => {
     }
   }
 
+  /** Opens a new chat with what came before the question at `index` (or the question the command result at
+   * `index` belongs to) and returns that question's text for the message box; null when no chat was opened.
+   * A branch can only end on an answer, so it ends on the last answer before the question. */
+  async function forkBefore(index: number): Promise<string | null> {
+    const list = messages.value;
+    let question = index;
+    while (question >= 0 && list[question]?.role !== "user") question -= 1;
+    const text = list[question]?.content;
+    if (!text) return null;
+    let point = question - 1;
+    while (point >= 0 && (list[point]!.role !== "assistant" || list[point]!.kind)) point -= 1;
+    if (point < 0) {
+      newChat();
+      return text;
+    }
+    const source = activeId.value;
+    await branchFrom(point);
+    return activeId.value !== source ? text : null;
+  }
+
   /** Asks ember_api to stop the open chat's answer; the stream then ends
    * with whatever had arrived. */
   async function stop(): Promise<void> {
@@ -1467,6 +1487,7 @@ export const useChatStore = defineStore("chat", () => {
     retryIndex,
     regenerate,
     branchFrom,
+    forkBefore,
     stop,
     newChat,
     selectChat,

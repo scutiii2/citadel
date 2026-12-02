@@ -489,6 +489,28 @@ describe("branchFrom (fork a chat at an answer)", () => {
     expect(chat.sortedConversations.map((c) => c.id)).toEqual(["b1", "c1"]);
   });
 
+  it("forkBefore branches at the last answer before a question and returns the question", async () => {
+    client.branch.mockResolvedValue(branchOf("b1", FOUR.slice(0, 2)));
+    const chat = await openChat(FOUR);
+
+    await expect(chat.forkBefore(2)).resolves.toBe("q2");
+
+    expect(client.branch).toHaveBeenCalledExactlyOnceWith("c1", 1);
+    expect(chat.activeId).toBe("b1");
+  });
+
+  it("forkBefore of a first question opens an empty chat; of a refused branch returns null", async () => {
+    const chat = await openChat(FOUR);
+
+    await expect(chat.forkBefore(0)).resolves.toBe("q1");
+    expect(chat.activeId).toBeNull();
+
+    client.branch.mockRejectedValue(new Error("no"));
+    const again = await openChat(FOUR);
+    await expect(again.forkBefore(3)).resolves.toBeNull();
+    expect(again.activeId).toBe("c1");
+  });
+
   it("the branch is ready to talk in: loaded, not running, and remembers the agent", async () => {
     client.branch.mockResolvedValue(branchOf("b1", FOUR.slice(0, 2)));
     const chat = await openChat(FOUR);

@@ -523,16 +523,45 @@ describe("a slash command's reply", () => {
     expect(reply.find(".actions .chip").exists()).toBe(true);
   });
 
-  it("has no copy, regenerate or branch buttons", () => {
+  it("has retry and fork buttons, and no regenerate or branch", () => {
     const wrapper = mountList({ messages: command() });
+    const reply = wrapper.findAll(".msg")[1]!;
 
-    expect(wrapper.findAll(".msg")[1]!.findAll("button").map((b) => b.classes())).toEqual([["chip"]]);
+    expect(reply.find('button[aria-label="Retry command"]').exists()).toBe(true);
+    expect(reply.find('button[aria-label="Fork from this result"]').exists()).toBe(true);
+    expect(reply.find('button[aria-label="Regenerate answer"]').exists()).toBe(false);
+    expect(reply.find('button[aria-label="Branch from this answer"]').exists()).toBe(false);
   });
 
-  it("shows no chip on the command the user typed", () => {
-    const wrapper = mountList({ messages: command() });
+  it("asks to fork from, or run again, the command it answers", async () => {
+    const wrapper = mountList({ messages: [user("hi"), assistant("hello"), ...command()] });
+    const reply = wrapper.findAll(".msg")[3]!;
 
-    expect(wrapper.findAll(".msg")[0]!.find(".chip").exists()).toBe(false);
+    await reply.get('button[aria-label="Fork from this result"]').trigger("click");
+    await reply.get('button[aria-label="Retry command"]').trigger("click");
+
+    expect(wrapper.emitted("fork")).toEqual([[2]]);
+    expect(wrapper.emitted("rerun")).toEqual([[2]]);
+  });
+
+  it("shows time, copy, save, retry and fork under the command the user typed, and no chip", async () => {
+    const wrapper = mountList({ messages: command(), savedPrompts: [] });
+    const typed = wrapper.findAll(".msg")[0]!;
+
+    expect(typed.find(".chip").exists()).toBe(false);
+    expect(typed.find('button[aria-label="Copy message"]').exists()).toBe(true);
+    expect(typed.find('button[title="Save as a prompt"]').exists()).toBe(true);
+    await typed.get('button[aria-label="Retry command"]').trigger("click");
+    await typed.get('button[aria-label="Fork from this question"]').trigger("click");
+    expect(wrapper.emitted("rerun")).toEqual([[0]]);
+    expect(wrapper.emitted("fork")).toEqual([[0]]);
+  });
+
+  it("offers Retry only on the last question", () => {
+    const wrapper = mountList({ messages: [{ role: "user", kind: "command", content: "/a" }, assistant("x", { kind: "command" }), ...command()] });
+
+    expect(wrapper.findAll(".msg")[0]!.find('button[aria-label="Retry command"]').exists()).toBe(false);
+    expect(wrapper.findAll(".msg")[2]!.find('button[aria-label="Retry command"]').exists()).toBe(true);
   });
 });
 
@@ -555,10 +584,12 @@ describe("a triage question and its answer", () => {
     expect(wrapper.find(".usage .chip").text()).toBe("Triage Assistant · 0.8 s");
   });
 
-  it("has no copy, regenerate or branch buttons", () => {
+  it("has no regenerate or branch buttons", () => {
     const wrapper = mountList({ messages: triage() });
+    const reply = wrapper.findAll(".msg")[1]!;
 
-    expect(wrapper.findAll(".msg")[1]!.findAll("button").map((b) => b.classes())).toEqual([["chip"]]);
+    expect(reply.find('button[aria-label="Regenerate answer"]').exists()).toBe(false);
+    expect(reply.find('button[aria-label="Branch from this answer"]').exists()).toBe(false);
   });
 });
 
