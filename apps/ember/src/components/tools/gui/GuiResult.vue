@@ -117,6 +117,7 @@ const scalars = computed(() =>
 .fields { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; }
 .table-scroll { max-width: 100%; overflow-x: auto; }
 th, td { overflow-wrap: anywhere; max-width: 28ch; }
+th { overflow-wrap: normal; white-space: nowrap; }
 table { border-collapse: collapse; }
 th, td { padding: 4px 10px; border-bottom: 1px solid var(--border); text-align: left; }
 @media (pointer: coarse), (max-width: 767px) {
