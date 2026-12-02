@@ -69,6 +69,7 @@ const {
   sendError,
   notices,
   working,
+  workingChat,
   contextUsage,
   contextAgent,
   contextParts,
@@ -400,6 +401,7 @@ useChatShortcuts({
       :locked="false"
       :loading="listLoading"
       :busy="busy"
+      :working-chat="workingChat"
       :query="searchQuery"
       :search-active="searchActive"
       :hits="searchHits"

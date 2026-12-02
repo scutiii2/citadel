@@ -21,9 +21,11 @@ const props = withDefaults(defineProps<{
   renaming: boolean;
   /** Its menu is open. */
   expanded?: boolean;
+  /** What is running in it apart from an answer (summarizing, clearing ...); empty when nothing. */
+  working?: string;
   /** It may be dragged to another section. */
   draggable?: boolean;
-}>(), { expanded: false, draggable: false });
+}>(), { expanded: false, draggable: false, working: "" });
 const emit = defineEmits<{
   select: [];
   toggle: [];
@@ -110,7 +112,7 @@ function onDragEnd(): void {
         :aria-label="`Select ${chat.title}`"
         @click.stop="emit('toggle')"
       />
-      <span v-if="chat.running" class="running" title="An answer is being written" />
+      <span v-if="chat.running || working" class="running" :title="working || 'An answer is being written'" />
       <span class="title">{{ chat.title }}</span>
     </template>
     <input
@@ -126,7 +128,7 @@ function onDragEnd(): void {
       @blur="finish(true)"
     />
     <template v-else>
-      <span v-if="chat.running" class="running" title="An answer is being written" />
+      <span v-if="chat.running || working" class="running" :title="working || 'An answer is being written'" />
       <button type="button" class="title select-chat" :aria-current="active ? 'page' : undefined" @click.stop="onClick" @dblclick.stop="emit('startRename')">{{ chat.title }}</button>
       <MoreButton ref="moreButton" class="icon" label="Chat actions" :expanded="expanded" @open="emit('openMenu', $event)" />
     </template>

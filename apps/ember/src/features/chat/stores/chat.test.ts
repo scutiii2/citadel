@@ -617,6 +617,22 @@ describe("branchFrom (fork a chat at an answer)", () => {
     expect(chat.working).toBe("");
   });
 
+  it("lets a message wait in the queue while the chat is working", async () => {
+    let finish!: (value: ReturnType<typeof branchOf>) => void;
+    client.branch.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const chat = await openChat(FOUR);
+
+    const pending = chat.branchFrom(1);
+    expect(chat.workingChat).toEqual({ label: "Branching ...", chatId: "c1" });
+    expect(chat.queueing).toBe(true);
+    expect(chat.queueMessage("later")).toBe(true);
+    expect(chat.queued).toHaveLength(1);
+
+    finish(branchOf("b1", FOUR.slice(0, 2)));
+    await pending;
+    expect(chat.workingChat).toBeNull();
+  });
+
   it("shows the working state only in the chat it runs in, and leaves other chats free", async () => {
     let finish!: (value: ReturnType<typeof branchOf>) => void;
     client.branch.mockReturnValue(new Promise((resolve) => (finish = resolve)));

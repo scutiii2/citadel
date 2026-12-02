@@ -26,6 +26,8 @@ const props = withDefaults(
     loading?: boolean;
     /** An answer is being written. */
     busy?: boolean;
+    /** The chat something besides an answer runs in (summarizing ...), and what. */
+    workingChat?: { chatId: string | null; label: string } | null;
     query?: string;
     searchActive?: boolean;
     hits?: ChatSearchHit[];
@@ -41,6 +43,7 @@ const props = withDefaults(
   }>(),
   {
     busy: false,
+    workingChat: null,
     query: "",
     searchActive: false,
     hits: () => [],
@@ -345,7 +348,7 @@ const ticked = ref<Set<string>>(new Set());
 /** An answer is being written for this chat (it runs, or it is the open chat of
  * a busy page): it can be neither moved nor deleted from under its turn. */
 function answering(c: Conversation): boolean {
-  return c.running === true || (props.busy && c.id === props.activeId);
+  return c.running === true || props.workingChat?.chatId === c.id || (props.busy && c.id === props.activeId);
 }
 
 /** A chat that is answering right now can't be ticked for deletion. */
@@ -500,6 +503,7 @@ watch(
           :active="c.id === activeId"
           :locked="locked"
           :locked-here="isLocked(c)"
+          :working="workingChat?.chatId === c.id ? workingChat.label : ''"
           :selecting="selecting"
           :ticked="ticked.has(c.id)"
           :renaming="renamingId === c.id"

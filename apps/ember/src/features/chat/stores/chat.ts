@@ -185,9 +185,14 @@ export const useChatStore = defineStore("chat", () => {
     const entry = { label, chatId: activeId.value };
     workingEntry.value = entry;
     return () => {
-      if (workingEntry.value === entry) workingEntry.value = null;
+      if (workingEntry.value !== entry) return;
+      workingEntry.value = null;
+      // Messages queued meanwhile go out now (sendNextQueued is hoisted; it pauses when another chat is open).
+      if (entry.chatId !== null && queues.isWaiting(entry.chatId)) void sendNextQueued(entry.chatId);
     };
   }
+  /** The chat something is running in and what it is, for the chat list; null when idle. */
+  const workingChat = computed(() => workingEntry.value);
 
   const streaming = ref(""); // the open chat's answer, as it arrives
   const activity = ref(""); // its current tool step, if any
@@ -292,7 +297,7 @@ export const useChatStore = defineStore("chat", () => {
   const queuePaused = computed(() => queues.isPaused(activeId.value));
   /** A new message of the open chat joins its queue: an answer is being written, or earlier
    * messages are still about to go out. */
-  const queueing = computed(() => activeId.value !== null && (busy.value || queues.isWaiting(activeId.value)));
+  const queueing = computed(() => activeId.value !== null && (busy.value || working.value !== "" || queues.isWaiting(activeId.value)));
   /** Newest activity first, for the sidebar. */
   const sortedConversations = computed(() =>
     [...conversations.value].sort((a, b) => b.updatedAt - a.updatedAt),
@@ -1476,6 +1481,7 @@ export const useChatStore = defineStore("chat", () => {
     askTriage,
     busy,
     working,
+    workingChat,
     contextUsage,
     contextAgent,
     contextParts,
