@@ -8,6 +8,30 @@ from src.turns import step_digest, summarization
 from src.triage.questions import AskOutcome
 
 
+@pytest.mark.parametrize(("text", "cut"), [
+    ("- /repo list: repos are Citad", True), ("It went on,", True), ("All done.", False), ("Used `f_1`", False),
+])
+def test_a_summary_that_stops_inside_a_word_looks_cut(text, cut):
+    assert summarization.looks_cut(text) is cut
+
+
+def test_the_summary_prompt_keeps_secret_values_out():
+    assert "never copy a secret" in summarization.build_prompt("x")
+
+
+async def test_a_cut_summary_is_asked_for_again():
+    replies = iter(["The user ran /repo list: repos are Citad", "The user ran /repo list."])
+
+    class Gateway:
+        async def interpret(self, url, caller, prompt):
+            return {"response": next(replies)}
+
+    done = await summarization.summarize(Gateway(), "u", None, [{"role": "user", "content": "hi"}])
+
+    assert done.messages[0]["content"] == "The user ran /repo list."
+    assert len(done.results) == 2
+
+
 def tool_step(tool="search", result="found 3"):
     return {"tool": tool, "arguments": {"q": "x"}, "ok": True, "result": result}
 

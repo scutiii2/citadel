@@ -16,4 +16,22 @@ describe("formatToolResult", () => {
     expect(out).not.toContain("Expires At |");
     expect(out).toContain("Expires At Utc");
   });
+
+  it("writes an object in a table cell as words, not JSON", () => {
+    const raw = JSON.stringify({
+      solutions: [{ values: { x: { exact: "2", approximate: "2.0" } }, verification: { status: "exact", max_residual: "0" } }],
+    });
+    const out = formatToolResult(raw) ?? "";
+    expect(out).toContain("| X (Exact: 2, Approximate: 2.0) | Status: exact, Max Residual: 0 |");
+    expect(out).not.toContain("{");
+  });
+
+  it("names the unit of a duration", () => {
+    expect(formatToolResult(JSON.stringify({ title: "Zoo", duration: 19 }))).toContain("**Duration (s):** 19");
+  });
+
+  it("keeps only the summary line of a message that lists the rows a table shows", () => {
+    const raw = JSON.stringify({ apps: [{ name: "a" }], message: "1 running.\na running" });
+    expect(formatToolResult(raw)).toBe("**Apps** (1)\n\n| Name |\n| --- |\n| a |\n\n1 running.");
+  });
 });

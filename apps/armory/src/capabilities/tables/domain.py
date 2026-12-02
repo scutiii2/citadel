@@ -261,7 +261,7 @@ class TableDesk:
             )
             for table in self._registry.list_for(self._owner)
         ]
-        message = f"{len(tables)} tables." if tables else "No tables. Ask the user to attach a CSV or Excel file."
+        message = f"{len(tables)} tables." if tables else "No tables yet. Attach a CSV or Excel file to the chat first."
         return TableListResult(tables=tables, message=message)
 
     def describe(self, table_id: str) -> DescribeResult:
