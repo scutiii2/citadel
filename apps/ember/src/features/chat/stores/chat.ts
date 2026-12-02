@@ -1,5 +1,5 @@
 import { defineStore } from "pinia";
-import { computed, ref, watch, type Ref } from "vue";
+import { computed, ref, shallowRef, watch, type Ref } from "vue";
 import { chatsClient, type ChatSearchHit } from "../api/ChatsClient";
 import { settingsClient } from "../../../api/navigation/SettingsClient";
 import { triageClient, type TriageForm } from "../api/TriageClient";
@@ -176,8 +176,18 @@ export const useChatStore = defineStore("chat", () => {
   // Private extensions the latest answer could not use. Live only: not saved, not in a catch-up snapshot.
   const notices = ref<TurnNotice[]>([]);
   const chatLoading = ref(false);
-  // Summarize / clear in progress for the open chat.
-  const working = ref("");
+  // Summarize / clear / command / branch in progress, and the chat it was started in.
+  const workingEntry = shallowRef<{ label: string; chatId: string | null } | null>(null);
+  // Only the chat it runs in shows it and waits for it; another chat stays free to use.
+  const working = computed(() => (workingEntry.value && workingEntry.value.chatId === activeId.value ? workingEntry.value.label : ""));
+  /** Marks `label` as running in the open chat; the returned function ends it (and no newer one). */
+  function beginWorking(label: string): () => void {
+    const entry = { label, chatId: activeId.value };
+    workingEntry.value = entry;
+    return () => {
+      if (workingEntry.value === entry) workingEntry.value = null;
+    };
+  }
 
   const streaming = ref(""); // the open chat's answer, as it arrives
   const activity = ref(""); // its current tool step, if any
@@ -482,6 +492,7 @@ export const useChatStore = defineStore("chat", () => {
       clearCompletionNotifications();
       clearSuggestion();
       generation += 1;
+      workingEntry.value = null;
       pending = [];
       saveError.value = "";
       loadError.value = "";
@@ -762,7 +773,7 @@ export const useChatStore = defineStore("chat", () => {
       sendError.value = "Slash commands need the tools.execute permission.";
       return;
     }
-    working.value = "Running command ...";
+    const stopWorking = beginWorking("Running command ...");
     const began = Date.now();
     clockStart.value = began;
     const started = generation;
@@ -778,10 +789,8 @@ export const useChatStore = defineStore("chat", () => {
         text,
       );
     } finally {
-      if (started === generation) {
-        working.value = "";
-        clockStart.value = null;
-      }
+      stopWorking();
+      if (started === generation) clockStart.value = null;
     }
   }
 
@@ -794,7 +803,7 @@ export const useChatStore = defineStore("chat", () => {
     if (active.value?.messagesLoaded === false) throw new Error("This chat did not load, so nothing can be added to it.");
     sendError.value = "";
     notices.value = [];
-    working.value = "Asking the Triage Assistant ...";
+    const stopWorking = beginWorking("Asking the Triage Assistant ...");
     const began = Date.now();
     clockStart.value = began;
     const started = generation;
@@ -822,10 +831,8 @@ export const useChatStore = defineStore("chat", () => {
         if (at !== -1) conversation.messages.splice(at, 1);
         sendError.value = errorMessage(err);
       } finally {
-        if (started === generation) {
-          working.value = "";
-          clockStart.value = null;
-        }
+        stopWorking();
+        if (started === generation) clockStart.value = null;
       }
     })();
   }
@@ -1018,7 +1025,7 @@ export const useChatStore = defineStore("chat", () => {
       return;
     }
     sendError.value = "";
-    working.value = "Branching ...";
+    const stopWorking = beginWorking("Branching ...");
     const started = generation;
     try {
       const chat = await chatsClient.branch(source.id, index);
@@ -1043,7 +1050,7 @@ export const useChatStore = defineStore("chat", () => {
     } catch (err) {
       if (started === generation) sendError.value = errorMessage(err);
     } finally {
-      if (started === generation) working.value = "";
+      stopWorking();
     }
   }
 
@@ -1396,7 +1403,7 @@ export const useChatStore = defineStore("chat", () => {
     const conversation = active.value;
     if (!conversation || busy.value || working.value) return;
     sendError.value = "";
-    working.value = label;
+    const stopWorking = beginWorking(label);
     const started = generation;
     try {
       const chat = await call(conversation.id);
@@ -1407,7 +1414,7 @@ export const useChatStore = defineStore("chat", () => {
     } catch (err) {
       if (started === generation) sendError.value = errorMessage(err);
     } finally {
-      if (started === generation) working.value = "";
+      stopWorking();
     }
   }
 

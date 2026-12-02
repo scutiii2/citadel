@@ -617,6 +617,21 @@ describe("branchFrom (fork a chat at an answer)", () => {
     expect(chat.working).toBe("");
   });
 
+  it("shows the working state only in the chat it runs in, and leaves other chats free", async () => {
+    let finish!: (value: ReturnType<typeof branchOf>) => void;
+    client.branch.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const chat = await openChat(FOUR);
+
+    const pending = chat.branchFrom(1);
+    chat.newChat();
+    expect(chat.working).toBe("");
+    await chat.send("hello");
+    expect(client.startTurn).toHaveBeenCalled();
+
+    finish(branchOf("b1", FOUR.slice(0, 2)));
+    await pending;
+  });
+
   it("ignores an answer that arrives after the account changed", async () => {
     let finish!: (value: ReturnType<typeof branchOf>) => void;
     client.branch.mockReturnValue(new Promise((resolve) => (finish = resolve)));
