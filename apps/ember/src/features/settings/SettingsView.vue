@@ -139,7 +139,7 @@ const DEFS: SettingDef[] = [
     id: "chat-suggestions",
     group: "chat",
     label: "Suggest next prompt",
-    description: "Show a predicted next message in the chat box; press Tab to use it. Saved to your account.",
+    description: "Show a predicted next message in the chat box; press Tab, → or Enter to use it. Saved to your account.",
     keywords: ["autocomplete", "tab", "placeholder", "prediction", "follow-up"],
   },
   {
@@ -528,7 +528,7 @@ onMounted(() => {
             v-if="shown.has('chat-suggestions')"
             setting-id="chat-suggestions"
             label="Suggest next prompt"
-            description="Show a predicted next message in the chat box; press Tab to use it. Saved to your account."
+            description="Show a predicted next message in the chat box; press Tab, → or Enter to use it. Saved to your account."
             :modified="modified['chat-suggestions']"
             :cost="TOKEN_COSTS.suggestions"
             @reset="draft.suggestions = true"

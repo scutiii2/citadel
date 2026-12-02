@@ -159,8 +159,12 @@ def build_prompt(raw_text: str, prior_summary: str | None = None) -> str:
         "identifier, URL, and tool-call argument/result value VERBATIM - "
         "never paraphrase, round, or approximate a structured value; copy "
         "it exactly as written, character for character. Prose narration "
-        "around those values may be condensed freely. Write plain prose, "
-        "with no meta-commentary about the summarization task itself."
+        "around those values may be condensed freely. One exception: never copy a secret "
+        "value (a generated password, passphrase, PIN, one-time code, TOTP secret or "
+        "otpauth link, an API key, a token or a card number). Write that one was "
+        "generated or given, and leave its value out. Write plain prose "
+        "that ends in a finished sentence, with no meta-commentary about the "
+        "summarization task itself."
     )
     if prior_summary:
         return (
@@ -176,11 +180,17 @@ def build_prompt(raw_text: str, prior_summary: str | None = None) -> str:
     return f"{instructions}\n\n--- TRANSCRIPT ---\n{raw_text}"
 
 
+def looks_cut(summary: str) -> bool:
+    """A reply that stops inside a word or after a comma was cut off by the model's output limit."""
+    last = summary.rstrip()[-1:]
+    return last.isalnum() or last in ",;:-("
+
+
 def _recompress_prompt(raw_text: str, prior_summary: str | None, oversized: str) -> str:
     return (
         f"{build_prompt(raw_text, prior_summary)}\n\n"
-        f"Your previous attempt at this summary came back too long:\n\n{oversized}\n\n"
-        "Write it again, meaningfully shorter, while still preserving "
+        f"Your previous attempt at this summary came back too long or was cut off:\n\n{oversized}\n\n"
+        "Write it again, meaningfully shorter and ending in a finished sentence, while still preserving "
         "every exact file path, identifier, URL, and tool-call value "
         "verbatim - only the surrounding prose may be cut further."
     )
@@ -196,9 +206,10 @@ def split_prior(messages: list[dict[str, Any]]) -> tuple[str | None, str, list[d
 
 def cleared(messages: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
     """The "just clear" variant: no summary, one cumulative raw log of
-    everything (None when there's nothing to clear)."""
-    _prior_summary, prior_log, new_range = split_prior(messages)
-    if not new_range:
+    everything (None when there's nothing to clear). A summary with nothing after it is cleared too: it goes,
+    and its log stays."""
+    prior_summary, prior_log, new_range = split_prior(messages)
+    if not new_range and prior_summary is None:
         return None
     return [{"role": "assistant", "kind": LOG_ATTACHMENT, "content": prior_log + render_messages(new_range)}]
 
@@ -232,7 +243,7 @@ async def summarize(
                 raise SummarizeError("The agent returned an empty summary.")
             break
         summary = text
-        if approx_tokens(summary) <= SUMMARY_TOKEN_CAP:
+        if approx_tokens(summary) <= SUMMARY_TOKEN_CAP and not looks_cut(summary):
             break
         prompt = _recompress_prompt(prompt_text, prior_summary, summary)
 

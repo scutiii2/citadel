@@ -470,6 +470,17 @@ function submit(): void {
   void nextTick(autoGrow);
 }
 
+function caretAtEnd(): boolean {
+  const box = textarea.value;
+  return !box || (box.selectionStart === draft.value.length && box.selectionEnd === draft.value.length);
+}
+
+function enterCompletes(): boolean {
+  if (lookingUpTemplate.value) return true;
+  const picked = suggestions.value[highlighted.value];
+  return !paramContext.value && !!picked && picked.text !== draft.value.trim();
+}
+
 /** Enter sends, Shift+Enter is a newline. isComposing: never send while an
  * IME (Japanese/Chinese input) is still composing a character. */
 function onKeydown(event: KeyboardEvent): void {
@@ -479,9 +490,9 @@ function onKeydown(event: KeyboardEvent): void {
     return;
   }
   const open = suggestions.value.length > 0;
-  // The predicted next question: Tab on an empty box takes it.
+  // The predicted next question: Tab, Right Arrow or Enter on an empty box takes it.
   if (
-    event.key === "Tab" &&
+    (event.key === "Tab" || event.key === "ArrowRight" || event.key === "Enter") &&
     !event.shiftKey &&
     !event.isComposing &&
     !open &&
@@ -511,8 +522,15 @@ function onKeydown(event: KeyboardEvent): void {
     complete(suggestions.value[highlighted.value]!);
     return;
   }
-  // A saved prompt is not something to send as typed: Enter inserts it.
-  if (open && lookingUpTemplate.value && event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+  // Right Arrow at the end of the text completes too, like Tab; elsewhere it only moves the cursor.
+  if (open && event.key === "ArrowRight" && !event.shiftKey && !event.isComposing && caretAtEnd()) {
+    event.preventDefault();
+    complete(suggestions.value[highlighted.value]!);
+    return;
+  }
+  // A saved prompt is not something to send as typed: Enter inserts it. So does a command name that is not
+  // written out yet; a written-out one, and any parameter, runs on Enter.
+  if (open && event.key === "Enter" && !event.shiftKey && !event.isComposing && enterCompletes()) {
     event.preventDefault();
     complete(suggestions.value[highlighted.value]!);
     return;
@@ -543,13 +561,13 @@ function onKeydown(event: KeyboardEvent): void {
         </template>
       </ul>
       <p v-if="lookingUpTemplate" class="hint" aria-hidden="true">Tab or Enter inserts the prompt</p>
-      <p v-else-if="paramContext" class="hint" aria-hidden="true">Tab picks · Enter runs</p>
-      <p v-else class="hint" aria-hidden="true">Tab picks (a command opens its form) · Enter runs</p>
+      <p v-else-if="paramContext" class="hint" aria-hidden="true">Tab or → picks · Enter runs</p>
+      <p v-else class="hint" aria-hidden="true">Tab, → or Enter picks (a command opens its form) · Enter again runs</p>
     </div>
     <p v-if="independent" class="independent-note" role="note">
       Independent prompts is on: each request and response is standalone and does not include the earlier messages of this chat.
     </p>
-    <p v-if="draft === '' && suggestion && recallIndex === null" class="recall">Tab to use the suggestion</p>
+    <p v-if="draft === '' && suggestion && recallIndex === null" class="recall">Tab, → or Enter to use the suggestion</p>
     <p v-if="recallIndex !== null" class="recall" aria-live="polite">
       Earlier question {{ recallIndex + 1 }} of {{ history.length }} · ↑ older · ↓ newer
     </p>

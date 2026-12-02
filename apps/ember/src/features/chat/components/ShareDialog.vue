@@ -127,7 +127,8 @@ const hasLinks = computed(() => links.value.length > 0);
         </select>
       </label>
       <p v-if="!chatId" class="disabled-reason" role="status">Open a saved chat to share it.</p>
-      <button type="submit" class="pill-btn primary" :aria-busy="creating" :disabled="creating || !chatId">
+      <!-- autofocus: the dialog opens on its primary button, so Enter makes the link. -->
+      <button type="submit" class="pill-btn primary" autofocus :aria-busy="creating" :disabled="creating || !chatId">
         Create link
       </button>
     </form>

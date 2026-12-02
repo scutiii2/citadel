@@ -91,7 +91,7 @@ class WebResearchDesk:
 
         outcome = self._chain.run("map", ask)
         links = outcome.value or []
-        message = (f"{len(links)} pages found on {url} with {outcome.engine}." if links
+        message = (f"{len(links)} page{'' if len(links) == 1 else 's'} found on {url} with {outcome.engine}." if links
                    else _nothing(url, outcome, "page links"))
         return MapResult(url=url, links=links, message=message)
 
@@ -109,5 +109,5 @@ class WebResearchDesk:
         suffix = "" if crawl.complete else " The time ran out before the crawl finished; lower the limit or try again."
         return CrawlResult(
             url=url, status="completed" if crawl.complete else "scraping", pages=[page.url for page in read],
-            content=content, message=f"Crawled {len(read)} pages from {url} with {outcome.engine}.{suffix}",
+            content=content, message=f"Crawled {len(read)} page{'' if len(read) == 1 else 's'} from {url} with {outcome.engine}.{suffix}",
         )

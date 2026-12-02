@@ -50,8 +50,11 @@ function isEmpty(value: Json): boolean {
   );
 }
 
+// Keys whose unit the tools leave out of the name.
+const KEY_LABELS: Record<string, string> = { duration: "Duration (s)" };
+
 function formatKey(key: string): string {
-  return key
+  return KEY_LABELS[key] ?? key
     .replace(/_/g, " ")
     .trim()
     .replace(/\b\w/g, (c) => c.toUpperCase());
@@ -60,7 +63,13 @@ function formatKey(key: string): string {
 function formatScalar(value: Json | undefined): string {
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (value === null || value === undefined || value === "") return "—";
-  if (typeof value === "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return value.map(formatScalar).join(", ");
+  // An object in a cell or a list: "Status: exact, Max Residual: 0", a nested one in brackets.
+  if (typeof value === "object") {
+    return Object.entries(value)
+      .map(([k, v]) => (isObject(v) ? `${formatKey(k)} (${formatScalar(v)})` : `${formatKey(k)}: ${formatScalar(v)}`))
+      .join(", ");
+  }
   return typeof value === "string" ? unfence(value) : String(value);
 }
 
@@ -94,10 +103,12 @@ function formatMapping(key: string, value: JsonObject): string {
 function formatObject(data: JsonObject): string {
   const report = typeof data.report === "string" && data.report.trim() ? data.report : null;
   const blocks: string[] = [];
+  const hasTable = Object.values(data).some((v) => Array.isArray(v) && v.length > 0 && v.every(isObject));
   for (const [key, value] of Object.entries(data)) {
     if (SKIPPED_KEYS.has(key)) continue;
     if (key === "message") {
-      if (typeof value === "string" && value.trim()) blocks.push(unfence(value));
+      // A table shows the rows already: of a message that lists them again, keep the summary line.
+      if (typeof value === "string" && value.trim()) blocks.push(hasTable ? unfence(value).split("\n")[0]! : unfence(value));
       continue;
     }
     if (key === "report") {
