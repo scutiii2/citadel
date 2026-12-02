@@ -1,24 +1,18 @@
 <script setup lang="ts">
 // The compact full-width header of the wide layout, as in the admin apps: the sidebar
-// toggle, the Ember mark, the current page's name, and the account menu on the right.
+// toggle, the Ember mark, the current page's name, and the help button on the right.
+// The usage ring and account menu sit at the bottom of the sidebar.
 // Narrow screens use the bottom bar instead, so this is hidden there.
 import { computed, onBeforeUnmount, onMounted, watch } from "vue";
 import { useRoute } from "vue-router";
 import { useHeaderHelp } from "@citadel/ui";
-import AccountMenu from "./AccountMenu.vue";
-import UsageMeter from "../../features/usage/components/UsageMeter.vue";
 import EmberLogo from "./EmberLogo.vue";
 import { useSidebar } from "../../composables/useSidebar";
-import { useLogout } from "../../composables/useLogout";
-import { NAV_PAGES, visiblePages } from "../../router/pages";
-import { usePageVisibilityStore } from "../../stores/navigation/pageVisibility";
+import { NAV_PAGES } from "../../router/pages";
 import { useAuthStore } from "../../stores/auth";
-import { ADMIN_ACCESS_PERMISSIONS, emberAdminUrl } from "../../utils/navigation/adminLink";
 
 const auth = useAuthStore();
 const route = useRoute();
-const pageVisibility = usePageVisibilityStore();
-const logout = useLogout();
 const { expanded, toggle } = useSidebar();
 
 // The header is on screen from 768px up (CSS hides it below); pages hand their help to its Help button then.
@@ -32,16 +26,6 @@ onBeforeUnmount(() => {
   help.open.value = false;
 });
 watch(() => route.fullPath, () => { help.open.value = false; });
-
-const adminUrl = emberAdminUrl();
-const canAdmin = computed(() => ADMIN_ACCESS_PERMISSIONS.some(auth.hasPermission));
-// The pages the account menu lists (the rest of the pages are in the sidebar).
-const MENU_GROUPS = [["/capabilities", "/agents"], ["/usage", "/settings"]];
-const menuGroups = computed(() => {
-  const open = pageVisibility.ready ? visiblePages((p) => auth.hasPermission(p), pageVisibility.hidden) : [];
-  return MENU_GROUPS.map((group) => group.flatMap((to) => open.filter((p) => p.to === to))).filter((g) => g.length > 0);
-});
-const canSeeUsage = computed(() => menuGroups.value.some((group) => group.some((p) => p.to === "/usage")));
 
 const EXTRA_TITLES: Record<string, string> = { "/overview": "Overview", "/account": "Account" };
 /** The page's name: the nav entry with the longest matching path, else a fixed name. */
@@ -83,15 +67,6 @@ const title = computed(() => {
       >
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M9.5 9.2a2.6 2.6 0 1 1 3.7 2.4c-.8.4-1.2 1-1.2 1.9M12 17h.01" /></svg>
       </button>
-      <UsageMeter :details-link="canSeeUsage" />
-      <AccountMenu
-        placement="below"
-        :username="auth.account.username"
-        :email="auth.account.email"
-        :groups="menuGroups"
-        :admin-url="canAdmin ? adminUrl : null"
-        @logout="logout"
-      />
     </div>
   </header>
 </template>

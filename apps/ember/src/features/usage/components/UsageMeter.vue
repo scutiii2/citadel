@@ -116,8 +116,8 @@ useOutsideClose(root, open, () => close());
 .panel {
   position: absolute;
   z-index: 40;
-  top: calc(100% + 6px);
-  right: 0;
+  bottom: 0;
+  left: calc(100% + 8px);
   display: grid;
   gap: 10px;
   width: 280px;

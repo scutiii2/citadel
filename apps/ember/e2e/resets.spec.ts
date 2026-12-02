@@ -35,7 +35,7 @@ test("a reset is used from the usage ring and the switch is saved", async ({ pag
   await account(page);
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/chat");
-  await page.locator(".app-header button.meter").click();
+  await page.locator(".rail button.meter").click();
   const panel = page.locator(".usage-meter .panel");
   await expect(panel).toContainText("Weekly limit: +50% until");
   await expect(panel).toContainText("Cached input counts at 10%.");
