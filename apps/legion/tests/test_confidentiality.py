@@ -211,6 +211,17 @@ def test_the_turn_is_checked_only_when_the_agent_has_an_untrusted_gateway(monkey
         confidentiality.reset(token)
 
 
+def test_a_single_completion_marked_confidential_keeps_the_mark_for_its_caller(monkeypatch):
+    monkeypatch.setattr(confidentiality, "is_confidential", AsyncMock(return_value=True))
+    token = confidentiality.bind(False)
+    try:
+        _agent_spec(monkeypatch, "omniroute", "claude")
+        confidentiality.protect_text_sync("my card number is 4111")  # a plain thread: no running loop
+        assert confidentiality.current() is True
+    finally:
+        confidentiality.reset(token)
+
+
 def test_a_confidential_turn_skips_untrusted_decision_gateways_and_refuses_when_none_is_left(monkeypatch):
     from src.providers.decision import gateway_client as decision_client, strategy
     from src.providers.decision.contract import DecisionError, DecisionRequest
