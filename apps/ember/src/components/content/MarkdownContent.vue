@@ -107,6 +107,9 @@ async function onClick(event: MouseEvent): Promise<void> {
 }
 .markdown :deep(th) {
   background: var(--surface);
+  overflow-wrap: normal;
+  word-break: normal;
+  white-space: nowrap;
 }
 .markdown :deep(ul),
 .markdown :deep(ol) {

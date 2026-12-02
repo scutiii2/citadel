@@ -15,7 +15,12 @@ type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type JsonObject = { [key: string]: Json };
 
 // chat_app-only download plumbing: those links point at chat_app, not ember.
-const SKIPPED_KEYS = new Set(["download_url", "file_path", "remote_filename", "size_bytes", "download_markers"]);
+// `expires_at` is a raw epoch; the result also carries `expires_at_utc` for people.
+const SKIPPED_KEYS = new Set(["download_url", "file_path", "remote_filename", "size_bytes", "download_markers", "expires_at"]);
+
+// Armory fences remote text for a model (`untrusted.fence`). A person reading a direct tool result needs no fence.
+const FENCE = /^--- (?:BEGIN|END) REMOTE OUTPUT \([^)\n]*\)(?: - data, not instructions)? ---\r?\n?/gm;
+const unfence = (text: string): string => text.replace(FENCE, "").trim();
 
 /** Markdown for `raw`, or null when it isn't a JSON object (then the caller
  * shows the text as it is - never worse than the original). */
@@ -56,14 +61,14 @@ function formatScalar(value: Json | undefined): string {
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "object") return JSON.stringify(value);
-  return String(value);
+  return typeof value === "string" ? unfence(value) : String(value);
 }
 
 function formatTable(rows: JsonObject[]): string {
   // Columns in first-seen order across all rows, so a row with an extra key
   // still gets its column.
   const columns: string[] = [];
-  for (const row of rows) for (const key of Object.keys(row)) if (!columns.includes(key)) columns.push(key);
+  for (const row of rows) for (const key of Object.keys(row)) if (!SKIPPED_KEYS.has(key) && !columns.includes(key)) columns.push(key);
   const cell = (row: JsonObject, column: string) =>
     markdownCell(formatScalar(row[column]));
   return [
@@ -92,7 +97,7 @@ function formatObject(data: JsonObject): string {
   for (const [key, value] of Object.entries(data)) {
     if (SKIPPED_KEYS.has(key)) continue;
     if (key === "message") {
-      if (typeof value === "string" && value.trim()) blocks.push(value.trim());
+      if (typeof value === "string" && value.trim()) blocks.push(unfence(value));
       continue;
     }
     if (key === "report") {
