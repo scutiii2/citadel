@@ -2,6 +2,25 @@
 
 Deferred items — not scheduled, revisit when the trigger condition below is met.
 
+## Ember web and app: context menus, Notes rework, page revisions, sidebar rearrangement (added 2026-12-02)
+
+**Context menu**: a right click in Ember (web and app) opens its own actions menu, and the actions depend on the page.
+
+**Notes page**:
+- No folders: do not allow creating them and drop any folder support.
+- Text formatting.
+- Checkboxes and checklists, and radio boxes.
+- Background colour options, unsaturated colours only.
+- Collaboration: both users edit the same note at the same time; only the owner can delete it; a collaborator can leave.
+- Archive.
+- Version history.
+
+**UI revisions**: review the design of every page except Notes.
+
+**Sidebar rearrangement**: hold a sidebar item for 3 seconds, then drag it to the wanted place.
+
+**Revisit when**: user picks one of these. Notes items need a design first; a prototype exists in `apps/ember/src/features/notes/NotesPrototype.vue` (untracked).
+
 ## Converse voice page in Ember (added 2026-12-01)
 
 **Context**: Bring Converse's pseudo-duplex conversation experience into a native Ember page. Reuse Ember's existing STT, TTS and Legion-backed conversation features rather than duplicating the standalone Converse pipeline. Use Converse as a reference for turn-taking and interruption.
