@@ -831,7 +831,7 @@ describe("saved prompts", () => {
     await wrapper.find("textarea").setValue("/apps");
 
     expect(rows(wrapper)).toEqual(["/apps help", "/apps start"]);
-    expect(wrapper.find(".hint").text()).toContain("Enter runs");
+    expect(wrapper.find(".hint").text()).toContain("Enter again runs");
   });
 
   it("offers the built-in commands, even with no tools loaded", async () => {
@@ -905,6 +905,24 @@ describe("saved prompts", () => {
     expect(valueOf(wrapper)).toBe("/export ");
 
     await wrapper.find("textarea").trigger("keydown", { key: "Enter" });
+    expect(wrapper.emitted("send")).toEqual([["/export"]]);
+  });
+
+  it("Enter and Right Arrow at the end complete a half-typed command; Enter runs a written-out one", async () => {
+    const wrapper = mountInput();
+    const box = wrapper.find("textarea");
+
+    await box.setValue("/sha");
+    await box.trigger("keydown", { key: "Enter" });
+    expect(valueOf(wrapper)).toBe("/share ");
+    expect(wrapper.emitted("send")).toBeUndefined();
+
+    await box.setValue("/exp");
+    await box.trigger("keydown", { key: "ArrowRight" });
+    expect(valueOf(wrapper)).toBe("/export ");
+
+    await box.setValue("/export");
+    await box.trigger("keydown", { key: "Enter" });
     expect(wrapper.emitted("send")).toEqual([["/export"]]);
   });
 
@@ -1101,7 +1119,19 @@ describe("the suggested next prompt", () => {
     const wrapper = mountInput({ suggestion: "Tell me more" });
 
     expect(placeholder(wrapper)).toBe("Tell me more");
-    expect(wrapper.find(".recall").text()).toBe("Tab to use the suggestion");
+    expect(wrapper.find(".recall").text()).toBe("Tab, → or Enter to use the suggestion");
+  });
+
+  it("Right Arrow and Enter take it too, without sending", async () => {
+    for (const key of ["ArrowRight", "Enter"]) {
+      const wrapper = mountInput({ suggestion: "Tell me more" });
+
+      await wrapper.find("textarea").trigger("keydown", { key });
+
+      expect(valueOf(wrapper)).toBe("Tell me more");
+      expect(wrapper.emitted("suggestionUsed")).toHaveLength(1);
+      expect(wrapper.emitted("send")).toBeUndefined();
+    }
   });
 
   it("keeps the usual placeholder without one", () => {
@@ -1140,15 +1170,6 @@ describe("the suggested next prompt", () => {
     await wrapper.find("textarea").trigger("keydown", { key: "Enter" });
 
     expect(wrapper.emitted("send")).toEqual([["Tell me more about Dune"]]);
-  });
-
-  it("Enter on an empty box does not send it", async () => {
-    const wrapper = mountInput({ suggestion: "Tell me more" });
-
-    await wrapper.find("textarea").trigger("keydown", { key: "Enter" });
-
-    expect(wrapper.emitted("send")).toBeUndefined();
-    expect(valueOf(wrapper)).toBe("");
   });
 
   it("Tab does nothing special when something is typed, or with Shift, or while composing", async () => {

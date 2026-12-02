@@ -196,9 +196,10 @@ def split_prior(messages: list[dict[str, Any]]) -> tuple[str | None, str, list[d
 
 def cleared(messages: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
     """The "just clear" variant: no summary, one cumulative raw log of
-    everything (None when there's nothing to clear)."""
-    _prior_summary, prior_log, new_range = split_prior(messages)
-    if not new_range:
+    everything (None when there's nothing to clear). A summary with nothing after it is cleared too: it goes,
+    and its log stays."""
+    prior_summary, prior_log, new_range = split_prior(messages)
+    if not new_range and prior_summary is None:
         return None
     return [{"role": "assistant", "kind": LOG_ATTACHMENT, "content": prior_log + render_messages(new_range)}]
 

@@ -484,6 +484,14 @@ def test_clear_keeps_one_raw_log(client: TestClient, agent: TurnAgent) -> None:
     assert "first" in done.json()["messages"][0]["content"]
 
 
+def test_clear_right_after_a_summary_drops_the_summary_and_keeps_the_log(client: TestClient, agent: TurnAgent, summarizer) -> None:
+    chat_id = two_turns(client)
+    client.post(f"/turns/{chat_id}/summarize")
+    done = client.post(f"/turns/{chat_id}/clear")
+    assert [m["kind"] for m in done.json()["messages"]] == ["log_attachment"]
+    assert "first" in done.json()["messages"][0]["content"]
+
+
 def test_auto_summarize_when_the_context_is_nearly_full(make_client, agent: TurnAgent, tmp_path) -> None:
     client = make_client(usage=UsageSettings(max_context_tokens_per_chat=1000, auto_summarize_ratio=0.5))
     add_summarizer(tmp_path)
