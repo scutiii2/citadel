@@ -19,7 +19,7 @@ export { default as DraftActions } from "./components/admin/DraftActions.vue";
 export { default as FieldLabel } from "./components/admin/FieldLabel.vue";
 export { default as ListInput } from "./components/admin/ListInput.vue";
 export { default as PanelHelp } from "./components/admin/PanelHelp.vue";
-export { default as RecordDrawer } from "./components/admin/RecordDrawer.vue";
+export { default as RecordDrawer, FULLSCREEN_DRAWERS_KEY } from "./components/admin/RecordDrawer.vue";
 export { default as StatTile } from "./components/admin/StatTile.vue";
 export { default as StatusFilters } from "./components/admin/StatusFilters.vue";
 export { useDraftPanel } from "./composables/useDraftPanel";
