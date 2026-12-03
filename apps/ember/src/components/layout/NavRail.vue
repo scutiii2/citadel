@@ -482,10 +482,11 @@ nav a:hover,
 .pages { flex: 1; }
 .pages .footer-start { margin-top: auto; }
 .pages a { touch-action: none; user-select: none; -webkit-touch-callout: none; }
+.pages a.pulling, .pages.reordering, .pages.reordering a { cursor: grabbing; }
 .pages a.pulling { background: var(--bg); animation: rail-pull var(--sidebar-hold-duration) ease-in-out both; }
 .pages.reordering a:not(.grabbed) { animation: rail-shake 180ms ease-in-out infinite alternate; }
 .pages.reordering a:not(.grabbed):nth-of-type(even) { animation-direction: alternate-reverse; }
-.pages a.grabbed { cursor: grabbing; opacity: 0.35; background: var(--bg); outline: 1px dashed var(--muted); outline-offset: -1px; }
+.pages a.grabbed { opacity: 0.35; background: var(--bg); outline: 1px dashed var(--muted); outline-offset: -1px; }
 .pages a.grabbed::after, .pages a.pulling::after, .pages.reordering a::after { content: none; }
 .rail-reorder-move { transition: transform 200ms cubic-bezier(.2, .75, .25, 1); }
 .rail-drag { position: fixed; z-index: 45; pointer-events: none; }
@@ -509,13 +510,16 @@ nav a:hover,
 .rail-drag.labeled .ticket-count { position: static; margin-inline-start: auto; }
 .rail-lift-enter-active, .rail-lift-leave-active { transition: opacity 140ms ease; }
 .rail-lift-enter-from, .rail-lift-leave-to { opacity: 0; }
-@keyframes rail-shake { from { rotate: -.8deg; } to { rotate: .8deg; } }
+@keyframes rail-shake {
+  from { translate: -1px 0; rotate: -1.8deg; }
+  to { translate: 1px 0; rotate: 1.8deg; }
+}
 @keyframes rail-pull {
   0% { translate: 0 0; rotate: 0deg; }
-  24% { translate: 0 -2px; rotate: -.5deg; }
-  41% { translate: 0 -1px; rotate: .4deg; }
-  66% { translate: 0 -4px; rotate: -.9deg; }
-  80% { translate: 0 -3px; rotate: .6deg; }
+  24% { translate: 0 -3px; rotate: -1.1deg; }
+  41% { translate: 0 -1px; rotate: .8deg; }
+  66% { translate: 0 -5px; rotate: -1.6deg; }
+  80% { translate: 0 -3px; rotate: 1.1deg; }
   100% { translate: 0 -5px; rotate: 0deg; }
 }
 nav a.router-link-exact-active,

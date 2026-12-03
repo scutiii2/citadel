@@ -50,9 +50,11 @@ test("lifts a sidebar item, animates its preview order, and saves on release", a
   const to = (await skills.boundingBox())!;
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();
+  await expect(notes).toHaveCSS("cursor", "grabbing");
   await expect(notes).toHaveCSS("animation-duration", "1.5s");
   await expect(page.locator(".rail-drag-card")).toHaveCSS("animation-name", /^rail-shake(?:-|$)/);
   await expect(skills).toHaveCSS("animation-name", /^rail-shake(?:-|$)/);
+  await expect(skills).toHaveCSS("cursor", "grabbing");
   await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2);
   await expect(skills).toHaveClass(/rail-reorder-move/);
   await expect(pages.locator("[data-rail-page]").first()).toHaveAttribute("href", "/skills");
@@ -61,6 +63,7 @@ test("lifts a sidebar item, animates its preview order, and saves on release", a
   await page.mouse.up();
   await expect.poll(() => saved?.order.filter(path => path === "/skills" || path === "/notes")).toEqual(["/skills", "/notes"]);
   await expect(page.locator(".rail-drag")).toHaveCount(0);
+  await expect(notes).toHaveCSS("cursor", "pointer");
   await expect(page).toHaveURL(/\/overview$/);
   expect(state.unexpected).toEqual([]);
 });
