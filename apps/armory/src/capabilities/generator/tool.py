@@ -13,6 +13,7 @@ from src.capabilities.generator.contract import (
     ColorResult,
     PassphraseResult,
     PasswordResult,
+    PickerResult,
     PinResult,
     TotpCodeResult,
     TotpSecretResult,
@@ -96,6 +97,22 @@ def tool_gen_generatePin(
 def tool_gen_generateColor() -> ColorResult:
     """Generate a random sRGB color as a hex code with HSV wheel coordinates."""
     return domain.desk.generate_color()
+
+
+# MCP-only: the pool and weights are parallel lists rather than slash-command scalars.
+@mcp.tool(meta={"keywords": ["generator", "picker", "random", "raffle", "weighted"], "display_label": "Picking items"},
+          annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+@offload
+def tool_gen_pickItems(
+    pool: Annotated[list[Annotated[str, Field(min_length=1, max_length=domain.MAX_PICKER_ITEM_LENGTH)]],
+                    Field(min_length=1, max_length=domain.MAX_PICKER_ITEMS, description="Entries in original order. Duplicates are separate entries.")],
+    rounds: Annotated[int, Field(strict=True, ge=1, le=domain.MAX_PICKER_ROUNDS, description="Number of rounds, with one entry drawn per round.")],
+    eliminations: Annotated[bool, Field(description="Remove each chosen entry from subsequent rounds of this draw.")] = True,
+    weights: Annotated[list[Annotated[int, Field(strict=True, ge=1, le=domain.MAX_PICKER_WEIGHT)]] | None,
+                       Field(max_length=domain.MAX_PICKER_ITEMS, description="Optional relative weight per entry, in pool order. Defaults to equal weights.")] = None,
+) -> PickerResult:
+    """Randomly pick one entry per round, optionally with relative weights and without replacement."""
+    return domain.desk.pick_items(pool, rounds, eliminations, weights)
 
 
 @command(name="totp_secret", description="Generate a TOTP secret for an authenticator app")

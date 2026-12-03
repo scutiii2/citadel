@@ -10,6 +10,7 @@ Generate random passwords, passphrases, PINs, colors and one-time codes. Create 
 | `tool_gen_generatePassphrase` | Random-word passphrase. | Local |
 | `tool_gen_generatePin` | Random numeric PIN or one-time code. | Local |
 | `tool_gen_generateColor` | Random sRGB color as a hex code with HSV wheel coordinates. | Local |
+| `tool_gen_pickItems` | One random entry per round, with optional weights and elimination. | Local |
 | `tool_gen_generateTotpSecret` | New TOTP secret and otpauth:// URI. | Local |
 | `tool_gen_getTotpCode` | Current TOTP code for a secret. | Local |
 
@@ -21,6 +22,7 @@ Generate random passwords, passphrases, PINs, colors and one-time codes. Create 
 | `tool_gen_generatePassphrase` | `/gen passphrase` | <ul><li>`words` - optional, default `6`. How many words (3 to 12).</li><li>`separator` - optional, default `-`. Text between words (up to 3 characters).</li><li>`capitalize` - optional, default `false`. Capitalise each word.</li><li>`add_number` - optional, default `false`. Append one random digit.</li><li>`email_to` - optional. Email address(es), comma-separated, to send the value to instead of showing it.</li></ul> |
 | `tool_gen_generatePin` | `/gen pin` | <ul><li>`length` - optional, default `6`. How many digits (4 to 12).</li><li>`email_to` - optional. Email address(es), comma-separated, to send the value to instead of showing it.</li></ul> |
 | `tool_gen_generateColor` | `/gen color` | None |
+| `tool_gen_pickItems` | MCP only | `pool` (1–500 entries, up to 200 characters each), `rounds` (1–100), `eliminations` (default `true`), optional matching `weights` (whole numbers 1–1000, default equal). Duplicate labels represent separate entries. |
 | `tool_gen_generateTotpSecret` | `/gen totp_secret` | <ul><li>`issuer` - optional. Service name shown in the authenticator app.</li><li>`account` - optional. Account name shown in the authenticator app.</li><li>`email_to` - optional. Email address(es), comma-separated, to send the value to instead of showing it.</li></ul> |
 | `tool_gen_getTotpCode` | `/gen totp` | <ul><li>`secret` - required. Base32 TOTP secret.</li><li>`digits` - optional, default `6`. Code length (6 to 8).</li><li>`period` - optional, default `30`. Seconds each code stays valid (15 to 120).</li><li>`email_to` - optional. Email address(es), comma-separated, to send the value to instead of showing it.</li></ul> |
 

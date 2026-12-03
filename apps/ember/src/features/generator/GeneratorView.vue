@@ -10,6 +10,7 @@ import { checked } from "../../utils/browser/dom";
 import { readStored, writeStored } from "../../utils/browser/storage";
 import { errorMessage } from "../../utils/errors";
 import { matchesWords } from "../../utils/search";
+import PickerDrawer from "./PickerDrawer.vue";
 
 const groups = [
   { id: "credentials", title: "Passwords & PINs", tools: [
@@ -22,11 +23,12 @@ const groups = [
     { id: "totp", label: "TOTP code", description: "Get a time-based code from an existing secret.", icon: "M12 7v5l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z", tone: "violet" },
   ] },
   { id: "random", title: "Random tools", tools: [
+    { id: "picker", label: "Picker", description: "Draw random entries from a list, with optional weights.", icon: "M12 3v4m0 10v4M3 12h4m10 0h4M5.6 5.6l2.8 2.8m7.2 7.2 2.8 2.8m0-12.8-2.8 2.8m-7.2 7.2-2.8 2.8", tone: "warm" },
     { id: "color", label: "Color", description: "Pick a random color from the spectrum wheel.", icon: "M12 3a9 9 0 1 0 9 9c0 1.5-1 2-2 2h-2a2 2 0 0 0-2 2c0 1 1 1.5 1 2.5 0 1.5-1.5 2.5-4 2.5M7 11h.01M10 7h.01M15 7h.01M18 10h.01", tone: "violet" },
   ] },
 ] as const;
 type Tool = (typeof groups)[number]["tools"][number];
-type Tab = Tool["id"];
+type Tab = Exclude<Tool["id"], "picker">;
 type Category = (typeof groups)[number]["id"];
 const categories = groups.map(group => group.id);
 
@@ -67,7 +69,8 @@ const shownGroups = computed(() => groups.filter(group => selectedCategories.val
   tools: group.tools.filter(tool => matchesWords(query.value, tool.label, tool.description, group.title)),
 })).filter(group => group.tools.length));
 const selected = ref<Tool>();
-const tab = computed(() => selected.value?.id);
+let pickerOpener: HTMLElement | undefined;
+const tab = computed(() => selected.value?.id === "picker" ? undefined : selected.value?.id);
 const summary = computed(() => ({
   password: `${options.password.length} characters`,
   passphrase: `${options.passphrase.words} words`,
@@ -75,6 +78,7 @@ const summary = computed(() => ({
   "totp-secret": "Base32 setup key",
   totp: `${options.totp.digits} digits · ${options.totp.period}-second period`,
   color: "Hex color",
+  picker: "One or more rounds",
 }));
 const result = ref<Result>();
 const busy = ref(false);
@@ -120,6 +124,19 @@ const displayValue = computed(() => {
 function clearSearch(): void {
   query.value = "";
   search.value?.$el.querySelector("input")?.focus();
+}
+
+function openTool(tool: Tool, event: MouseEvent): void {
+  if (tool.id === "picker" && event.currentTarget instanceof HTMLElement) pickerOpener = event.currentTarget;
+  selected.value = tool;
+}
+
+async function closePicker(): Promise<void> {
+  const opener = pickerOpener;
+  pickerOpener = undefined;
+  closeDrawer();
+  await nextTick();
+  if (opener?.isConnected) opener.focus({ preventScroll: true });
 }
 
 function toggleCategory(category: Category): void {
@@ -365,7 +382,7 @@ onBeforeUnmount(() => {
           <h2>{{ group.title }}</h2>
           <ul class="tool-grid">
             <li v-for="tool in group.tools" :key="tool.id" :data-tone="tool.tone">
-              <SelectableCard :aria-label="'Open ' + tool.label" @click="selected = tool">
+              <SelectableCard :aria-label="'Open ' + tool.label" @click="openTool(tool, $event)">
                 <svg class="line-icon tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="tool.icon" /></svg>
                 <strong>{{ tool.label }}</strong>
                 <span class="tool-description">{{ tool.description }}</span>
@@ -384,7 +401,8 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <RecordDrawer :open="!!selected" :title="selected?.label ?? 'Generator'" :note="blocked" @close="requestClose">
+    <PickerDrawer v-if="selected?.id === 'picker'" @close="closePicker" />
+    <RecordDrawer v-else :open="!!selected" :title="selected?.label ?? 'Generator'" :note="blocked" @close="requestClose">
       <p class="drawer-intro">{{ selected?.description }}</p>
       <section class="output-card" aria-label="Generated value">
         <h3>{{ tab === 'color' ? 'Spectrum wheel' : 'Generated value' }}</h3>

@@ -2,6 +2,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 import GeneratorView from "./GeneratorView.vue";
+import { pickerCsv, pickerPreset } from "./pickerInput";
 
 // jsdom has no <dialog> methods.
 beforeAll(() => {
@@ -62,6 +63,58 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("GeneratorView", () => {
+  it("draws weighted entries in separate rounds, then confirms before discarding", async () => {
+    vi.useFakeTimers();
+    mocks.runTool.mockResolvedValue(ok({ chosen: ["C", "A"], indices: [2, 0] }));
+    const w = await show("Picker");
+    await w.get("textarea").setValue("A\nB\nC");
+    await w.get('label.picker-field input[type="number"]').setValue("2");
+    await w.get(".picker-weight:last-child input").setValue("5");
+    await generate(w);
+    expect(mocks.runTool).toHaveBeenCalledWith("tool_gen_pickItems", {
+      pool: ["A", "B", "C"], rounds: 2, eliminations: true, weights: [1, 1, 5],
+    });
+    expect(w.get(".picker-visual").classes()).toEqual(expect.arrayContaining(["gacha", "preview"]));
+    expect(w.findAll(".picker-result li")).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(450);
+    expect(w.findAll(".picker-result li").map(item => item.text())).toEqual(["C", "A"]);
+    await closeTool(w);
+    expect(w.text()).toContain("Discard chosen entries?");
+    await tabButton(w, "Cancel").trigger("click");
+    expect(w.findAll(".picker-result li")).toHaveLength(2);
+    await closeTool(w);
+    await tabButton(w, "Discard draw").trigger("click");
+    await openTool(w, "Picker");
+    expect(w.get("textarea").element.value).toBe("");
+    expect(w.findAll(".picker-result li")).toHaveLength(0);
+    w.unmount();
+  });
+
+  it("blocks impossible elimination rounds and rejects inconsistent picker results", async () => {
+    vi.useFakeTimers();
+    mocks.runTool.mockResolvedValue(ok({ chosen: ["A", "A"], indices: [0, 0] }));
+    const w = await show("Picker");
+    await w.get("textarea").setValue("A");
+    await w.get('label.picker-field input[type="number"]').setValue("2");
+    await generate(w);
+    expect(mocks.runTool).not.toHaveBeenCalled();
+    await w.get("textarea").setValue("A\nB");
+    await generate(w);
+    await vi.advanceTimersByTimeAsync(450);
+    expect(w.get('[role="alert"]').text()).toBe("The picker returned invalid results.");
+    w.unmount();
+  });
+
+  it("imports quoted CSV cells and exposes the alphabet and country presets", () => {
+    expect(pickerCsv('\uFEFF"Ada, Jr.",Bob\r\n"Cora ""CJ""",,"Two\r\nLines"')).toEqual(["Ada, Jr.", "Bob", 'Cora "CJ"', "Two Lines"]);
+    expect(() => pickerCsv('"Unclosed')).toThrow("Invalid CSV");
+    expect(() => pickerCsv(",\r\n")).toThrow("no entries");
+    expect(pickerPreset("alphabet").split("\n")).toHaveLength(26);
+    const regions = pickerPreset("countries").split("\n");
+    expect(new Set(regions).size).toBe(249);
+    expect(regions).toContain("Philippines");
+  });
+
   it("combines category filters with search and resets the selected categories", async () => {
     const w = await show("");
     const filter = w.get('button[aria-controls="generator-filters"]');
@@ -76,11 +129,11 @@ describe("GeneratorView", () => {
     await credentials.trigger("click");
     await filter.trigger("click");
     expect(filter.classes()).toContain("has-filters");
-    expect(w.findAll(".tool-grid li")).toHaveLength(3);
+    expect(w.findAll(".tool-grid li")).toHaveLength(4);
     await search.setValue("password");
     expect(w.text()).toContain("No generators match your filters");
     await tabButton(w, "Clear search and filters").trigger("click");
-    expect(w.findAll(".tool-grid li")).toHaveLength(6);
+    expect(w.findAll(".tool-grid li")).toHaveLength(7);
 
     await filter.trigger("click");
     await codes.trigger("click");
@@ -101,7 +154,7 @@ describe("GeneratorView", () => {
     await search.setValue("unmatched");
     expect(w.text()).toContain("No generators match your search");
     await tabButton(w, "Clear search").trigger("click");
-    expect(w.findAll(".tool-grid li")).toHaveLength(6);
+    expect(w.findAll(".tool-grid li")).toHaveLength(7);
     expect(mocks.runTool).not.toHaveBeenCalled();
   });
 

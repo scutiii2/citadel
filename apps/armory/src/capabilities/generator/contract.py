@@ -40,6 +40,12 @@ class ColorResult(BaseModel):
     message: str = Field(description="Human-readable summary, safe to relay verbatim.")
 
 
+class PickerResult(BaseModel):
+    chosen: list[str] = Field(description="Chosen entries in round order.")
+    indices: list[int] = Field(description="Zero-based original pool positions, one per round.")
+    message: str = Field(description="Human-readable result in round order.")
+
+
 class TotpSecretResult(BaseModel):
     secret: str | None = Field(description="Base32 TOTP secret for an authenticator app. Shown once; not stored. Empty when emailed.")
     otpauth_uri: str | None = Field(description="otpauth:// URI an authenticator app or QR generator can import. Empty when emailed.")

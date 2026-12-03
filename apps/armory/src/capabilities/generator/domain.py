@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+from bisect import bisect_right
 import colorsys
 import hashlib
 import hmac
@@ -13,12 +14,14 @@ import secrets
 import string
 import struct
 import time
+from itertools import accumulate
 from urllib.parse import quote, urlencode
 
 from src.capabilities.generator.contract import (
     ColorResult,
     PassphraseResult,
     PasswordResult,
+    PickerResult,
     PinResult,
     TotpCodeResult,
     TotpSecretResult,
@@ -32,6 +35,10 @@ AMBIGUOUS = set("Il1O0o")
 MIN_PASSWORD_LENGTH = 8
 MAX_PASSWORD_LENGTH = 128
 TOTP_SECRET_BYTES = 20  # 160 bits, the RFC 4226 recommendation
+MAX_PICKER_ITEMS = 500
+MAX_PICKER_ROUNDS = 100
+MAX_PICKER_ITEM_LENGTH = 200
+MAX_PICKER_WEIGHT = 1000
 
 
 def _entropy_bits(pool_size: int, picks: int) -> float:
@@ -67,7 +74,39 @@ def _email_instead(result, recipients: list[str], label: str, lines: list[str], 
 
 
 class GeneratorDesk:
-    """Random passwords, passphrases, PINs, colors, and TOTP secrets and codes."""
+    """Random picks, colors, credentials, and TOTP secrets and codes."""
+
+    def pick_items(
+        self, pool: list[str], rounds: int, eliminations: bool = True, weights: list[int] | None = None,
+    ) -> PickerResult:
+        """Draw by original entry index so identical labels remain distinct."""
+        if not 1 <= len(pool) <= MAX_PICKER_ITEMS or any(
+            not item.strip() or len(item) > MAX_PICKER_ITEM_LENGTH for item in pool
+        ):
+            raise ValueError(f"Enter 1 to {MAX_PICKER_ITEMS} nonblank entries of at most {MAX_PICKER_ITEM_LENGTH} characters each.")
+        if not 1 <= rounds <= MAX_PICKER_ROUNDS:
+            raise ValueError(f"Choose 1 to {MAX_PICKER_ROUNDS} rounds.")
+        if eliminations and rounds > len(pool):
+            raise ValueError("With eliminations on, rounds cannot exceed the number of entries.")
+        if weights is not None and (
+            len(weights) != len(pool) or any(not 1 <= weight <= MAX_PICKER_WEIGHT for weight in weights)
+        ):
+            raise ValueError(f"Supply one whole-number weight from 1 to {MAX_PICKER_WEIGHT} for each entry.")
+
+        active_weights = list(weights) if weights is not None else [1] * len(pool)
+        cumulative = list(accumulate(active_weights))
+        indices = []
+        for _ in range(rounds):
+            index = bisect_right(cumulative, secrets.randbelow(cumulative[-1]))
+            indices.append(index)
+            if eliminations:
+                active_weights[index] = 0
+                cumulative = list(accumulate(active_weights))
+
+        chosen = [pool[index] for index in indices]
+        return PickerResult(chosen=chosen, indices=indices, message="Chosen items:\n" + "\n".join(
+            f"{round_number}. {item}" for round_number, item in enumerate(chosen, 1)
+        ))
 
     def generate_color(self) -> ColorResult:
         """Sample an sRGB color and describe its exact position on an HSV wheel."""
