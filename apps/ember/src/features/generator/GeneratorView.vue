@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, useId } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
-import { ConfirmModal, CopyButton, PageLayout, PanelHelp, RangeSlider, RecordDrawer, SelectableCard, ToggleSwitch } from "@citadel/ui";
+import { ConfirmModal, copyText, CopyButton, PageLayout, PanelHelp, RangeSlider, RecordDrawer, SelectableCard, ToggleSwitch } from "@citadel/ui";
 import "@citadel/ui/infoPage.css";
 import { McpServerClient } from "../../api/tools/McpServerClient";
 import SearchField from "../../components/ui/lists/SearchField.vue";
 import StateMessage from "../../components/ui/status/StateMessage.vue";
 import { checked } from "../../utils/browser/dom";
+import { readStored, writeStored } from "../../utils/browser/storage";
 import { errorMessage } from "../../utils/errors";
 import { matchesWords } from "../../utils/search";
 
@@ -45,6 +46,8 @@ const TOOLS: Record<Tab, { tool: string; field: string }> = {
   color: { tool: "tool_gen_generateColor", field: "color" },
 };
 const FULL_BITS = 128;
+const AUTO_COPY_COLOR_KEY = "ember.generator.color.autoCopy";
+const COLOR_CELEBRATION_MS = 3000;
 const server = new McpServerClient();
 const formId = useId();
 const options = reactive({
@@ -81,6 +84,12 @@ const colorMarker = ref<HTMLElement>();
 const colorShade = ref<HTMLElement>();
 const colorPosition = ref("");
 const colorBrightness = ref(1);
+const colorHistory = ref<string[]>([]);
+const colorHistoryText = computed(() => colorHistory.value.join("\n"));
+const autoCopyColor = ref(readStored(AUTO_COPY_COLOR_KEY) === "true");
+const colorCopyStatus = ref("");
+const celebratedColor = ref("");
+let celebrationTimer: ReturnType<typeof setTimeout> | undefined;
 let colorAnimations: Animation[] = [];
 let sequence = 0;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -103,7 +112,7 @@ const blocked = computed(() => {
 });
 const displayValue = computed(() => {
   const value = result.value?.value ?? "";
-  if (tab.value === "color") return value;
+  if (tab.value === "color") return result.value?.value ?? "#000000";
   if (!revealed.value) return "•".repeat(Math.min(value.length, 32));
   return tab.value === "totp" ? value.replace(/(\d{3})(?=\d)/g, "$1 ") : value;
 });
@@ -143,7 +152,35 @@ function argsFor(which: Tab): Record<string, unknown> {
 function generate(): void {
   if (!tab.value || blocked.value || busy.value) return;
   revealed.value = false;
+  if (tab.value === "color") {
+    clearColorCelebration();
+    colorCopyStatus.value = "";
+  }
   void run(tab.value, argsFor(tab.value));
+}
+
+function setAutoCopyColor(event: Event): void {
+  autoCopyColor.value = checked(event);
+  writeStored(AUTO_COPY_COLOR_KEY, String(autoCopyColor.value));
+}
+
+function clearColorCelebration(): void {
+  clearTimeout(celebrationTimer);
+  celebratedColor.value = "";
+}
+
+function recordColor(value: string, runSequence: number): void {
+  colorHistory.value.push(value);
+  celebratedColor.value = value;
+  celebrationTimer = setTimeout(clearColorCelebration, COLOR_CELEBRATION_MS);
+  if (autoCopyColor.value) {
+    void copyText(value).then(copied => {
+      if (runSequence !== sequence) return;
+      colorCopyStatus.value = copied
+        ? "Hex color copied."
+        : "Automatic copy failed. Use Copy hex color to try again.";
+    });
+  }
 }
 
 function stopPending(): void {
@@ -240,6 +277,7 @@ async function run(which: Tab, args: Record<string, unknown>): Promise<void> {
     const bits = typeof data.entropy_bits === "number" ? data.entropy_bits : null;
     const remaining = typeof data.seconds_remaining === "number" ? data.seconds_remaining : null;
     result.value = { value, detail: typeof data.message === "string" ? data.message : "", bits, remaining };
+    if (which === "color") recordColor(value, mine);
     if (which === "totp" && remaining !== null) {
       // Refresh with submitted options while edits remain a draft.
       refreshTimer = setTimeout(() => void run(which, args), remaining * 1000 + 250);
@@ -259,6 +297,7 @@ async function run(which: Tab, args: Record<string, unknown>): Promise<void> {
 
 function closeDrawer(): void {
   stopPending();
+  clearColorCelebration();
   selected.value = undefined;
   result.value = undefined;
   revealed.value = false;
@@ -267,14 +306,17 @@ function closeDrawer(): void {
   options.totp.secret = "";
   colorPosition.value = "";
   colorBrightness.value = 1;
+  colorHistory.value = [];
+  colorCopyStatus.value = "";
 }
 
 const leaving = ref<"drawer" | "page">();
+const hasValues = computed(() => tab.value === "color" ? colorHistory.value.length > 0 : !!result.value);
 let resolveLeave: ((leave: boolean) => void) | undefined;
 
 function requestClose(): void {
   if (leaving.value) return;
-  if (result.value) leaving.value = "drawer";
+  if (hasValues.value) leaving.value = "drawer";
   else closeDrawer();
 }
 
@@ -286,7 +328,7 @@ function answerLeave(leave: boolean): void {
 }
 
 onBeforeRouteLeave(() => {
-  if (!result.value) return true;
+  if (!hasValues.value) return true;
   if (leaving.value === "page") resolveLeave?.(false);
   leaving.value = "page";
   return new Promise<boolean>(resolve => { resolveLeave = resolve; });
@@ -294,6 +336,7 @@ onBeforeRouteLeave(() => {
 
 onBeforeUnmount(() => {
   stopPending();
+  clearColorCelebration();
   resolveLeave?.(false);
 });
 </script>
@@ -351,26 +394,51 @@ onBeforeUnmount(() => {
             :style="{ transform: colorPosition || undefined }"><span /></div>
         </div>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
-        <template v-if="result">
-          <code v-if="tab !== 'color'" class="output-value" :class="{ code: tab === 'totp' }" data-testid="generated-value">{{ displayValue }}</code>
-          <div class="output-actions" :class="{ 'color-result': tab === 'color' }">
-            <template v-if="tab === 'color'">
-              <span class="color-swatch" :style="{ backgroundColor: result.value }" aria-hidden="true" />
-              <code class="output-value" data-testid="generated-value">{{ displayValue }}</code>
-            </template>
-            <button v-else type="button" class="pill-btn" :aria-pressed="revealed" aria-label="Reveal generated value" @click="revealed = !revealed">{{ revealed ? "Hide" : "Reveal" }}</button>
-            <CopyButton :key="result.value" :text="result.value" :label="tab === 'color' ? 'Copy hex color' : 'Copy value'" />
+        <div v-if="tab === 'color'" class="output-actions color-result">
+          <span class="color-swatch" :style="{ backgroundColor: displayValue }" aria-hidden="true" />
+          <code class="output-value" data-testid="generated-value">{{ displayValue }}</code>
+          <CopyButton :key="result?.value" :text="displayValue" :disabled="!result" label="Copy hex color" />
+        </div>
+        <template v-else-if="result">
+          <code class="output-value" :class="{ code: tab === 'totp' }" data-testid="generated-value">{{ displayValue }}</code>
+          <div class="output-actions">
+            <button type="button" class="pill-btn" :aria-pressed="revealed" aria-label="Reveal generated value" @click="revealed = !revealed">{{ revealed ? "Hide" : "Reveal" }}</button>
+            <CopyButton :key="result.value" :text="result.value" label="Copy value" />
           </div>
           <div v-if="result.bits !== null" class="strength" role="meter" aria-label="Strength" :aria-valuenow="strength" aria-valuemin="0" :aria-valuemax="FULL_BITS" :aria-valuetext="Math.round(result.bits) + ' bits'">
             <span class="strength-track"><span :style="{ width: strength / FULL_BITS * 100 + '%' }" /></span>
             <span>{{ Math.round(result.bits) }} bits</span>
           </div>
           <p v-if="result.remaining !== null" class="result-meta">Changes in about {{ result.remaining }} s.</p>
-          <p v-if="result.detail && tab !== 'color'" class="result-meta">{{ result.detail }}</p>
+          <p v-if="result.detail" class="result-meta">{{ result.detail }}</p>
         </template>
         <p v-else-if="!error" class="result-meta">{{ busy ? 'Generating…' : 'Your generated value will appear here.' }}</p>
       </section>
       <span class="sr-only" role="status">{{ busy ? 'Generating…' : result && !error ? (tab === 'color' ? 'Generated color ' + result.value : 'Generated value ready.') : '' }}</span>
+      <section v-if="tab === 'color' && colorHistory.length" class="color-history" aria-label="Chosen colors">
+        <div class="color-history-header">
+          <h3>Chosen colors</h3>
+          <div class="output-actions">
+            <CopyButton :text="colorHistoryText" label="Copy all colors" />
+          </div>
+        </div>
+        <p class="result-meta" :class="{ 'sr-only': !colorCopyStatus }" role="status">{{ colorCopyStatus }}</p>
+        <ol class="color-history-list">
+          <li v-for="(color, index) in colorHistory" :key="index">
+            <span class="color-swatch" :style="{ backgroundColor: color }" aria-hidden="true" />
+            <code>{{ color }}</code>
+          </li>
+        </ol>
+      </section>
+      <Transition name="celebration">
+        <div v-if="celebratedColor" class="color-celebration" aria-hidden="true">
+          <div class="color-celebration-card" :style="{ '--chosen-color': celebratedColor }">
+            <div class="celebration-swatch"><span /></div>
+            <strong>Color picked</strong>
+            <code>{{ celebratedColor }}</code>
+          </div>
+        </div>
+      </Transition>
       <form v-if="selected" v-show="tab !== 'color'" :id="formId" class="options-body" @submit.prevent="generate">
         <h3>Options</h3>
         <template v-if="tab === 'password'">
@@ -422,8 +490,11 @@ onBeforeUnmount(() => {
           </label>
         </template>
       </form>
-      <p class="storage-note">Copy your value before closing. Generated values aren’t saved.</p>
+      <p v-if="tab !== 'color'" class="storage-note">Copy your value before closing. Generated values aren’t saved.</p>
       <template #footer>
+        <div v-if="tab === 'color'" class="color-auto-copy">
+          <ToggleSwitch small :checked="autoCopyColor" @change="setAutoCopyColor">Copy each color automatically</ToggleSwitch>
+        </div>
         <button
           type="submit" :form="formId" class="pill-btn primary generate" :autofocus="tab !== 'totp'"
           :disabled="busy || !!blocked" :aria-busy="busy"
@@ -431,9 +502,13 @@ onBeforeUnmount(() => {
       </template>
     </RecordDrawer>
     <ConfirmModal
-      :open="!!leaving" title="Discard the generated value?"
-      :message="leaving === 'page' ? 'Leaving this page clears the generated value. Copy it first if you still need it.' : 'Closing this drawer clears the generated value. Copy it first if you still need it.'"
-      :confirm-label="leaving === 'page' ? 'Discard and leave' : 'Discard value'" danger
+      :open="!!leaving" :title="tab === 'color' ? 'Discard chosen colors?' : 'Discard the generated value?'"
+      :message="tab === 'color'
+        ? 'Your list of chosen colors will be cleared. Copy it first if you want to keep it.'
+        : leaving === 'page'
+          ? 'Leaving this page clears the generated value. Copy it first if you still need it.'
+          : 'Closing this drawer clears the generated value. Copy it first if you still need it.'"
+      :confirm-label="leaving === 'page' ? 'Discard and leave' : tab === 'color' ? 'Discard colors' : 'Discard value'" danger
       @confirm="answerLeave(true)" @close="answerLeave(false)"
     />
   </PageLayout>
@@ -491,6 +566,29 @@ onBeforeUnmount(() => {
 .color-result { justify-content: center; }
 .color-result :deep(button.copy) { min-height: 44px; min-width: 44px; }
 .color-swatch { width: 24px; height: 24px; border: 1px solid var(--border); border-radius: var(--radius-md); forced-color-adjust: none; }
+.color-history { display: grid; gap: 8px; margin-top: 16px; }
+.color-history-header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.color-history-header h3 { margin: 0; font-size: .9rem; }
+.color-history-header :deep(button.copy) { min-height: 44px; min-width: 44px; }
+.color-history-header :deep(button.copy.idle)::after { content: "Copy all"; }
+.color-history-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 128px), 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.color-history-list li { display: flex; align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.color-auto-copy { margin-inline-end: auto; }
+.color-auto-copy :deep(.toggle) { min-height: 44px; }
+.color-celebration { position: absolute; z-index: 1; inset: 0; display: grid; place-items: center; padding: 16px; pointer-events: none; }
+.color-celebration-card { display: grid; justify-items: center; gap: 6px; width: min(100%, 244px); padding: 28px 16px 20px; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--surface); color: var(--text); }
+.celebration-swatch { position: relative; width: 72px; height: 72px; margin-bottom: 12px; }
+.celebration-swatch span { display: block; width: 100%; height: 100%; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--chosen-color); forced-color-adjust: none; }
+.celebration-swatch::before, .celebration-swatch::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--chosen-color); border-radius: var(--radius-full); opacity: 0; animation: color-ripple 850ms ease-out; }
+.celebration-swatch::after { animation-delay: 180ms; }
+.celebration-enter-active, .celebration-leave-active { transition: opacity 220ms ease; }
+.celebration-enter-active .color-celebration-card, .celebration-leave-active .color-celebration-card { transition: transform 220ms ease; }
+.celebration-enter-from, .celebration-leave-to { opacity: 0; }
+.celebration-enter-from .color-celebration-card, .celebration-leave-to .color-celebration-card { transform: translateY(8px) scale(.96); }
+@keyframes color-ripple {
+  from { opacity: .45; transform: scale(1); }
+  to { opacity: 0; transform: scale(1.45); }
+}
 .options-body { display: grid; gap: 10px; margin-top: 20px; }
 .storage-note { margin-top: 12px; }
 .field { display: grid; gap: 7px; font-size: .85rem; }

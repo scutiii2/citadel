@@ -130,7 +130,8 @@ describe("GeneratorView", () => {
 
     expect(mocks.runTool).toHaveBeenCalledWith("tool_gen_generateColor", {});
     expect(w.get("[role=alert]").text()).toBe("The generator returned an invalid color.");
-    expect(w.find("[data-testid=generated-value]").exists()).toBe(false);
+    expect(w.get("[data-testid=generated-value]").text()).toBe("#000000");
+    expect(w.get('[aria-label="Copy hex color"]').attributes("disabled")).toBeDefined();
     w.unmount();
   });
 
