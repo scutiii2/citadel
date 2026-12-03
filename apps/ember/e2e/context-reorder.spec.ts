@@ -25,6 +25,26 @@ test("opens native-event context menus on Notes and Skills cards and boards", as
   const notes = sections.getByRole("tab", { name: "Notes", exact: true });
   const skills = sections.getByRole("tab", { name: "Skills", exact: true });
   await expect(notes).toHaveAttribute("aria-selected", "true");
+  const header = page.locator(".brain-header");
+  const add = header.getByRole("button", { name: "New note" });
+  const noteFilters = header.getByRole("button", { name: "Note filters" });
+  const search = header.getByRole("searchbox", { name: "Search notes" });
+  await expect(search).toBeVisible();
+  for (const width of [1370, 768, 767, 375, 320]) {
+    await page.setViewportSize({ width, height: 760 });
+    const [tabs, plus, toggle, input, frame] = (await Promise.all(
+      [sections, add, noteFilters, search, header].map(control => control.boundingBox()),
+    )).map(box => box!);
+    expect(tabs!.x).toBeLessThan(plus!.x);
+    expect(plus!.x).toBeLessThan(toggle!.x);
+    expect(toggle!.x).toBeLessThan(input!.x);
+    expect(input!.x + input!.width).toBeLessThanOrEqual(frame!.x + frame!.width);
+    expect(Math.abs((tabs!.y + tabs!.height / 2) - (input!.y + input!.height / 2))).toBeLessThan(2);
+  }
+  await noteFilters.click();
+  await expect(page.getByRole("group", { name: "Note filters" }).getByRole("button", { name: "Archive" })).toBeVisible();
+  await noteFilters.click();
+  await page.setViewportSize({ width: 1370, height: 760 });
   const highlight = sections.locator(".thumb");
   await expect(highlight).toHaveCSS("opacity", "1");
   const originalHighlight = await highlight.elementHandle();
@@ -41,6 +61,10 @@ test("opens native-event context menus on Notes and Skills cards and boards", as
       await notes.press("ArrowRight");
       await expect(skills).toBeFocused();
       await expect(skills).toHaveAttribute("aria-selected", "true");
+      await header.getByRole("button", { name: "Skill filters" }).click();
+      const filters = page.getByRole("group", { name: "Skill filters" });
+      await expect(filters.getByRole("button", { name: "Retired (0)" })).toHaveAttribute("aria-pressed", "true");
+      await header.getByRole("button", { name: "Skill filters" }).click();
       expect(await highlight.evaluate((el, original) => el === original, originalHighlight)).toBe(true);
       await expect(highlight).toHaveAttribute("data-slid", "true");
     }

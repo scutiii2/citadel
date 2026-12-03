@@ -22,16 +22,18 @@ import "@citadel/ui/infoPage.css";
 
 defineProps<{ inBrain?: boolean }>();
 
-type Scope = "current" | SkillStatus;
 const labels = { proposed: "Waiting for approval", active: "Active", retired: "Retired" };
+const states = ["proposed", "active", "retired"] as const;
 const fields = { title: "Title", when_to_use: "When to use", steps: "Steps", tools: "Tools" } satisfies Record<keyof SkillText, string>;
 const fieldKeys = Object.keys(fields) as (keyof SkillText)[];
 const icon = SKILLS_ICON;
 const { items: skills, loading, loadError, load } = useListLoad(skillsClient.list);
 
 const query = ref("");
-const scope = ref<Scope>("current");
-const filter = ref<HTMLSelectElement>();
+const selectedStates = ref<SkillStatus[]>([...states]);
+const allSelected = computed(() => selectedStates.value.length === states.length);
+const filtersOpen = ref(false);
+const filter = ref<HTMLButtonElement>();
 const selectedId = ref<number>();
 const reviewingId = ref<string>();
 const draft = ref<SkillText>();
@@ -41,10 +43,10 @@ const notice = ref("");
 const actionError = ref("");
 const pending = ref(false);
 const menu = shallowRef<(MenuPoint & { skillId?: number; updateId?: string }) | null>(null);
-const scopes = ["current", "proposed", "active", "retired"] as const;
-const menuItems = computed<MenuItem[]>(() => menu.value?.skillId === undefined ? scopes.map(id => ({
-  id, label: id === "current" ? "Current skills" : labels[id], disabled: scope.value === id,
-})) : menu.value.updateId ? [{ id: "open", label: "Review update" }] : [
+const menuItems = computed<MenuItem[]>(() => menu.value?.skillId === undefined ? [
+  { id: "all", label: "All skills", disabled: allSelected.value },
+  ...states.map(id => ({ id, label: labels[id], disabled: selectedStates.value.length === 1 && selectedStates.value.includes(id) })),
+] : menu.value.updateId ? [{ id: "open", label: "Review update" }] : [
   { id: "open", label: "Open skill" },
   { id: "edit", label: "Edit skill" },
   { id: "share", label: "Share a copy…" },
@@ -73,13 +75,23 @@ const counts = computed(() => ({
   retired: skills.value.filter(skill => skill.status === "retired").length,
 }));
 const groups = computed(() =>
-  (scope.value === "current" ? (["proposed", "active"] as const) : [scope.value]).map(status => ({
+  states.filter(status => selectedStates.value.includes(status)).map(status => ({
     status,
     updates: status === "proposed" ? skills.value.filter(skill =>
       skill.pending_update && matchesWords(query.value, skill.title, skill.pending_update.reason, skill.pending_update.text.when_to_use)) : [],
     cards: skills.value.filter(skill => skill.status === status && matchesWords(query.value, skill.title, skill.when_to_use)),
   })).filter(group => group.cards.length || group.updates.length),
 );
+
+function toggleState(status: SkillStatus): void {
+  selectedStates.value = selectedStates.value.includes(status)
+    ? selectedStates.value.filter(value => value !== status)
+    : [...selectedStates.value, status];
+}
+
+function resetStates(): void {
+  selectedStates.value = [...states];
+}
 
 function close(): void {
   selectedId.value = undefined;
@@ -114,9 +126,10 @@ function closeMenu(): void {
 function choose(action: string): void {
   const target = menu.value;
   closeMenu();
-  const nextScope = scopes.find(value => value === action);
-  if (target && target.skillId === undefined && nextScope) {
-    scope.value = nextScope;
+  if (target && target.skillId === undefined) {
+    const status = states.find(value => value === action);
+    if (status) selectedStates.value = [status];
+    else if (action === "all") resetStates();
     return;
   }
   const skill = skills.value.find(item => item.id === target?.skillId);
@@ -214,22 +227,27 @@ function review(skill: Skill, decision: "apply" | "dismiss"): void {
 </script>
 
 <template>
-  <PageLayout class="skills info-content" :title="inBrain ? 'Brain' : 'Skills'" wide fill>
+  <PageLayout class="skills info-content" :class="{ 'in-brain': inBrain }" :title="inBrain ? 'Brain' : 'Skills'" wide fill>
     <template #actions>
-      <select ref="filter" v-model="scope" class="status-filter" aria-label="Filter by status">
-        <option value="current">Current skills</option>
-        <option value="proposed">Waiting for approval ({{ counts.proposed }})</option>
-        <option value="active">Active ({{ counts.active }})</option>
-        <option value="retired">Retired ({{ counts.retired }})</option>
-      </select>
-      <SearchField v-model="query" class="board-search" label="Search skills" placeholder="Search…" />
-      <PanelHelp title="Skills">Review how-tos Ember proposes after solving a task. New skills and updates need your approval before Ember uses them.</PanelHelp>
+      <Teleport defer to="#brain-actions" :disabled="!inBrain">
+        <PanelHelp title="Skills">Review how-tos Ember proposes after solving a task. New skills and updates need your approval before Ember uses them.</PanelHelp>
+        <button ref="filter" type="button" class="admin-icon brain-filter-button" :class="{ 'has-filters': !allSelected }"
+          aria-label="Skill filters" title="Skill filters" :aria-expanded="filtersOpen" aria-controls="skill-filters" @click="filtersOpen = !filtersOpen">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10m-7 6h4" /></svg>
+        </button>
+        <SearchField v-model="query" class="board-search" label="Search skills" placeholder="Search…" />
+      </Teleport>
     </template>
 
     <div class="board pane-scroll"
       :id="inBrain ? 'brain-panel-skills' : undefined" :role="inBrain ? 'tabpanel' : undefined"
       :aria-labelledby="inBrain ? 'brain-tab-skills' : undefined" :tabindex="inBrain ? 0 : undefined"
       @contextmenu.prevent="menu = pointFromContext($event, filter)">
+      <div v-show="filtersOpen" id="skill-filters" class="brain-filters" role="group" aria-label="Skill filters">
+        <button v-for="state in states" :key="state" type="button" class="chip"
+          :aria-pressed="selectedStates.includes(state)" @click="toggleState(state)">{{ labels[state] }} ({{ counts[state] }})</button>
+        <button type="button" class="pill-btn ghost" :disabled="allSelected" @click="resetStates">Reset</button>
+      </div>
       <div v-if="notice" class="board-inner notice" role="status">{{ notice }}</div>
       <StateMessage v-if="loading" kind="loading">Loading skills…</StateMessage>
       <StateMessage v-else-if="loadError" kind="error" @retry="load">Could not load skills: {{ loadError }}</StateMessage>
@@ -276,12 +294,12 @@ function review(skill: Skill, decision: "apply" | "dismiss"): void {
         <div v-if="!query.trim()" class="skill-illustration" aria-hidden="true">
           <svg class="line-icon" viewBox="0 0 24 24"><path v-for="path in icon" :key="path" :d="path" /></svg>
         </div>
-        <StateMessage v-if="query.trim()" kind="empty" title="No skills match your search">
-          Try a different search or status.
-          <template #action><button type="button" class="pill-btn" @click="query = ''; scope = 'current'; filter?.focus()">Clear filters</button></template>
+        <StateMessage v-if="query.trim() || !allSelected" kind="empty" :title="query.trim() ? 'No skills match your search' : 'No skills match these filters'">
+          Try a different search or select more states.
+          <template #action><button type="button" class="pill-btn" @click="query = ''; resetStates(); filter?.focus()">Clear filters</button></template>
         </StateMessage>
-        <StateMessage v-else kind="empty" :title="scope === 'current' ? 'No skills yet' : scope === 'proposed' ? 'No skills waiting for approval' : 'No ' + labels[scope].toLowerCase() + ' skills'">
-          {{ scope === "retired" ? "Retired skills appear here when you stop using them." : scope === "active" ? "Approve a proposal to add it to your active skills." : "When Ember learns a reusable procedure, it may propose a new skill or an update for you to review." }}
+        <StateMessage v-else kind="empty" title="No skills yet">
+          When Ember learns a reusable procedure, it may propose a new skill or an update for you to review.
         </StateMessage>
       </div>
     </div>
@@ -364,7 +382,7 @@ function review(skill: Skill, decision: "apply" | "dismiss"): void {
 .skills :deep(.page-head) { align-items: center; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
 .skills :deep(.page-actions) { flex: 1; flex-wrap: nowrap; min-width: 0; }
 .skills :deep(.page-head-copy) { position: absolute; inline-size: 1px; block-size: 1px; clip-path: inset(50%); overflow: clip; white-space: nowrap; }
-.status-filter { width: auto; max-width: 206px; min-height: 38px; margin-inline-end: auto; text-overflow: ellipsis; }
+.skills.in-brain :deep(.page-head) { display: none; }
 .board-search { flex: 0 1 280px; min-width: 0; }
 .board { display: flex; flex: 1; flex-direction: column; min-height: 0; padding: 5px 7px 24px; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; }
 .board-inner { width: 100%; max-width: 1120px; margin-inline: auto; }
@@ -416,9 +434,8 @@ function review(skill: Skill, decision: "apply" | "dismiss"): void {
   .skills :deep(.page-column) { padding: 12px 12px 0; }
   .skills :deep(.page-head) { flex-direction: row; gap: 0; }
   .skills :deep(.page-actions) { gap: 6px; }
-  .skills :deep(.admin-icon), .status-filter, .skills .pill-btn, .skill-detail button, .manage summary { min-height: 44px; }
+  .skills :deep(.admin-icon), .skills .pill-btn, .skill-detail button, .manage summary { min-height: 44px; }
   .skills :deep(.admin-icon) { min-width: 44px; }
-  .status-filter { max-width: 45%; padding-inline: 8px; }
   .board-search { flex: 1; padding-inline: 8px; }
 }
 </style>

@@ -147,14 +147,23 @@ describe("NotesView", () => {
   it("filters by tags, including tags projected from an existing folder", async () => {
     const w = await setup([
       row("a", "Top"), row("b", "Food", { tags: ["food"] }),
-      row("c", "Tea", { folder: "food/tea", board_tags: ["food", "tea"] }),
+      row("c", "Tea", { folder: "tea", board_tags: ["tea"] }),
       row("d", "Archived", { tags: ["food"], archived: true }),
     ]);
-    await w.get('select[aria-label="Filter by tag"]').setValue("food");
+    const filters = w.get('button[aria-label="Note filters"]');
+    expect(filters.attributes("aria-expanded")).toBe("false");
+    await filters.trigger("click");
+    await buttonByText(w, "food")!.trigger("click");
+    expect(rows(w).map(r => r.get(".file-title").text())).toEqual(["Food"]);
+    await buttonByText(w, "tea")!.trigger("click");
     expect(rows(w).map(r => r.get(".file-title").text())).toEqual(["Food", "Tea"]);
     await buttonByText(w, "Archive")!.trigger("click");
     expect(rows(w).map(r => r.get(".file-title").text())).toEqual(["Archived"]);
     expect(w.find('[aria-label="Pin Archived"]').exists()).toBe(false);
+    await buttonByText(w, "Clear")!.trigger("click");
+    expect(buttonByText(w, "Archive")!.attributes("aria-pressed")).toBe("false");
+    expect(buttonByText(w, "food")!.attributes("aria-pressed")).toBe("false");
+    expect(rows(w)).toHaveLength(3);
   });
 
   it("searches the server after a pause, shows the snippet, and clearing restores the list", async () => {
@@ -197,7 +206,8 @@ describe("NotesView", () => {
 
   it("creates a top-level note using the selected tag", async () => {
     const w = await setup([row("b", "Food", { tags: ["food"] })]);
-    await w.get('select[aria-label="Filter by tag"]').setValue("food");
+    await w.get('button[aria-label="Note filters"]').trigger("click");
+    await buttonByText(w, "food")!.trigger("click");
     await w.get('button[aria-label="New note"]').trigger("click");
     await flushPromises();
     expect(w.find('input[aria-label="Folder"]').exists()).toBe(false);

@@ -136,6 +136,16 @@ describe("search", () => {
     expect(store.searching).toBe(false);
   });
 
+  it("merges ranked hits across selected tags without duplicating notes", async () => {
+    const { store } = setup();
+    client.search.mockResolvedValueOnce({ results: [{ ...hit("a"), score: 2 }, { ...hit("shared"), score: 1 }] });
+    client.search.mockResolvedValueOnce({ results: [{ ...hit("shared"), score: 4 }, { ...hit("b"), score: 3 }] });
+    await store.search("tea", { archived: true, tags: ["food", "drink"] });
+    expect(client.search).toHaveBeenNthCalledWith(1, "tea", { archived: true, tag: "food" });
+    expect(client.search).toHaveBeenNthCalledWith(2, "tea", { archived: true, tag: "drink" });
+    expect(store.hits?.map(note => note.id)).toEqual(["shared", "b", "a"]);
+  });
+
   it("a failed search shows the reason and falls back to no hits", async () => {
     const { store } = setup();
     client.search.mockRejectedValue(new ApiError(422, "Invalid brain request."));
