@@ -35,6 +35,12 @@ function openMenu(id: string, point: MenuPoint): void {
   menu.value = { ...point, id };
 }
 
+function openCardMenu(id: string, event: MouseEvent): void {
+  const card = event.currentTarget as HTMLElement;
+  const trigger = (event.target as Element).closest("button") ?? card.querySelector("button");
+  openMenu(id, pointFromContext(event, trigger));
+}
+
 function closeMenu(): void {
   menu.value?.trigger?.focus();
   menu.value = null;
@@ -69,9 +75,9 @@ const plain = (text: string) => text.replace(/<!-- ember:note-items -->\s*/g, ""
     <section v-for="group in groups" :key="group.title" class="file-group" :aria-label="group.title">
       <h3>{{ group.title }}</h3>
       <ul class="file-grid" aria-label="Files">
-        <li v-for="row in group.rows" :key="row.id" :class="noteTags(row)[0] && 'tone-' + noteTags(row)[0]!.slice(-1).charCodeAt(0) % 3">
-          <SelectableCard :data-file-id="row.id" :aria-label="'Open ' + row.title" @click="$emit('select', row.id)"
-            @contextmenu.prevent="openMenu(row.id, pointFromContext($event))">
+        <li v-for="row in group.rows" :key="row.id" :class="noteTags(row)[0] && 'tone-' + noteTags(row)[0]!.slice(-1).charCodeAt(0) % 3"
+          @contextmenu.stop.prevent="openCardMenu(row.id, $event)">
+          <SelectableCard :data-file-id="row.id" :aria-label="'Open ' + row.title" @click="$emit('select', row.id)">
             <strong class="file-title">{{ row.title }}</strong>
             <span v-if="row.preview || ('snippet' in row && row.snippet)" class="excerpt">{{ plain((isSearch && 'snippet' in row && row.snippet) || row.preview || ('snippet' in row && row.snippet) || '') }}</span>
             <span v-if="row.checklist?.length || row.choices?.length" class="card-items">

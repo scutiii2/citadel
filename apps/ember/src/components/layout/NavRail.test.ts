@@ -50,7 +50,7 @@ async function setup(account: Account | null) {
   const Host = defineComponent({
     render: () => h("div", [auth.account && !auth.needsVerification ? h(AppHeader) : null, h(NavRail)]),
   });
-  const wrapper = mount(Host, { global: { plugins: [pinia, router] } });
+  const wrapper = mount(Host, { global: { plugins: [pinia, router], stubs: { TransitionGroup: false } } });
   await flushPromises(); // the arrangement loads first
   return { wrapper, router, auth };
 }
@@ -75,9 +75,11 @@ beforeEach(() => {
 describe("NavRail", () => {
   it("saves a drag only after a three-second hold and suppresses the release click", async () => {
     const { wrapper, router } = await setup(ACCOUNT);
-    const [notes, skills] = pageLinks(wrapper);
-    const originalHitTest = Object.getOwnPropertyDescriptor(document, "elementFromPoint");
-    Object.defineProperty(document, "elementFromPoint", { configurable: true, value: () => skills!.element });
+    const links = pageLinks(wrapper);
+    const [notes] = links;
+    links.forEach((link, index) => {
+      vi.spyOn(link.element, "getBoundingClientRect").mockReturnValue(new DOMRect(0, index * 40, 36, 36));
+    });
     vi.useFakeTimers();
     try {
       const pointer = { pointerId: 1, isPrimary: true, button: 0, clientX: 20, clientY: 30 };
@@ -89,16 +91,18 @@ describe("NavRail", () => {
       await notes!.trigger("pointerdown", pointer);
       await vi.advanceTimersByTimeAsync(3000);
       expect(notes!.classes()).toContain("grabbed");
-      window.dispatchEvent(new PointerEvent("pointermove", pointer));
-      window.dispatchEvent(new PointerEvent("pointerup", pointer));
+      const target = { ...pointer, clientY: 60 };
+      window.dispatchEvent(new PointerEvent("pointermove", target));
+      await flushPromises();
+      expect(navPreferencesClient.save).not.toHaveBeenCalled();
+      expect(pageLinks(wrapper).slice(0, 2).map(link => link.attributes("href"))).toEqual(["/skills", "/notes"]);
+      window.dispatchEvent(new PointerEvent("pointerup", target));
       await notes!.trigger("click", { detail: 1 });
       expect(router.currentRoute.value.path).not.toBe("/notes");
       expect(navPreferencesClient.save).toHaveBeenCalledOnce();
       expect(pageLinks(wrapper).slice(0, 2).map(link => link.attributes("href"))).toEqual(["/skills", "/notes"]);
     } finally {
       vi.useRealTimers();
-      if (originalHitTest) Object.defineProperty(document, "elementFromPoint", originalHitTest);
-      else Reflect.deleteProperty(document, "elementFromPoint");
       wrapper.unmount();
     }
   });
