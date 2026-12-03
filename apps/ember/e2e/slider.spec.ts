@@ -36,17 +36,31 @@ test("generator cards and drawer fit narrow and wide Ember layouts", async ({ pa
   await page.goto("/generator");
   const search = page.getByRole("searchbox", { name: "Search generators" });
   const open = page.getByRole("button", { name: "Open TOTP code", exact: true });
+  const filter = page.getByRole("button", { name: "Generator category filters" });
 
   await search.fill("unmatched");
   await expect(open).toBeHidden();
   await page.getByRole("button", { name: "Clear search" }).click();
   await expect(search).toBeFocused();
+  await filter.click();
+  const categories = page.getByRole("group", { name: "Generator categories" });
+  const codes = categories.getByRole("button", { name: "One-time codes" });
+  await codes.click();
+  await expect(open).toBeHidden();
+  await categories.getByRole("button", { name: "Reset" }).click();
 
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     for (const width of [1370, 768, 767, 375, 320]) {
       await page.setViewportSize({ width, height: 760 });
       await expect(open).toBeVisible();
+      await expect(categories).toBeVisible();
+      await expect(search).toBeInViewport();
+      const filterBox = (await filter.boundingBox())!;
+      const searchBox = (await search.boundingBox())!;
+      expect(searchBox.x).toBeGreaterThan(filterBox.x + filterBox.width);
+      expect(searchBox.y).toBeLessThan(filterBox.y + filterBox.height);
+      expect(await page.locator(".generator .page-head").evaluate(header => header.scrollWidth <= header.clientWidth)).toBe(true);
       expect(await page.locator(".generator .board").evaluate(board => board.scrollWidth <= board.clientWidth)).toBe(true);
     }
   }

@@ -11,18 +11,20 @@ import { errorMessage } from "../../utils/errors";
 import { matchesWords } from "../../utils/search";
 
 const groups = [
-  { title: "Passwords & PINs", tools: [
+  { id: "credentials", title: "Passwords & PINs", tools: [
     { id: "password", label: "Password", description: "Create a random string for a sign-in or account.", icon: "M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4", tone: "warm" },
     { id: "passphrase", label: "Passphrase", description: "Use a string of words that’s easier to type.", icon: "M4 5h16M4 10h12M4 15h16M4 20h8", tone: "violet" },
     { id: "pin", label: "PIN", description: "Create a numeric code for a device or keypad.", icon: "M5 6h.01M12 6h.01M19 6h.01M5 12h.01M12 12h.01M19 12h.01M5 18h.01M12 18h.01M19 18h.01", tone: "blue" },
   ] },
-  { title: "One-time codes", tools: [
+  { id: "one-time-codes", title: "One-time codes", tools: [
     { id: "totp-secret", label: "TOTP secret", description: "Create the setup key for an authenticator.", icon: "M12 22s7-3 7-9V5l-7-3-7 3v8c0 6 7 9 7 9zM9 12l2 2 4-4", tone: "blue" },
     { id: "totp", label: "TOTP code", description: "Get a time-based code from an existing secret.", icon: "M12 7v5l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z", tone: "violet" },
   ] },
 ] as const;
 type Tool = (typeof groups)[number]["tools"][number];
 type Tab = Tool["id"];
+type Category = (typeof groups)[number]["id"];
+const categories = groups.map(group => group.id);
 
 interface Result {
   value: string;
@@ -50,7 +52,10 @@ const options = reactive({
 });
 const query = ref("");
 const search = ref<InstanceType<typeof SearchField>>();
-const shownGroups = computed(() => groups.map(group => ({
+const filtersOpen = ref(false);
+const selectedCategories = ref<Category[]>([...categories]);
+const hasFilters = computed(() => selectedCategories.value.length !== categories.length);
+const shownGroups = computed(() => groups.filter(group => selectedCategories.value.includes(group.id)).map(group => ({
   title: group.title,
   tools: group.tools.filter(tool => matchesWords(query.value, tool.label, tool.description, group.title)),
 })).filter(group => group.tools.length));
@@ -95,6 +100,22 @@ const displayValue = computed(() => {
 function clearSearch(): void {
   query.value = "";
   search.value?.$el.querySelector("input")?.focus();
+}
+
+function toggleCategory(category: Category): void {
+  const selected = selectedCategories.value;
+  selectedCategories.value = selected.includes(category)
+    ? selected.filter(item => item !== category)
+    : [...selected, category];
+}
+
+function resetCategories(): void {
+  selectedCategories.value = [...categories];
+}
+
+function clearSearchAndFilters(): void {
+  resetCategories();
+  clearSearch();
 }
 
 function argsFor(which: Tab): Record<string, unknown> {
@@ -190,10 +211,22 @@ onBeforeUnmount(() => {
 <template>
   <PageLayout title="Generator" class="generator info-content" wide fill>
     <template #actions>
-      <PanelHelp title="Generator">Create passwords, passphrases, PINs, and time-based one-time codes. Generated values clear when you close the tool.</PanelHelp>
-      <SearchField ref="search" v-model="query" class="board-search" label="Search generators" placeholder="Search generators…" />
+      <div class="brain-actions">
+        <PanelHelp title="Generator">Search or filter generators by category. Generated values clear when you close the tool.</PanelHelp>
+        <button type="button" class="admin-icon brain-filter-button" :class="{ 'has-filters': hasFilters }"
+          aria-label="Generator category filters" title="Generator category filters"
+          :aria-expanded="filtersOpen" aria-controls="generator-filters" @click="filtersOpen = !filtersOpen">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10m-7 6h4" /></svg>
+        </button>
+        <SearchField ref="search" v-model="query" class="board-search" label="Search generators" placeholder="Search…" />
+      </div>
     </template>
     <div class="board">
+      <div v-show="filtersOpen" id="generator-filters" class="brain-filters" role="group" aria-label="Generator categories">
+        <button v-for="group in groups" :key="group.id" type="button" class="chip"
+          :aria-pressed="selectedCategories.includes(group.id)" @click="toggleCategory(group.id)">{{ group.title }}</button>
+        <button type="button" class="pill-btn ghost" :disabled="!hasFilters" @click="resetCategories">Reset</button>
+      </div>
       <div class="board-inner">
         <section v-for="group in shownGroups" :key="group.title" class="tool-group" :aria-label="group.title">
           <h2>{{ group.title }}</h2>
@@ -208,9 +241,12 @@ onBeforeUnmount(() => {
             </li>
           </ul>
         </section>
-        <StateMessage v-if="!shownGroups.length" kind="empty" title="No generators match your search">
-          Try a name such as Password or TOTP.
-          <template #action><button type="button" class="pill-btn" @click="clearSearch">Clear search</button></template>
+        <StateMessage v-if="!shownGroups.length" kind="empty" :title="hasFilters ? 'No generators match your filters' : 'No generators match your search'">
+          {{ hasFilters ? 'Change the selected categories or clear your filters.' : 'Try a name such as Password or TOTP.' }}
+          <template #action>
+            <button v-if="hasFilters" type="button" class="pill-btn" @click="clearSearchAndFilters">{{ query.trim() ? 'Clear search and filters' : 'Clear filters' }}</button>
+            <button v-else type="button" class="pill-btn" @click="clearSearch">Clear search</button>
+          </template>
         </StateMessage>
       </div>
     </div>
@@ -305,10 +341,10 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.generator :deep(.page-head) { align-items: center; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
-.generator :deep(.page-actions) { flex: 1; flex-wrap: nowrap; min-width: 0; }
-.generator :deep(.page-head-copy) { position: absolute; inline-size: 1px; block-size: 1px; clip-path: inset(50%); overflow: clip; white-space: nowrap; }
-.board-search { flex: 0 1 280px; margin-inline-start: auto; min-width: 0; }
+.generator :deep(.page-head) { flex-flow: row nowrap; align-items: center; gap: 12px; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.generator :deep(.page-actions) { flex: 1; min-width: 0; }
+.generator :deep(.page-title) { margin-bottom: 0; }
+.board-search { flex: 0 1 280px; }
 .board { flex: 1; min-height: 0; padding: 4px 7px 24px; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; }
 .board-inner { width: 100%; max-width: 1120px; margin-inline: auto; }
 
@@ -344,9 +380,11 @@ onBeforeUnmount(() => {
 .error { margin: 0; font-size: .85rem; overflow-wrap: anywhere; }
 .generate { min-height: 44px; }
 @media (max-width: 767px) {
-  .generator :deep(.page-column) { padding-inline: 12px; }
+  .generator :deep(.page-column) { padding: 12px 12px 32px; }
+  .generator :deep(.page-head) { gap: 6px; }
+  .generator :deep(.page-head-copy) { flex: none; }
   .board { padding-inline: 3px; }
-  .board-search { flex: 1; }
+  .board-search { flex: 1 1 280px; }
   .tool-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 144px), 1fr)); }
   .field input:not([type=range]), .field select { font-size: max(1em, 16px); }
 }
