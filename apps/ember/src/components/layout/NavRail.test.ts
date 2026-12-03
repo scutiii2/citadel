@@ -39,6 +39,7 @@ async function setup(account: Account | null) {
     history: createMemoryHistory(),
     routes: [
       ...NAV_PAGES.map((p) => ({ path: p.to === "/tickets" ? "/tickets/:id?" : p.to, component: stub })),
+      { path: "/brain/skills", component: stub },
       { path: "/capabilities/:name", name: "capability-page", component: stub },
       { path: "/chat/:id", name: "chat-id", component: stub },
       { path: "/account", component: stub },
@@ -76,32 +77,32 @@ describe("NavRail", () => {
   it("saves a drag only after a 1.5-second hold and suppresses the release click", async () => {
     const { wrapper, router } = await setup(ACCOUNT);
     const links = pageLinks(wrapper);
-    const [notes] = links;
+    const [brain] = links;
     links.forEach((link, index) => {
       vi.spyOn(link.element, "getBoundingClientRect").mockReturnValue(new DOMRect(0, index * 40, 36, 36));
     });
     vi.useFakeTimers();
     try {
       const pointer = { pointerId: 1, isPrimary: true, button: 0, clientX: 20, clientY: 30 };
-      await notes!.trigger("pointerdown", pointer);
-      expect(notes!.classes()).toContain("pulling");
+      await brain!.trigger("pointerdown", pointer);
+      expect(brain!.classes()).toContain("pulling");
       await vi.advanceTimersByTimeAsync(1499);
       window.dispatchEvent(new PointerEvent("pointerup", pointer));
       expect(navPreferencesClient.save).not.toHaveBeenCalled();
 
-      await notes!.trigger("pointerdown", pointer);
+      await brain!.trigger("pointerdown", pointer);
       await vi.advanceTimersByTimeAsync(1500);
-      expect(notes!.classes()).toContain("grabbed");
+      expect(brain!.classes()).toContain("grabbed");
       const target = { ...pointer, clientY: 60 };
       window.dispatchEvent(new PointerEvent("pointermove", target));
       await flushPromises();
       expect(navPreferencesClient.save).not.toHaveBeenCalled();
-      expect(pageLinks(wrapper).slice(0, 2).map(link => link.attributes("href"))).toEqual(["/skills", "/notes"]);
+      expect(pageLinks(wrapper).slice(0, 2).map(link => link.attributes("href"))).toEqual(["/shares", "/brain"]);
       window.dispatchEvent(new PointerEvent("pointerup", target));
-      await notes!.trigger("click", { detail: 1 });
-      expect(router.currentRoute.value.path).not.toBe("/notes");
+      await brain!.trigger("click", { detail: 1 });
+      expect(router.currentRoute.value.path).not.toBe("/brain");
       expect(navPreferencesClient.save).toHaveBeenCalledOnce();
-      expect(pageLinks(wrapper).slice(0, 2).map(link => link.attributes("href"))).toEqual(["/skills", "/notes"]);
+      expect(pageLinks(wrapper).slice(0, 2).map(link => link.attributes("href"))).toEqual(["/shares", "/brain"]);
     } finally {
       vi.useRealTimers();
       wrapper.unmount();
@@ -131,7 +132,7 @@ describe("NavRail", () => {
     const links = pageLinks(wrapper);
 
     // Capabilities, Agents, Usage and Settings sit in the account menu.
-    expect(links.map((l) => l.attributes("aria-label"))).toEqual(["Notes", "Skills", "Shares", "Global", "Generator", "PDF merger", "Media downloader"]);
+    expect(links.map((l) => l.attributes("aria-label"))).toEqual(["Brain", "Shares", "Global", "Generator", "PDF merger", "Media downloader"]);
     for (const link of [...links, ...wrapper.findAll("nav.header a")]) {
       // The visible name is a decorative label (shown only while the sidebar is expanded); the link is named by aria-label.
       expect(link.find(".label").attributes("aria-hidden")).toBe("true");
@@ -142,10 +143,10 @@ describe("NavRail", () => {
   it("names each page for the hover tooltip", async () => {
     const { wrapper } = await setup(ACCOUNT);
 
-    const [notes] = pageLinks(wrapper);
+    const [brain] = pageLinks(wrapper);
 
-    expect(notes!.attributes("data-label")).toBe("Notes");
-    expect(notes!.attributes("href")).toBe("/notes");
+    expect(brain!.attributes("data-label")).toBe("Brain");
+    expect(brain!.attributes("href")).toBe("/brain");
   });
 
   it("puts Chat in the header under the wordmark, kept marked on a chat id", async () => {
@@ -164,12 +165,12 @@ describe("NavRail", () => {
 
   it("marks the page being viewed", async () => {
     const { wrapper, router } = await setup(ACCOUNT);
-    await router.push("/notes");
+    await router.push("/brain/skills");
     await flushPromises();
 
-    const current = pageLinks(wrapper).filter((l) => l.classes().includes("router-link-exact-active"));
+    const current = pageLinks(wrapper).filter((l) => l.classes().includes("current"));
 
-    expect(current.map((l) => l.attributes("aria-label"))).toEqual(["Notes"]);
+    expect(current.map((l) => l.attributes("aria-label"))).toEqual(["Brain"]);
   });
 
   it("marks the page being viewed in the account menu", async () => {
@@ -259,7 +260,7 @@ describe("NavRail", () => {
       arrangement({ order: ["/skills", "/notes"], pinned: ["/skills"], hidden: [] });
       const { wrapper } = await setup(ACCOUNT);
 
-      expect(labels(wrapper)).toEqual(["Skills", "Notes", "Shares", "Global", "Generator", "PDF merger", "Media downloader"]);
+      expect(labels(wrapper)).toEqual(["Brain", "Shares", "Global", "Generator", "PDF merger", "Media downloader"]);
       expect(wrapper.findAll("nav .divider")).toHaveLength(1);
       expect(wrapper.find("nav.pages").element.children[1]!.classList.contains("divider")).toBe(true);
     });
@@ -276,7 +277,7 @@ describe("NavRail", () => {
       arrangement({ order: ["/memory", "/skills", "/notes"], pinned: ["/memory", "/skills"], hidden: ["/notes"] });
       const { wrapper } = await setup(ACCOUNT);
 
-      expect(labels(wrapper)).toEqual(["Skills", "Shares", "Global", "Generator", "PDF merger", "Media downloader"]);
+      expect(labels(wrapper)).toEqual(["Brain", "Shares", "Global", "Generator", "PDF merger", "Media downloader"]);
     });
 
     it("keeps the account menu pages out of the arrangement", async () => {
@@ -296,7 +297,7 @@ describe("NavRail", () => {
       release({ order: [], pinned: [], hidden: [] });
       await flushPromises();
 
-      expect(pageLinks(wrapper)).toHaveLength(7);
+      expect(pageLinks(wrapper)).toHaveLength(6);
     });
   });
 
@@ -349,7 +350,7 @@ describe("pages hidden by the administrator", () => {
     vi.mocked(settingsClient.pages).mockResolvedValue({ hidden: ["/usage"] });
     const { wrapper } = await setup(ACCOUNT);
 
-    expect(pageLinks(wrapper).map((l) => l.attributes("aria-label"))).toEqual(["Notes", "Skills", "Shares", "Global", "Generator", "PDF merger", "Media downloader"]);
+    expect(pageLinks(wrapper).map((l) => l.attributes("aria-label"))).toEqual(["Brain", "Shares", "Global", "Generator", "PDF merger", "Media downloader"]);
     expect(await footerLabels(wrapper)).toEqual(["Capabilities", "Agents", "Settings", "Profile"]);
   });
 
@@ -369,6 +370,6 @@ describe("pages hidden by the administrator", () => {
     expect(pageLinks(wrapper)).toHaveLength(0);
     release({ hidden: [] });
     await flushPromises();
-    expect(pageLinks(wrapper)).toHaveLength(7);
+    expect(pageLinks(wrapper)).toHaveLength(6);
   });
 });

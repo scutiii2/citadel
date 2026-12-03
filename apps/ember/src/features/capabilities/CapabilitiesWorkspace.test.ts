@@ -30,7 +30,7 @@ beforeEach(() => {
 async function show(permissions=['chat.use','tools.view','tools.execute','extensions.personal.manage']) {
   const pinia=createPinia();setActivePinia(pinia);
   useAuthStore().account={id:1,username:'test',email:'t@example.com',email_verified:true,roles:[],permissions};
-  const router=createRouter({history:createMemoryHistory(),routes:[{path:'/capabilities',component:CapabilitiesView},...["/notes","/generator"].map(path=>({path,component:{template:'<div/>'}}))]});await router.push('/capabilities');
+  const router=createRouter({history:createMemoryHistory(),routes:[{path:'/capabilities',component:CapabilitiesView},...["/brain","/generator"].map(path=>({path,component:{template:'<div/>'}}))]});await router.push('/capabilities');
   const w=mount(CapabilitiesView,{global:{plugins:[pinia,router]}});await flushPromises();return w;
 }
 type Wrapper=Awaited<ReturnType<typeof show>>;

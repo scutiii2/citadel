@@ -44,14 +44,16 @@ function refreshApproved(destination: "notes" | "skills"): void {
 </script>
 
 <template>
-  <PageLayout title="Global brain">
-    <template #actions><PanelHelp title="Global brain">Files and skills everyone on this instance and every agent can read.</PanelHelp></template>
-    <p class="notice" role="note">
-      <svg class="line-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2l6.5 11.5h-13zM8 6.5v3M8 11.5v.5" /></svg>
-      {{ GLOBAL_NOTICE }}
-    </p>
+  <PageLayout title="Global" class="global info-content" wide fill>
+    <template #actions><PanelHelp title="Global">Shared notes and skills. People with write access can review submissions and manage this library.</PanelHelp></template>
+    <template #toolbar>
+      <SegmentedControl v-if="auth.account" v-model="tab" :options="options" mode="tabs" id-prefix="global" aria-label="Global brain sections" />
+    </template>
     <div v-if="auth.account" :key="auth.account.id" class="sections">
-      <SegmentedControl v-model="tab" :options="options" mode="tabs" id-prefix="global" aria-label="Global brain sections" />
+      <p class="notice" role="note">
+        <svg class="line-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2l6.5 11.5h-13zM8 6.5v3M8 11.5v.5" /></svg>
+        {{ GLOBAL_NOTICE }}
+      </p>
       <section id="global-panel-notes" v-show="tab === 'notes'" role="tabpanel" aria-labelledby="global-tab-notes">
         <GlobalFiles :key="fileVersion" :can-write="canWrite" />
       </section>
@@ -66,10 +68,12 @@ function refreshApproved(destination: "notes" | "skills"): void {
 </template>
 
 <style scoped>
-.notice { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 16px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); color: var(--text); overflow-wrap: anywhere; }
+.global :deep(.page-toolbar button[role="tab"]) { min-width: 44px; min-height: 36px; }
+.notice { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 16px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); color: var(--text); font-size: .85em; overflow-wrap: anywhere; }
 .notice .line-icon { flex-shrink: 0; margin-top: 2px; color: var(--warning); }
-.sections { display: grid; gap: 16px; min-width: 0; justify-items: start; }
-[role="tabpanel"] { width: 100%; min-width: 0; }
-.sections :deep(button[role="tab"]),
-.sections :deep(dialog button) { min-width: 44px; min-height: 44px; }
+.sections { flex: 1; min-width: 0; min-height: 0; padding: 4px 7px 24px; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; }
+.sections > * { width: 100%; max-width: 1120px; margin-inline: auto; }
+@media (max-width: 767px), (pointer: coarse) {
+  .global :deep(.page-toolbar button[role="tab"]) { min-height: 44px; }
+}
 </style>

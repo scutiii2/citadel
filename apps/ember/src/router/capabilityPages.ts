@@ -10,7 +10,7 @@ interface CapabilityPage {
 }
 
 const CAPABILITY_PAGES: Record<string, CapabilityPage> = {
-  notes: { to: "/notes", permission: "chat.use" },
+  notes: { to: "/brain", permission: "chat.use" },
   gen: { to: "/generator", permission: "tools.execute" },
   ticket: { to: "/tickets", permission: "tickets.create" },
   pdf: {

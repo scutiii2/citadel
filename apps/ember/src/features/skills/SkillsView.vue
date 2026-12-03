@@ -12,7 +12,7 @@ import StateMessage from "../../components/ui/status/StateMessage.vue";
 import { useDeleteConfirm } from "../../composables/useDeleteConfirm";
 import { useListLoad } from "../../composables/useListLoad";
 import { useUnsavedGuard } from "../../composables/useUnsavedGuard";
-import { NAV_PAGES } from "../../router/pages";
+import { SKILLS_ICON } from "../../router/pages";
 import { errorMessage } from "../../utils/errors";
 import { matchesWords } from "../../utils/search";
 import MoreButton from "../chat/components/MoreButton.vue";
@@ -24,7 +24,7 @@ type Scope = "current" | SkillStatus;
 const labels = { proposed: "Waiting for approval", active: "Active", retired: "Retired" };
 const fields = { title: "Title", when_to_use: "When to use", steps: "Steps", tools: "Tools" } satisfies Record<keyof SkillText, string>;
 const fieldKeys = Object.keys(fields) as (keyof SkillText)[];
-const icon = NAV_PAGES.find(page => page.to === "/skills")?.icon;
+const icon = SKILLS_ICON;
 const { items: skills, loading, loadError, load } = useListLoad(skillsClient.list);
 
 const query = ref("");
@@ -212,7 +212,8 @@ function review(skill: Skill, decision: "apply" | "dismiss"): void {
 </script>
 
 <template>
-  <PageLayout class="skills info-content" title="Skills" wide fill>
+  <PageLayout class="skills info-content" :title="$slots.sections ? 'Brain' : 'Skills'" wide fill>
+    <template v-if="$slots.sections" #toolbar><slot name="sections" /></template>
     <template #actions>
       <select ref="filter" v-model="scope" class="status-filter" aria-label="Filter by status">
         <option value="current">Current skills</option>
@@ -234,7 +235,7 @@ function review(skill: Skill, decision: "apply" | "dismiss"): void {
             <h2>{{ labels[group.status] }} <span class="count">{{ group.cards.length + group.updates.length }}</span></h2>
             <p v-if="group.status === 'proposed'">Review proposed updates and new skills before Ember can use them.</p>
           </header>
-          <ul class="skill-grid">
+          <ul class="record-card-grid">
             <li v-for="skill in group.updates" :key="'update-' + skill.id" data-status="proposed"
               @contextmenu.stop.prevent="openCardMenu(skill, $event, skill.pending_update?.id)">
               <SelectableCard v-if="skill.pending_update" :aria-label="'Review update to ' + skill.title" @click="open(skill, skill.pending_update.id)">
@@ -368,8 +369,6 @@ function review(skill: Skill, decision: "apply" | "dismiss"): void {
 .group-heading h2 { margin: 0; font-size: .9rem; font-weight: 650; }
 .group-heading p { margin: 4px 0 0; color: var(--muted); font-size: .86em; }
 .count { margin-inline-start: 5px; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
-.skill-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr)); align-items: start; gap: 12px; margin: 0; padding: 0; list-style: none; }
-.skill-grid li { min-width: 0; }
 [data-status="proposed"] { --card-background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
 [data-status="active"] { --card-background: color-mix(in srgb, var(--context-builtin-tools) 7%, var(--surface)); }
 .card-title { padding-inline-end: 37px; font-size: 1em; line-height: 1.35; }
@@ -417,6 +416,5 @@ function review(skill: Skill, decision: "apply" | "dismiss"): void {
   .skills :deep(.admin-icon) { min-width: 44px; }
   .status-filter { max-width: 45%; padding-inline: 8px; }
   .board-search { flex: 1; padding-inline: 8px; }
-  .skill-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 192px), 1fr)); }
 }
 </style>

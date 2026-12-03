@@ -76,17 +76,16 @@ export const router = createRouter({
       meta: { permission: "chat.use" },
     },
     {
-      path: "/notes",
-      name: "notes",
-      component: () => import("../features/notes/NotesView.vue"),
+      path: "/brain",
+      component: () => import("../features/brain/BrainView.vue"),
       meta: { permission: "chat.use" },
+      children: [
+        { path: "", name: "notes", component: () => import("../features/notes/NotesView.vue") },
+        { path: "skills", name: "skills", component: () => import("../features/skills/SkillsView.vue") },
+      ],
     },
-    {
-      path: "/skills",
-      name: "skills",
-      component: () => import("../features/skills/SkillsView.vue"),
-      meta: { permission: "chat.use" },
-    },
+    { path: "/notes", redirect: (to) => ({ name: "notes", query: to.query, hash: to.hash }) },
+    { path: "/skills", redirect: (to) => ({ name: "skills", query: to.query, hash: to.hash }) },
     { path: "/shares", name: "shares", component: () => import("../features/sharing/SharesView.vue"), meta: { permission: "chat.use" } },
     { path: "/global", name: "global", component: () => import("../features/global/GlobalView.vue"), meta: { permission: "chat.use" } },
     {

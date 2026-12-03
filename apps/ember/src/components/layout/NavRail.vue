@@ -285,11 +285,11 @@ const tabs = computed(() => {
   return [...left, ...(chat ? [chat] : []), ...right];
 });
 
-// A chat opened by id and a capability's own page have no rail item of
-// their own, so they keep their parent page marked.
+// Child routes keep their parent page marked in the rail.
 function isOpenedFromHere(to: string): boolean {
   return (
     (to === "/" && route.name === "chat-id") ||
+    (to === "/brain" && route.path.startsWith("/brain/")) ||
     (to === "/tickets" && route.path.startsWith("/tickets/")) ||
     (to === "/capabilities" && route.name === "capability-page")
   );

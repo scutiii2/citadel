@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
-import ListRow from "../../../components/ui/lists/ListRow.vue";
+import { SelectableCard } from "@citadel/ui";
+import "@citadel/ui/infoPage.css";
 import SearchField from "../../../components/ui/lists/SearchField.vue";
 import StateMessage from "../../../components/ui/status/StateMessage.vue";
 import { useAuthStore } from "../../../stores/auth";
@@ -106,8 +107,10 @@ function finished(message: string): void {
 <template>
   <div class="global-files">
     <div class="toolbar">
-      <SearchField v-model="query" class="search" label="Search global files" maxlength="200" />
-      <button v-if="canWrite" type="button" class="pill-btn primary" @click="opened = { id: null }">New file</button>
+      <SearchField v-model="query" class="search" label="Search global files" placeholder="Search…" maxlength="200" />
+      <button v-if="canWrite" type="button" class="admin-icon accent" aria-label="New file" title="New file" @click="opened = { id: null }">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+      </button>
     </div>
     <div v-if="!query.trim() && folders.length" class="toolbar" role="group" aria-label="Folders">
       <button type="button" class="chip" :aria-pressed="folder === null" @click="folder = null">All files</button>
@@ -124,13 +127,14 @@ function finished(message: string): void {
       <StateMessage v-else-if="status === 'error'" kind="error" class="load-state" @retry="load"><span class="warning" aria-hidden="true">⚠</span> Could not load files. {{ error }}</StateMessage>
       <StateMessage v-else-if="!files.length" kind="empty">{{ folder ? "No files in this folder." : "No files yet." }}</StateMessage>
     </template>
-    <ul v-if="query.trim() ? hits?.length : status === 'ready' && files.length" class="file-list">
+    <ul v-if="query.trim() ? hits?.length : status === 'ready' && files.length" class="record-card-grid">
       <li v-for="file in (query.trim() ? hits : files)" :key="file.id">
-        <ListRow :data-file-id="file.id" :active="opened?.id === file.id" @click="opened = { id: file.id }">
+        <SelectableCard :data-file-id="file.id" :aria-label="'Open ' + file.title" @click="opened = { id: file.id }">
           <strong>{{ file.title }}</strong>
-          <span class="meta">{{ file.folder || "Top folder" }} · {{ formatUtc(file.updated_at) }} · {{ file.chars }} characters</span>
-          <span v-if="'snippet' in file" class="meta">{{ file.snippet }}</span>
-        </ListRow>
+          <span v-if="'snippet' in file" class="excerpt">{{ file.snippet }}</span>
+          <span v-if="file.tags.length" class="tags"><span v-for="tag in file.tags" :key="tag" class="tag">{{ tag }}</span></span>
+          <span class="meta">{{ file.folder || "Top folder" }} · {{ formatUtc(file.updated_at) }}</span>
+        </SelectableCard>
       </li>
     </ul>
     <GlobalFileDialog v-if="opened" :open="true" :file-id="opened.id" :can-write="canWrite" :max-chars="maxChars" @close="opened = null" @done="finished" />
@@ -141,13 +145,16 @@ function finished(message: string): void {
 .global-files { display: grid; gap: 12px; min-width: 0; }
 .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .toolbar button, .search, .load-state :deep(button) { min-height: 44px; }
-.search { flex: 1 1 220px; }
+.search { flex: 0 1 280px; margin-inline-start: auto; }
 .chip { overflow-wrap: anywhere; max-width: 100%; }
 .chip[aria-pressed="true"] { border-color: var(--accent); }
-.file-list { list-style: none; padding: 0; margin: 0; overflow-wrap: anywhere; }
-.file-list li + li { border-top: 1px solid var(--border); }
+.record-card-grid { --card-background: color-mix(in srgb, var(--context-builtin-tools) 8%, var(--surface)); }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.tag { padding: 2px 8px; border-radius: var(--radius-full); background: var(--bg); font-size: .76em; }
+.excerpt { font-size: .9em; }
 .feedback { margin: 0; color: var(--text); }
-.meta { color: var(--muted); }
+.meta { color: var(--muted); font-size: .8em; }
 .global-files .load-state { color: var(--text); }
 .warning { color: var(--warning); }
+@media (max-width: 767px) { .search { flex: 1; } }
 </style>

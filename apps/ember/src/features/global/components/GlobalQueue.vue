@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
-import ListRow from "../../../components/ui/lists/ListRow.vue";
+import { SelectableCard } from "@citadel/ui";
+import "@citadel/ui/infoPage.css";
 import StateMessage from "../../../components/ui/status/StateMessage.vue";
 import { useAuthStore } from "../../../stores/auth";
 import { errorMessage } from "../../../utils/errors";
@@ -58,12 +59,12 @@ function finished(message: string): void {
     <StateMessage v-if="loading" kind="loading">Loading the review queue…</StateMessage>
     <StateMessage v-else-if="error" kind="error" class="load-state" @retry="load"><span class="warning" aria-hidden="true">⚠</span> Could not load the queue. {{ error }}</StateMessage>
     <StateMessage v-else-if="!shares.length" kind="empty">Nothing is waiting for review.</StateMessage>
-    <ul v-else class="share-list">
+    <ul v-else class="record-card-grid">
       <li v-for="share in shares" :key="share.id">
-        <ListRow :active="reviewing?.id === share.id" @click="reviewing = share">
+        <SelectableCard @click="reviewing = share">
           <strong>{{ share.title }}</strong>
           <span class="meta">{{ kind[share.kind] }} · From {{ share.sender }} · {{ formatUtc(share.created_at) }} · {{ share.chars }} characters</span>
-        </ListRow>
+        </SelectableCard>
       </li>
     </ul>
     <GlobalReview v-if="reviewing" :share="reviewing" @close="reviewing = null" @done="finished" @decided="load"
@@ -72,9 +73,8 @@ function finished(message: string): void {
 </template>
 
 <style scoped>
-.share-list { list-style: none; margin: 0; padding: 0; overflow-wrap: anywhere; }
-.share-list li + li { border-top: 1px solid var(--border); }
-.meta { color: var(--muted); }
+.record-card-grid { --card-background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+.meta { color: var(--muted); font-size: .85em; }
 .feedback { margin: 0 0 12px; }
 .global-queue .load-state { color: var(--text); }
 .load-state :deep(button) { min-height: 44px; }
