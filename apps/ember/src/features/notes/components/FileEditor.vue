@@ -103,7 +103,7 @@ defineExpose({
     </p>
     <template v-if="reading">
       <div class="reader-heading">
-        <h2>{{ title }}</h2>
+        <h2 class="record-document-title">{{ title }}</h2>
         <p v-if="updatedAt" class="muted">Edited {{ shortDate(updatedAt) }}</p>
       </div>
       <MarkdownContent v-if="text" class="reader-text" :text="text" />
@@ -123,7 +123,7 @@ defineExpose({
     <template v-else>
       <label class="title-field">
         <span class="sr-only">Title</span>
-        <input ref="titleField" v-model="title" type="text" :maxlength="FILE_TITLE_MAX" aria-label="Title" :aria-describedby="`${uid}-title-count`" placeholder="Untitled note" :autofocus="!file" :disabled="disabled" />
+        <input ref="titleField" v-model="title" type="text" class="record-document-title" :maxlength="FILE_TITLE_MAX" aria-label="Title" :aria-describedby="`${uid}-title-count`" placeholder="Untitled note" :autofocus="!file" :disabled="disabled" />
         <CharacterCount :id="`${uid}-title-count`" class="count" :class="{ 'sr-only': title.length < FILE_TITLE_MAX * .9 }" :length="title.length" :max="FILE_TITLE_MAX" />
       </label>
       <div class="body-field">
@@ -204,10 +204,8 @@ defineExpose({
 <style scoped>
 .file-editor { display: flex; flex-direction: column; min-width: 0; gap: 16px; padding-block: 12px 0; }
 .title-field, .body-field { display: flex; flex-direction: column; min-width: 0; gap: 10px; }
-.title-field input, .reader-heading h2 { color: var(--text); font: inherit; font-size: 1.8em; font-weight: 650; letter-spacing: -.025em; line-height: 1.3; }
 .title-field input { width: 100%; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; }
-.reader-heading h2, .reader-heading p { margin: 0; overflow-wrap: anywhere; }
-.reader-heading p { margin-top: 6px; font-size: .85em; }
+.reader-heading p { margin: 6px 0 0; font-size: .85em; }
 .reader-text { overflow-wrap: anywhere; }
 .reader-items { display: grid; gap: 10px; padding: 0; margin: 0; list-style: none; }
 .reader-items li { display: flex; align-items: baseline; gap: 10px; overflow-wrap: anywhere; }

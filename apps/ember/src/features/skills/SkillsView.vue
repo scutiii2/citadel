@@ -306,11 +306,16 @@ function review(skill: Skill, decision: "apply" | "dismiss"): void {
     <PopupMenu v-if="menu" :key="menu.updateId ?? menu.skillId ?? 'board'" :items="menuItems" :x="menu.x" :y="menu.y"
       :label="menu.skillId === undefined ? 'Skills actions' : 'Skill actions'" @select="choose" @close="closeMenu" />
 
-    <RecordDrawer :open="!!selected" :title="proposal ? 'Review skill update' : selected?.title ?? 'Skill'"
-      :editable="!proposal && !draft" :busy="busy" :fallback-focus="() => filter?.focus()"
-      @edit="selected && startEdit(selected)" @close="requestClose">
+    <RecordDrawer :open="!!selected" :title="proposal ? 'Review skill update' : draft ? 'Edit skill' : 'Skill'"
+      :busy="busy" :note="dirty ? 'Unsaved changes' : undefined" :fallback-focus="() => filter?.focus()"
+      @close="requestClose">
+      <template #help>
+        <PanelHelp title="Skill drawer">
+          <p>Read or edit a saved skill. Review proposed changes before Ember uses them.</p>
+        </PanelHelp>
+      </template>
       <div v-if="selected && proposal" class="skill-detail">
-        <div class="proposal-summary"><h3>{{ selected.title }}</h3><p>{{ proposal.reason }}</p></div>
+        <div class="proposal-summary"><h2 class="record-document-title">{{ selected.title }}</h2><p>{{ proposal.reason }}</p></div>
         <p v-if="proposal.stale" class="warning" role="status">This skill changed after Ember proposed the update. Dismiss the update to keep your latest changes.</p>
         <section v-for="field in changedFields" :key="field" class="comparison">
           <h3>{{ fields[field] }}</h3>
@@ -319,36 +324,49 @@ function review(skill: Skill, decision: "apply" | "dismiss"): void {
         </section>
       </div>
       <div v-else-if="selected" class="skill-detail">
-        <p class="detail-status">
+        <h2 v-if="!draft" class="record-document-title">{{ selected.title }}</h2>
+        <p v-if="!draft" class="detail-status">
           <span class="card-tag">{{ labels[selected.status] }}</span>
           <span v-if="selected.status === 'active'">{{ selected.successes }} worked · {{ selected.failures }} failed</span>
         </p>
         <p v-if="selected.failing" class="warning">Often fails. Ember is no longer offered this skill. Edit it to try again, or retire it.</p>
         <form v-if="draft" id="skill-editor" class="editor" aria-label="Skill editor" @submit.prevent="save(selected)">
-          <label>Title<input ref="titleField" v-model="draft.title" :maxlength="SKILL_LIMITS.title" required :disabled="busy" /></label>
-          <div class="editor-field">
-            <label for="skill-when">When to use</label>
-            <textarea id="skill-when" v-model="draft.when_to_use" aria-describedby="skill-when-count" :maxlength="SKILL_LIMITS.when_to_use" rows="3" required :disabled="busy" />
-            <CharacterCount id="skill-when-count" :length="draft.when_to_use.length" :max="SKILL_LIMITS.when_to_use" />
+          <label class="editor-title">
+            <span class="sr-only">Title</span>
+            <input ref="titleField" v-model="draft.title" class="record-document-title" :maxlength="SKILL_LIMITS.title" required :disabled="busy" />
+          </label>
+          <div class="skill-fields">
+            <div class="editor-field">
+              <label for="skill-when">When to use</label>
+              <textarea id="skill-when" v-model="draft.when_to_use" aria-describedby="skill-when-count" :maxlength="SKILL_LIMITS.when_to_use" rows="3" required :disabled="busy" />
+              <CharacterCount id="skill-when-count" :class="{ 'sr-only': draft.when_to_use.length < SKILL_LIMITS.when_to_use * .9 }" :length="draft.when_to_use.length" :max="SKILL_LIMITS.when_to_use" />
+            </div>
+            <div class="editor-field">
+              <label for="skill-steps">Steps</label>
+              <textarea id="skill-steps" v-model="draft.steps" aria-describedby="skill-steps-count" :maxlength="SKILL_LIMITS.steps" rows="6" required :disabled="busy" />
+              <CharacterCount id="skill-steps-count" :class="{ 'sr-only': draft.steps.length < SKILL_LIMITS.steps * .9 }" :length="draft.steps.length" :max="SKILL_LIMITS.steps" />
+            </div>
           </div>
-          <div class="editor-field">
-            <label for="skill-steps">Steps</label>
-            <textarea id="skill-steps" v-model="draft.steps" aria-describedby="skill-steps-count" :maxlength="SKILL_LIMITS.steps" rows="6" required :disabled="busy" />
-            <CharacterCount id="skill-steps-count" :length="draft.steps.length" :max="SKILL_LIMITS.steps" />
+          <div class="skill-fields">
+            <label class="editor-field">Tools (optional, comma-separated)<input v-model="draft.tools" :maxlength="SKILL_LIMITS.tools" :disabled="busy" /></label>
           </div>
-          <label>Tools (optional, comma-separated)<input v-model="draft.tools" :maxlength="SKILL_LIMITS.tools" :disabled="busy" /></label>
           <p>Saving resets worked and failed counts. Keep steps generic and leave out personal details.</p>
         </form>
         <template v-else>
-          <section><h3>When to use</h3><p>{{ selected.when_to_use }}</p></section>
-          <section><h3>Steps</h3><p class="steps">{{ selected.steps }}</p></section>
-          <section><h3>Tools</h3><p>{{ selected.tools || "None" }}</p></section>
+          <section class="reader-section"><h3>When to use</h3><p>{{ selected.when_to_use }}</p></section>
+          <section class="reader-section"><h3>Steps</h3><p class="steps">{{ selected.steps }}</p></section>
+          <section v-if="selected.tools" class="reader-section"><h3>Tools</h3><p class="steps">{{ selected.tools }}</p></section>
           <details class="manage">
-            <summary>Manage skill</summary>
-            <button type="button" class="link-btn" :disabled="busy" @click="share(selected)">Share a copy…</button>
-            <DangerZone label="Danger zone">
-              <button type="button" class="pill-btn danger" :aria-label="'Delete skill ' + selected.title" :disabled="busy" @click="askDelete(selected)">Delete skill</button>
-            </DangerZone>
+            <summary>Manage skill <span aria-hidden="true">›</span></summary>
+            <div class="manage-body">
+              <div class="manage-actions">
+                <button type="button" class="chip" :disabled="busy" @click="share(selected)">Share a copy…</button>
+                <button v-if="selected.status === 'active'" type="button" class="chip" :disabled="busy" :aria-busy="activeBusy === 'retired'" @click="move(selected, 'retired', 'Skill retired.')">Retire skill</button>
+              </div>
+              <DangerZone label="Danger zone">
+                <button type="button" class="pill-btn danger" :aria-label="'Delete skill ' + selected.title" :disabled="busy" @click="askDelete(selected)">Delete skill</button>
+              </DangerZone>
+            </div>
           </details>
         </template>
       </div>
@@ -356,19 +374,23 @@ function review(skill: Skill, decision: "apply" | "dismiss"): void {
       <template #footer>
         <template v-if="selected && proposal">
           <p v-if="!proposal.stale" class="update-note">Updates this skill and restarts its worked and failed counts.</p>
-          <button type="button" class="pill-btn" :disabled="busy" :aria-busy="activeBusy === 'dismiss'" @click="review(selected, 'dismiss')">Dismiss update</button>
-          <button type="button" class="pill-btn primary" :disabled="busy || proposal.stale" :aria-busy="activeBusy === 'apply'" @click="review(selected, 'apply')">Apply update</button>
+          <button type="button" class="chip drawer-action" :disabled="busy" :autofocus="proposal.stale" :aria-busy="activeBusy === 'dismiss'" @click="review(selected, 'dismiss')">Dismiss update</button>
+          <button type="button" class="primary drawer-action" :disabled="busy || proposal.stale" :autofocus="!proposal.stale" :aria-busy="activeBusy === 'apply'" @click="review(selected, 'apply')">Apply update</button>
         </template>
         <template v-else-if="draft">
-          <button type="button" class="pill-btn" :disabled="busy" @click="requestClose">Cancel</button>
-          <button type="submit" form="skill-editor" class="pill-btn primary" :disabled="busy || !filled" :aria-busy="activeBusy === 'save'">Save changes</button>
+          <button type="button" class="chip drawer-action" :disabled="busy" @click="requestClose">Cancel</button>
+          <button type="submit" form="skill-editor" class="primary drawer-action" :disabled="busy || !filled" :aria-busy="activeBusy === 'save'">Save changes</button>
         </template>
         <template v-else-if="selected?.status === 'proposed'">
-          <button type="button" class="pill-btn" :disabled="busy" :aria-busy="activeBusy === 'retired'" @click="move(selected, 'retired', 'Skill rejected.')">Reject</button>
-          <button type="button" class="pill-btn primary" :disabled="busy" :aria-busy="activeBusy === 'active'" @click="move(selected, 'active', 'Skill approved.')">Approve skill</button>
+          <button type="button" class="chip drawer-action" :disabled="busy" @click="startEdit(selected)">Edit skill</button>
+          <button type="button" class="chip drawer-action" :disabled="busy" :aria-busy="activeBusy === 'retired'" @click="move(selected, 'retired', 'Skill rejected.')">Reject</button>
+          <button type="button" class="primary drawer-action" autofocus :disabled="busy" :aria-busy="activeBusy === 'active'" @click="move(selected, 'active', 'Skill approved.')">Approve skill</button>
         </template>
-        <button v-else-if="selected?.status === 'active'" type="button" class="pill-btn" :disabled="busy" :aria-busy="activeBusy === 'retired'" @click="move(selected, 'retired', 'Skill retired.')">Retire skill</button>
-        <button v-else-if="selected" type="button" class="pill-btn primary" :disabled="busy" :aria-busy="activeBusy === 'proposed'" @click="move(selected, 'proposed', 'Skill sent back for review.')">Send back for review</button>
+        <button v-else-if="selected?.status === 'active'" type="button" class="primary drawer-action" autofocus :disabled="busy" @click="startEdit(selected)">Edit skill</button>
+        <template v-else-if="selected">
+          <button type="button" class="chip drawer-action" :disabled="busy" @click="startEdit(selected)">Edit skill</button>
+          <button type="button" class="primary drawer-action" autofocus :disabled="busy" :aria-busy="activeBusy === 'proposed'" @click="move(selected, 'proposed', 'Skill sent back for review.')">Send back for review</button>
+        </template>
       </template>
     </RecordDrawer>
     <ShareDialog v-if="shareTarget" :open="true" :target="shareTarget" @close="shareTarget = null" />
@@ -399,7 +421,6 @@ function review(skill: Skill, decision: "apply" | "dismiss"): void {
 .outcomes span { display: inline-flex; align-items: center; gap: 3px; }
 .outcomes svg { width: 13px; height: 13px; }
 .board .notice { padding-bottom: 12px; }
-.manage .link-btn { margin-bottom: 12px; }
 .warning { color: var(--warning); }
 .card-tag { justify-self: start; align-self: end; border: 1px solid var(--border); border-radius: var(--radius-full); padding: 2px 8px; background: var(--bg); color: var(--muted); font-size: .78em; }
 .proposal-kind { color: var(--accent); }
@@ -410,13 +431,15 @@ function review(skill: Skill, decision: "apply" | "dismiss"): void {
 .skill-illustration::before { transform: translateX(-10px) rotate(-12deg); background: var(--surface); }
 .skill-illustration::after { transform: translateX(5px) rotate(8deg); background: color-mix(in srgb, var(--accent) 12%, var(--bg)); }
 .skill-illustration svg { width: 28px; height: 28px; transform: translateX(5px) rotate(8deg); }
-.skill-detail, .editor { display: grid; gap: 18px; overflow-wrap: anywhere; }
+.skill-detail, .editor { display: grid; gap: 16px; min-width: 0; overflow-wrap: anywhere; }
+.skill-detail { padding-block-start: 12px; }
 .skill-detail section { display: grid; gap: 6px; }
 .skill-detail h3, .skill-detail p { margin: 0; }
 .skill-detail p { line-height: 1.6; }
 .proposal-summary { display: grid; gap: 8px; }
-.proposal-summary h3 { font-size: 1.15em; }
-.comparison { border-top: 1px solid var(--border); padding-top: 14px; }
+.proposal-summary p { color: var(--muted); }
+.comparison, .reader-section { border-top: 1px solid var(--border); padding-top: 14px; }
+.comparison h3, .reader-section h3 { font-size: .9em; }
 .comparison-version { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 10px 12px; }
 .comparison-version h4 { margin: 0 0 4px; font-size: .84em; }
 .comparison-version p { white-space: pre-line; font-size: .88em; }
@@ -424,17 +447,28 @@ function review(skill: Skill, decision: "apply" | "dismiss"): void {
 .update-note { width: 100%; margin: 0; color: var(--muted); font-size: .85em; }
 .detail-status { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: .9em; color: var(--muted); }
 .steps { white-space: pre-line; }
-.manage { border-top: 1px solid var(--border); }
-.manage summary { padding-block: 12px; cursor: pointer; }
-.editor label, .editor-field { display: grid; gap: 6px; }
+.manage, .skill-fields { border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.manage summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 8px 12px; cursor: pointer; list-style: none; }
+.manage summary::-webkit-details-marker { display: none; }
+.manage summary span { color: var(--muted); }
+.manage[open] summary span { transform: rotate(90deg); }
+.manage-body { display: grid; gap: 12px; padding: 0 12px 12px; }
+.manage-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.skill-fields > .editor-field + .editor-field { border-top: 1px solid var(--border); }
+.editor-field { display: grid; gap: 6px; min-width: 0; padding: 12px; }
+.editor-field label, label.editor-field { font-weight: 600; }
+.editor-field .character-count { justify-self: end; font-weight: 400; }
 .editor textarea { resize: vertical; scrollbar-gutter: stable; }
-.editor input, .editor textarea { width: 100%; min-width: 0; }
+.editor input, .editor textarea { width: 100%; min-width: 0; padding: 4px 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-weight: 400; }
+.editor .editor-title input { font-weight: 650; }
+.editor-field input, .editor-field textarea { font-size: max(1em, 16px); }
 .editor p { color: var(--muted); font-size: .9em; }
+.drawer-action, .manage-actions button { min-height: 44px; }
 @media (max-width: 767px) {
   .skills :deep(.page-column) { padding: 12px 12px 0; }
   .skills :deep(.page-head) { flex-direction: row; gap: 0; }
   .skills :deep(.page-actions) { gap: 6px; }
-  .skills :deep(.admin-icon), .skills .pill-btn, .skill-detail button, .manage summary { min-height: 44px; }
+  .skills :deep(.admin-icon), .skills .pill-btn, .skill-detail button { min-height: 44px; }
   .skills :deep(.admin-icon) { min-width: 44px; }
   .board-search { flex: 1; padding-inline: 8px; }
 }

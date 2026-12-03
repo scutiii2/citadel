@@ -99,12 +99,18 @@ test("Global shows shared cards and preserves its read-only scope", async ({ pag
   await expect(page.getByRole("note").filter({ hasText: "everyone on this instance" })).toBeVisible();
   const note = page.getByRole("button", { name: "Open Shared note" });
   await expect(note).toBeVisible();
+  const globalHeader = page.locator(".global .brain-header");
+  await expect(globalHeader.getByRole("searchbox", { name: "Search global files" })).toBeVisible();
+  await globalHeader.getByRole("button", { name: "Global file filters" }).click();
+  await expect(page.getByRole("group", { name: "Folders" }).getByRole("button", { name: "team" })).toBeVisible();
   await expect(page.getByRole("button", { name: "New file" })).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "Review queue" })).toHaveCount(0);
   await page.getByRole("tab", { name: "Skills" }).click();
+  await expect(globalHeader.getByRole("searchbox", { name: "Search global skills" })).toBeVisible();
   const open = page.getByRole("button", { name: "Open Shared skill" });
   await open.click();
-  const drawer = page.getByRole("dialog", { name: "Shared skill" });
+  const drawer = page.getByRole("dialog", { name: "Global skill", exact: true });
+  await expect(drawer.getByRole("heading", { name: "Shared skill" })).toBeVisible();
   await expect(drawer.getByText("Read the handbook")).toBeVisible();
   await expect(drawer.getByRole("button", { name: "Edit" })).toHaveCount(0);
   await page.keyboard.press("Escape");
@@ -115,6 +121,7 @@ test("Global shows shared cards and preserves its read-only scope", async ({ pag
   }
   await page.getByRole("tab", { name: "Notes" }).click();
   await expect(note).toBeVisible();
+  await expect(globalHeader.getByRole("searchbox", { name: "Search global files" })).toBeVisible();
   expect(state.unexpected).toEqual([]);
 });
 

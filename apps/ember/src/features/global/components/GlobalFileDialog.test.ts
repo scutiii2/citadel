@@ -45,6 +45,7 @@ async function open(props: { fileId: string | null; canWrite: boolean; maxChars?
   return wrapper;
 }
 const button = (w: VueWrapper, text: string) => w.findAll("button").find((b) => b.text() === text)!;
+const edit = (w: VueWrapper) => button(w, "Edit").trigger("click");
 
 describe("GlobalFileDialog", () => {
   it("shows a file to a reader as plain text with no form", async () => {
@@ -58,6 +59,9 @@ describe("GlobalFileDialog", () => {
   it("lets a writer change one field and sends only it with the opened revision", async () => {
     client.update.mockResolvedValue(file({ body: "new", revision: 4 }));
     const w = await open({ fileId: ID, canWrite: true });
+    expect(w.find("form").exists()).toBe(false);
+    expect(w.get(".record-document-title").text()).toBe("Style guide");
+    await edit(w);
     expect(button(w, "Save").attributes("disabled")).toBeDefined();
     await w.find("textarea[aria-label='Text']").setValue("new");
     await button(w, "Save").trigger("click");
@@ -69,6 +73,7 @@ describe("GlobalFileDialog", () => {
   it("says in words that the file changed when the server answers 412", async () => {
     client.update.mockRejectedValue(new ApiError(412, "This file changed since you opened it."));
     const w = await open({ fileId: ID, canWrite: true });
+    await edit(w);
     await w.find("textarea[aria-label='Text']").setValue("new");
     await button(w, "Save").trigger("click");
     await flushPromises();
@@ -94,6 +99,7 @@ describe("GlobalFileDialog", () => {
   it("deletes only after confirmation", async () => {
     client.remove.mockResolvedValue(undefined);
     const w = await open({ fileId: ID, canWrite: true });
+    await w.get(".manage summary").trigger("click");
     await button(w, "Delete").trigger("click");
     expect(client.remove).not.toHaveBeenCalled();
     await w.findAll("button").filter((b) => b.text() === "Delete").at(-1)!.trigger("click");
@@ -104,6 +110,7 @@ describe("GlobalFileDialog", () => {
 
   it("blocks Save above the text limit and says so in words", async () => {
     const w = await open({ fileId: ID, canWrite: true, maxChars: 10 });
+    await edit(w);
     await w.find("textarea[aria-label='Text']").setValue("x".repeat(11));
     expect(button(w, "Save").attributes("disabled")).toBeDefined();
     expect(w.text()).toContain("10");

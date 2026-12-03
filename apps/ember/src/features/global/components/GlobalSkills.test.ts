@@ -81,6 +81,14 @@ describe("GlobalSkills", () => {
     expect(headings).toEqual(["Waiting for approval", "Active", "Retired"]);
     expect(w.text()).toContain("Backup");
     expect(w.text()).toContain("Old");
+    await w.get('button[aria-label="Global skill filters"]').trigger("click");
+    const filters = w.get("#global-skill-filters");
+    const retired = filters.findAll("button").find(item => item.text() === "Retired")!;
+    expect(retired.attributes("aria-pressed")).toBe("true");
+    await retired.trigger("click");
+    expect(w.find('section[aria-label="Retired"]').exists()).toBe(false);
+    await button(w, "Reset").trigger("click");
+    expect(w.find('section[aria-label="Retired"]').exists()).toBe(true);
   });
 
   it("moves a skill between statuses with the right button", async () => {
@@ -92,6 +100,7 @@ describe("GlobalSkills", () => {
     expect(client.setSkillStatus).toHaveBeenLastCalledWith(2, "active");
     await close(w);
     await open(w, "Deploy");
+    await w.get(".manage summary").trigger("click");
     await button(w, "Retire").trigger("click");
     await flushPromises();
     expect(client.setSkillStatus).toHaveBeenCalledWith(1, "retired");
@@ -127,6 +136,7 @@ describe("GlobalSkills", () => {
     client.removeSkill.mockResolvedValue(undefined);
     const w = await mountIt(true);
     await open(w, "Deploy");
+    await w.get(".manage summary").trigger("click");
     await button(w, "Delete").trigger("click");
     expect(client.removeSkill).not.toHaveBeenCalled();
     await w.findAll("button").filter((b) => b.text() === "Delete").at(-1)!.trigger("click");

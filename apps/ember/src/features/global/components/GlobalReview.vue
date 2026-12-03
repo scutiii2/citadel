@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { RecordDrawer } from "@citadel/ui";
+import { PanelHelp, RecordDrawer } from "@citadel/ui";
 import { useAuthStore } from "../../../stores/auth";
 import { errorMessage } from "../../../utils/errors";
 import { formatUtc } from "../../../utils/time";
@@ -101,8 +101,10 @@ function reject(): void {
 </script>
 
 <template>
-  <RecordDrawer :open="visible" title="Review a global share" @close="!busy && close()">
+  <RecordDrawer :open="visible" title="Review a global share" :busy="busy" @close="close">
+    <template #help><PanelHelp title="Global share review">Check the submitted content before adding it to the shared library.</PanelHelp></template>
     <div v-if="visible" class="review">
+      <h2 class="record-document-title">{{ share.title }}</h2>
       <p class="meta">From <strong>{{ share.sender }}</strong> · {{ KIND[share.kind] }} · {{ formatUtc(share.created_at) }}</p>
       <p v-if="loadError" class="error" role="alert"><span class="warning" aria-hidden="true">⚠</span> {{ loadError }}</p>
       <template v-else-if="decided">
@@ -127,32 +129,31 @@ function reject(): void {
       <p v-if="error" class="error" role="alert"><span class="warning" aria-hidden="true">⚠</span> {{ error }}</p>
       <p v-if="detail && !decided && !title.trim()" class="disabled-reason" role="status">Give it a title first.</p>
       <p v-else-if="detail && !decided && title.trim().length > titleLimit" class="disabled-reason" role="status">The title is too long: {{ titleLimit }} characters at most.</p>
-      <div class="buttons">
-        <button type="button" class="pill-btn ghost" :disabled="busy" @click="close">Close</button>
-        <template v-if="!decided">
-          <button type="button" class="pill-btn ghost" :disabled="busy || !detail" @click="reject">Reject</button>
-          <button type="button" class="pill-btn primary" :disabled="!canApprove" :aria-busy="busy" @click="approve">Add to global brain</button>
-        </template>
-      </div>
     </div>
+    <template #footer>
+        <button type="button" class="chip drawer-action" :disabled="busy" @click="close">Close</button>
+        <template v-if="!decided">
+          <button type="button" class="chip drawer-action" :disabled="busy || !detail" @click="reject">Reject</button>
+          <button type="button" class="primary drawer-action" :disabled="!canApprove" :aria-busy="busy" @click="approve">Add to global brain</button>
+        </template>
+    </template>
   </RecordDrawer>
 </template>
 
 <style scoped>
 .review .error { color: var(--text); }
 .warning { color: var(--warning); }
-.review { display: flex; flex-direction: column; gap: 12px; }
+.review { display: flex; flex-direction: column; gap: 12px; padding-block-start: 12px; }
 p, h4 { margin: 0; overflow-wrap: anywhere; }
 h4 { font-size: .85em; color: var(--muted); }
 .meta { font-size: .9em; color: var(--muted); }
 .untrusted { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border: 1px solid var(--warning); border-radius: var(--radius-md); font-size: .85em; }
 .untrusted .line-icon { flex-shrink: 0; margin-top: 2px; color: var(--warning); }
-.text { margin: 0; max-height: 40dvh; overflow: auto; scrollbar-gutter: stable; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--code-bg); font: inherit; font-size: .9em; white-space: pre-wrap; overflow-wrap: anywhere; }
+.text { margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); font: inherit; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .field { display: flex; flex-direction: column; gap: 4px; }
 .label { font-size: .85em; color: var(--muted); }
 .field input { padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); color: var(--text); font: inherit; }
-.buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
-.field input, .buttons button { min-height: 44px; }
+.field input, .drawer-action { min-height: 44px; }
 @media (max-width: 767px) {
   .field input { font-size: max(1em, 16px); }
 }
