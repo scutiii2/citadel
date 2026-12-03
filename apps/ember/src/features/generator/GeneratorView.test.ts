@@ -26,13 +26,24 @@ const CODE = { code: "123456", seconds_remaining: 20, period: 30, message: "Vali
 
 const ok = (structured: Record<string, unknown>) => ({ text: "", isError: false, structured });
 
-async function show() {
+async function show(tool = "Password") {
   const w = mount(GeneratorView);
   await flushPromises();
+  if (tool) await openTool(w, tool);
   return w;
 }
 const tabButton = (w: Awaited<ReturnType<typeof show>>, label: string) =>
   w.findAll("button").find((b) => b.text() === label)!;
+
+async function openTool(w: ReturnType<typeof mount>, label: string) {
+  await w.get('button[aria-label="Open ' + label + '"]').trigger("click");
+  await flushPromises();
+}
+
+async function closeTool(w: ReturnType<typeof mount>) {
+  await w.get('dialog[open] button[aria-label="Close"]').trigger("click");
+  await flushPromises();
+}
 
 async function generate(w: { get(selector: string): { trigger(event: string): Promise<void> } }) {
   await w.get("form").trigger("submit");
@@ -51,45 +62,34 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("GeneratorView", () => {
-  it("keeps the mobile type picker and generated value when a type change is cancelled", async () => {
-    const w = await show();
-    await generate(w);
-    await tabButton(w, "Reveal").trigger("click");
-    await w.get('select[aria-label="Generator type"]').setValue("pin");
-    await flushPromises();
-    expect(w.get('select[aria-label="Generator type"]').element).toHaveProperty("value", "password");
-    await w.get('dialog button.cancel').trigger("click");
-    await flushPromises();
-    expect(w.get('[data-testid=generated-value]').text()).toBe(PASSWORD.password);
-    expect(mocks.runTool).toHaveBeenCalledTimes(1);
-    w.unmount();
+  it("filters generator cards by name and clears an unmatched query", async () => {
+    const w = await show("");
+    const search = w.get('input[type="search"]');
+    await search.setValue("totp");
+    expect(w.findAll(".tool-grid li")).toHaveLength(2);
+    await search.setValue("unmatched");
+    expect(w.text()).toContain("No generators match your search");
+    await tabButton(w, "Clear search").trigger("click");
+    expect(w.findAll(".tool-grid li")).toHaveLength(5);
+    expect(mocks.runTool).not.toHaveBeenCalled();
   });
 
-  it("opens and closes mobile options without losing the result or generating again", async () => {
+  it("preserves options when a drawer is closed and reopened", async () => {
     const w = await show();
+    await w.get('input[type="range"]').setValue("40");
+    await closeTool(w);
+    await openTool(w, "Password");
+    expect(w.text()).toContain("Length: 40");
+    expect(mocks.runTool).not.toHaveBeenCalled();
     await generate(w);
-    const disclosure = w.get('button[aria-controls="generator-options"]');
-    expect(disclosure.attributes('aria-expanded')).toBe('false');
-    await disclosure.trigger('click');
-    await w.get('input[type=range]').setValue('40');
-    await disclosure.trigger('click');
-    expect(disclosure.attributes('aria-expanded')).toBe('false');
-    expect(w.get('[data-testid=generated-value]').text()).toBe('•'.repeat(PASSWORD.password.length));
-    expect(mocks.runTool).toHaveBeenCalledTimes(1);
-    await generate(w);
-    expect(mocks.runTool).toHaveBeenLastCalledWith('tool_gen_generatePassword', expect.objectContaining({ length: 40 }));
-    w.unmount();
+    expect(mocks.runTool).toHaveBeenCalledWith("tool_gen_generatePassword", expect.objectContaining({ length: 40 }));
   });
-  it("makes nothing on open or when a tab is opened, only a hint", async () => {
-    const w = await show();
 
+  it("opens the drawer without generating anything", async () => {
+    const w = await show("PIN");
+    expect(w.text()).toContain("Your generated value will appear here.");
     expect(mocks.runTool).not.toHaveBeenCalled();
     expect(w.find("[data-testid=generated-value]").exists()).toBe(false);
-    expect(w.get(".hint").text()).toContain("Press Generate");
-
-    await tabButton(w, "PIN").trigger("click");
-    await flushPromises();
-    expect(mocks.runTool).not.toHaveBeenCalled();
   });
 
   it("makes a password when Generate is pressed, hidden until Reveal, with its strength", async () => {
@@ -142,9 +142,7 @@ describe("GeneratorView", () => {
   });
 
   it("hides a TOTP secret until Reveal is pressed", async () => {
-    const w = await show();
-
-    await tabButton(w, "TOTP secret").trigger("click");
+    const w = await show("TOTP secret");
     await w.get("form").trigger("submit");
     await flushPromises();
     expect(w.get("[data-testid=generated-value]").text()).not.toContain("JBSWY");
@@ -155,10 +153,8 @@ describe("GeneratorView", () => {
 
   it("shows a TOTP code in groups and asks again when it expires", async () => {
     vi.useFakeTimers();
-    const w = await show();
-
-    await tabButton(w, "TOTP code").trigger("click");
-    const run = w.get("form button.primary");
+    const w = await show("TOTP code");
+    const run = w.get("button.generate");
     expect(run.attributes("disabled")).toBeDefined(); // no secret yet
     await w.get("input[type=password]").setValue("JBSWY3DPEHPK3PXP");
     await w.get("form").trigger("submit");
@@ -167,6 +163,7 @@ describe("GeneratorView", () => {
     await tabButton(w, "Reveal").trigger("click");
     expect(w.get("[data-testid=generated-value]").text()).toBe("123 456");
 
+    await w.get("input[type=password]").setValue("EDITED");
     mocks.runTool.mockClear();
     await vi.advanceTimersByTimeAsync(20_300);
     expect(mocks.runTool).toHaveBeenCalledWith("tool_gen_getTotpCode", expect.objectContaining({ secret: "JBSWY3DPEHPK3PXP" }));
@@ -174,51 +171,42 @@ describe("GeneratorView", () => {
   });
 
   describe("leaving with a generated value", () => {
-    const dialogButton = (label: string) =>
-      [...document.body.querySelectorAll("dialog button")].find((b) => b.textContent?.trim() === label) as HTMLButtonElement | undefined;
-
-    it("switches tabs without a question when nothing was generated", async () => {
+    it("asks before closing and keeps the value when cancelled", async () => {
       const w = await show();
-
-      await tabButton(w, "PIN").trigger("click");
+      await generate(w);
+      await closeTool(w);
+      const confirm = w.get('dialog[aria-label="Discard the generated value?"][open]');
+      expect(confirm.text()).toContain("Closing this drawer");
+      await confirm.get("button.cancel").trigger("click");
       await flushPromises();
-
-      expect(w.find("dialog[open]").exists()).toBe(false);
-      expect(w.text()).toContain("Digits: 6");
+      expect(w.get("[data-testid=generated-value]").text()).toBe("•".repeat(10));
     });
 
-    it("warns before another tab drops the value, and keeps it when cancelled", async () => {
-      const w = mount(GeneratorView, { attachTo: document.body });
-      await flushPromises();
+    it("discards the value on confirmation and opens another tool with no result", async () => {
+      const w = await show();
       await generate(w);
-
-      await tabButton(w, "PIN").trigger("click");
+      await closeTool(w);
+      await w.get('button[aria-label="Discard value"]').trigger("click");
       await flushPromises();
-      expect(document.body.querySelector("dialog[open]")?.textContent).toContain("Generated values are not stored");
-      dialogButton("Cancel")!.click();
-      await flushPromises();
-
-      expect(w.text()).toContain("Length: 20");
-      expect(w.find("[data-testid=generated-value]").exists()).toBe(true);
-      w.unmount();
-    });
-
-    it("removes every generated value once the tab change is confirmed", async () => {
-      const w = mount(GeneratorView, { attachTo: document.body });
-      await flushPromises();
-      await generate(w);
-
-      await tabButton(w, "PIN").trigger("click");
-      await flushPromises();
-      dialogButton("Discard and leave")!.click();
-      await flushPromises();
-
+      await openTool(w, "PIN");
       expect(w.text()).toContain("Digits: 6");
       expect(w.find("[data-testid=generated-value]").exists()).toBe(false);
-      await tabButton(w, "Password").trigger("click");
+      await closeTool(w);
+      await openTool(w, "Password");
+      expect(w.find("[data-testid=generated-value]").exists()).toBe(false);
+    });
+
+    it("ignores a pending response after closing the drawer", async () => {
+      let complete!: (response: ReturnType<typeof ok>) => void;
+      mocks.runTool.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+      const w = await show();
+      await generate(w);
+      await closeTool(w);
+      await openTool(w, "PIN");
+      complete(ok(PASSWORD));
       await flushPromises();
       expect(w.find("[data-testid=generated-value]").exists()).toBe(false);
-      w.unmount();
+      expect(w.get("button.generate").attributes("disabled")).toBeUndefined();
     });
 
     it("warns before the page is left, and stays when cancelled", async () => {
@@ -232,19 +220,20 @@ describe("GeneratorView", () => {
       await router.push("/generator");
       const w = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });
       await flushPromises();
+      await openTool(w, "Password");
       await generate(w);
 
       void router.push("/other");
       await flushPromises();
       expect(router.currentRoute.value.path).toBe("/generator");
-      expect(document.body.querySelector("dialog[open]")?.textContent).toContain("Leaving this page");
-      dialogButton("Cancel")!.click();
+      expect(w.get('dialog[aria-label="Discard the generated value?"][open]').text()).toContain("Leaving this page");
+      await w.get("dialog[open] button.cancel").trigger("click");
       await flushPromises();
       expect(router.currentRoute.value.path).toBe("/generator");
 
       void router.push("/other");
       await flushPromises();
-      dialogButton("Discard and leave")!.click();
+      await w.get('button[aria-label="Discard and leave"]').trigger("click");
       await flushPromises();
       expect(router.currentRoute.value.path).toBe("/other");
       w.unmount();
