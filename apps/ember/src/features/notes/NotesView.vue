@@ -23,6 +23,8 @@ import PopupMenu from "../../components/ui/menus/PopupMenu.vue";
 import { pointFromContext, type MenuPoint } from "../../components/ui/menus/menuPoint";
 import { useBrainStore } from "./stores/brain";
 
+defineProps<{ inBrain?: boolean }>();
+
 /** The account's long-term memory board. The drawer holds a draft until Save. */
 
 const NEW = "new";
@@ -481,8 +483,7 @@ watch(() => auth.account?.id, () => {
 </script>
 
 <template>
-  <PageLayout class="notes info-content" :class="{ 'search-open': compactSearch }" :title="$slots.sections ? 'Brain' : 'Notes'" wide fill>
-    <template v-if="$slots.sections" #toolbar><slot name="sections" /></template>
+  <PageLayout class="notes info-content" :class="{ 'search-open': compactSearch }" :title="inBrain ? 'Brain' : 'Notes'" wide fill>
     <template #actions>
       <div class="scope">
         <button type="button" class="chip archive-toggle" :aria-pressed="archive" @click="switchArchive">
@@ -522,8 +523,8 @@ watch(() => auth.account?.id, () => {
     </template>
 
     <div class="board pane-scroll"
-      :id="$slots.sections ? 'brain-panel-notes' : undefined" :role="$slots.sections ? 'tabpanel' : undefined"
-      :aria-labelledby="$slots.sections ? 'brain-tab-notes' : undefined" :tabindex="$slots.sections ? 0 : undefined"
+      :id="inBrain ? 'brain-panel-notes' : undefined" :role="inBrain ? 'tabpanel' : undefined"
+      :aria-labelledby="inBrain ? 'brain-tab-notes' : undefined" :tabindex="inBrain ? 0 : undefined"
       @contextmenu.prevent="boardMenu = pointFromContext($event, newFileButton)">
       <div class="board-status">
         <p v-if="quotaText" class="quota" :class="quotaLevel" data-test="quota">

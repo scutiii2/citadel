@@ -24,23 +24,25 @@ async function selectSection(name: Section): Promise<void> {
 </script>
 
 <template>
-  <RouterView v-slot="{ Component }">
-    <component :is="Component">
-      <template #sections>
-        <div ref="control" class="sections">
-          <SegmentedControl
-            :model-value="active" :options="sections" mode="tabs" id-prefix="brain" aria-label="Brain sections"
-            @update:model-value="selectSection"
-          />
-        </div>
-        <div :id="'brain-panel-' + inactive" role="tabpanel" :aria-labelledby="'brain-tab-' + inactive" hidden />
-      </template>
-    </component>
-  </RouterView>
+  <div class="brain">
+    <div ref="control" class="sections page-column page-column-wide">
+      <SegmentedControl
+        :model-value="active" :options="sections" mode="tabs" id-prefix="brain" aria-label="Brain sections"
+        @update:model-value="selectSection"
+      />
+    </div>
+    <div :id="'brain-panel-' + inactive" role="tabpanel" :aria-labelledby="'brain-tab-' + inactive" hidden />
+    <RouterView v-slot="{ Component }">
+      <component :is="Component" in-brain />
+    </RouterView>
+  </div>
 </template>
 
 <style scoped>
+.brain { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.sections { flex-shrink: 0; padding-block: 16px 0; }
 .sections :deep(button[role="tab"]) { min-width: 44px; min-height: 36px; }
+@media (max-width: 767px) { .sections { padding: 12px 12px 0; } }
 @media (max-width: 767px), (pointer: coarse) {
   .sections :deep(button[role="tab"]) { min-height: 44px; }
 }

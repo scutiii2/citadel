@@ -25,6 +25,14 @@ test("opens native-event context menus on Notes and Skills cards and boards", as
   const notes = sections.getByRole("tab", { name: "Notes", exact: true });
   const skills = sections.getByRole("tab", { name: "Skills", exact: true });
   await expect(notes).toHaveAttribute("aria-selected", "true");
+  const highlight = sections.locator(".thumb");
+  await expect(highlight).toHaveCSS("opacity", "1");
+  const originalHighlight = await highlight.elementHandle();
+  await highlight.evaluate(el => {
+    el.addEventListener("transitionrun", (event: { propertyName: string }) => {
+      if (event.propertyName === "transform") el.setAttribute("data-slid", "true");
+    });
+  });
   for (const [path, title, cardMenu, boardMenu] of [
     ["notes", note.title, "Note actions", "Notes actions"],
     ["skills", skill.title, "Skill actions", "Skills actions"],
@@ -33,6 +41,8 @@ test("opens native-event context menus on Notes and Skills cards and boards", as
       await notes.press("ArrowRight");
       await expect(skills).toBeFocused();
       await expect(skills).toHaveAttribute("aria-selected", "true");
+      expect(await highlight.evaluate((el, original) => el === original, originalHighlight)).toBe(true);
+      await expect(highlight).toHaveAttribute("data-slid", "true");
     }
     await page.getByRole("button", { name: `Actions for ${title}` }).click({ button: "right" });
     await expect(page.getByRole("menu", { name: cardMenu, exact: true })).toBeVisible();
