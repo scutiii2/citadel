@@ -4,7 +4,7 @@ Deferred items — not scheduled, revisit when the trigger condition below is me
 
 ## Ember web and app: context menus, Notes rework, page revisions, sidebar rearrangement (added 2026-12-02)
 
-**Context menu**: a right click in Ember (web and app) opens its own actions menu, and the actions depend on the page.
+**Context menu**: Notes and Skills have card action menus. Add page-specific context menus to other Ember pages later.
 
 **Notes page**:
 - No folders: do not allow creating them and drop any folder support.
@@ -17,7 +17,7 @@ Deferred items — not scheduled, revisit when the trigger condition below is me
 
 **UI revisions**: review the design of every page except Notes.
 
-**Sidebar rearrangement**: hold a sidebar item for 3 seconds, then drag it to the wanted place.
+**Sidebar rearrangement**: implemented. Hold a sidebar item for 3 seconds and drag it onto another item, or use Alt+Up and Alt+Down.
 
 **Revisit when**: user picks one of these. Notes items need a design first; a prototype exists in `apps/ember/src/features/notes/NotesPrototype.vue` (untracked).
 

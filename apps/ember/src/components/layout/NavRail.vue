@@ -3,7 +3,7 @@
 // on hover or keyboard focus), then theme, account and log out. Visitors on
 // the login pages get just the wordmark and the theme button. The account's own
 // arrangement applies: pinned pages first, a divider, the rest, hidden ones left out.
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { ticketsClient } from "../../features/tickets/api/TicketsClient";
 import { RouterLink, useRoute } from "vue-router";
 import AccountMenu from "./AccountMenu.vue";
@@ -12,14 +12,14 @@ import EmberLogo from "./EmberLogo.vue";
 import { usePolling } from "../../composables/time/usePolling";
 import { THEME_LABELS, useTheme } from "@citadel/ui";
 import ThemeIcon from "./ThemeIcon.vue";
-import { OVERVIEW_ICON, PROFILE_ICON, visiblePages } from "../../router/pages";
+import { NAV_PAGES, OVERVIEW_ICON, PROFILE_ICON, visiblePages } from "../../router/pages";
 import { usePageVisibilityStore } from "../../stores/navigation/pageVisibility";
 import { useLogout } from "../../composables/useLogout";
 import { useSidebar } from "../../composables/useSidebar";
 import { useAuthStore } from "../../stores/auth";
 import { useNavPrefsStore } from "../../stores/navigation/navPrefs";
 import { ADMIN_ACCESS_PERMISSIONS, emberAdminUrl } from "../../utils/navigation/adminLink";
-import { railPages } from "../../utils/navigation/navArrangement";
+import { dropPage, railPages } from "../../utils/navigation/navArrangement";
 
 const { theme, next, cycle } = useTheme();
 const { expanded } = useSidebar();
@@ -78,6 +78,100 @@ const pages = computed(() =>
 );
 const chatPage = computed(() => openPages.value.find((p) => p.to === HEADER_PAGE));
 const hasPages = computed(() => pages.value.pinned.length + pages.value.rest.length > 0);
+const railOrder = computed(() => [...pages.value.pinned, ...pages.value.rest].map((page) => page.to));
+const grabbed = ref<string | null>(null);
+const over = ref<string | null>(null);
+let press: { pointerId: number; link: HTMLElement; path: string; x: number; y: number; timer: number } | null = null;
+let suppressClick = false;
+
+function cancelReorder(): void {
+  if (press) window.clearTimeout(press.timer);
+  press = null;
+  grabbed.value = over.value = null;
+}
+
+function startReorder(event: PointerEvent, path: string): void {
+  if (event.button !== 0 || !event.isPrimary) return;
+  cancelReorder();
+  suppressClick = false;
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  const link = event.currentTarget as HTMLElement;
+  const timer = window.setTimeout(() => {
+    grabbed.value = path;
+    suppressClick = true;
+  }, 3000);
+  press = { pointerId: event.pointerId, link, path, x: event.clientX, y: event.clientY, timer };
+}
+
+function targetAt(event: PointerEvent): string | null {
+  if (!press) return null;
+  const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-rail-page]");
+  if (!target || target.parentElement !== press.link.parentElement) return null;
+  const path = target.dataset.railPage;
+  return path && path !== press.path && railOrder.value.includes(path) ? path : null;
+}
+
+function trackReorder(event: PointerEvent): void {
+  if (press?.pointerId !== event.pointerId) return;
+  if (grabbed.value) over.value = targetAt(event);
+  else if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8) cancelReorder();
+}
+
+function saveReorder(from: string, to: string): void {
+  if (!railOrder.value.includes(from) || !railOrder.value.includes(to)) return;
+  void navPrefs.update(dropPage(NAV_PAGES, navPrefs.prefs, from, to));
+}
+
+function finishReorder(event: PointerEvent): void {
+  if (press?.pointerId !== event.pointerId) return;
+  const from = grabbed.value;
+  const to = from && targetAt(event);
+  cancelReorder();
+  if (from && to) saveReorder(from, to);
+}
+
+function cancelPointer(event: PointerEvent): void {
+  if (press?.pointerId === event.pointerId) cancelReorder();
+}
+
+function blockReorderClick(event: MouseEvent): void {
+  if (!suppressClick || event.detail === 0) return;
+  suppressClick = false;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}
+
+function moveWithKeys(event: KeyboardEvent, path: string): void {
+  if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+  event.preventDefault();
+  const target = railOrder.value[railOrder.value.indexOf(path) + (event.key === "ArrowUp" ? -1 : 1)];
+  if (!target) return;
+  const nav = (event.currentTarget as HTMLElement).parentElement;
+  saveReorder(path, target);
+  void nextTick(() => [...(nav?.querySelectorAll<HTMLElement>("[data-rail-page]") ?? [])]
+    .find(link => link.dataset.railPage === path)?.focus());
+}
+
+function cancelWithEscape(event: KeyboardEvent): void {
+  if (event.key === "Escape") cancelReorder();
+}
+
+watch(() => [auth.account?.id, canBrowse.value], cancelReorder);
+onMounted(() => {
+  window.addEventListener("pointermove", trackReorder);
+  window.addEventListener("pointerup", finishReorder);
+  window.addEventListener("pointercancel", cancelPointer);
+  window.addEventListener("blur", cancelReorder);
+  window.addEventListener("keydown", cancelWithEscape);
+});
+onUnmounted(() => {
+  cancelReorder();
+  window.removeEventListener("pointermove", trackReorder);
+  window.removeEventListener("pointerup", finishReorder);
+  window.removeEventListener("pointercancel", cancelPointer);
+  window.removeEventListener("blur", cancelReorder);
+  window.removeEventListener("keydown", cancelWithEscape);
+});
 
 // Narrow screens show a fixed bar instead: Overview, Capabilities, Chat in the
 // middle, Usage, Profile. Only the permissions gate it; the arrangement does not.
@@ -156,8 +250,15 @@ const logout = useLogout();
           :key="p.to"
           :to="p.to"
           :data-label="p.label"
+          :data-rail-page="p.to"
           :aria-label="p.to === '/tickets' && ticketUnread ? `${p.label}, ${ticketUnread} unread` : p.label"
-          :class="{ current: isOpenedFromHere(p.to) }"
+          aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+          :class="{ current: isOpenedFromHere(p.to), grabbed: grabbed === p.to, 'drop-target': over === p.to }"
+          @pointerdown="startReorder($event, p.to)"
+          @dragstart.prevent
+          @contextmenu="press && $event.preventDefault()"
+          @click.capture="blockReorderClick"
+          @keydown="moveWithKeys($event, p.to)"
         >
           <svg class="line-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
             <path v-for="d in p.icon" :key="d" :d="d" />
@@ -264,6 +365,10 @@ nav a:hover,
   color: var(--text);
   background: var(--bg);
 }
+.pages a { touch-action: none; user-select: none; -webkit-touch-callout: none; }
+.pages a.grabbed { cursor: grabbing; opacity: 0.65; }
+.pages a.drop-target { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pages a.grabbed::after, .pages a.drop-target::after { content: none; }
 nav a.router-link-exact-active,
 nav a.current {
   color: var(--text);

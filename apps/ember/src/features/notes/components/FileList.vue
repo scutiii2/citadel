@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { SelectableCard } from "@citadel/ui";
-import { computed } from "vue";
+import { computed, shallowRef } from "vue";
+import PopupMenu from "../../../components/ui/menus/PopupMenu.vue";
+import { pointFromContext, type MenuPoint } from "../../../components/ui/menus/menuPoint";
+import type { MenuItem } from "../../../components/ui/menus/menuTypes";
 import StateMessage from "../../../components/ui/status/StateMessage.vue";
+import MoreButton from "../../chat/components/MoreButton.vue";
 import { noteTags } from "../noteContent";
 import type { BrainFileRow, SearchHit } from "../api/BrainClient";
 
@@ -15,7 +19,35 @@ const props = defineProps<{
   searchError: string;
 }>();
 
-defineEmits<{ select: [id: string]; pin: [id: string]; clearSearch: [] }>();
+type NoteAction = "share" | "archive" | "history" | "delete";
+const emit = defineEmits<{ select: [id: string]; pin: [id: string]; action: [id: string, action: NoteAction]; clearSearch: [] }>();
+const menu = shallowRef<(MenuPoint & { id: string }) | null>(null);
+const menuItems = computed<MenuItem[]>(() => [
+  { id: "open", label: "Open note" },
+  ...(!props.archived ? [{ id: "pin", label: menu.value && props.pinned.has(menu.value.id) ? "Unpin note" : "Pin note" }] : []),
+  { id: "share", label: "Share a copy…" },
+  { id: "archive", label: props.archived ? "Move to Notes" : "Archive note" },
+  { id: "history", label: "Version history" },
+  { id: "delete", label: "Delete note…", danger: true },
+]);
+
+function openMenu(id: string, point: MenuPoint): void {
+  menu.value = { ...point, id };
+}
+
+function closeMenu(): void {
+  menu.value?.trigger?.focus();
+  menu.value = null;
+}
+
+function choose(action: string): void {
+  const id = menu.value?.id;
+  closeMenu();
+  if (!id || !props.rows.some((row) => row.id === id)) return;
+  if (action === "open") emit("select", id);
+  else if (action === "pin") emit("pin", id);
+  else if (action === "share" || action === "archive" || action === "history" || action === "delete") emit("action", id, action);
+}
 
 const groups = computed(() => (props.archived ? [{ title: "Archived notes", rows: props.rows }] : [
   { title: "Pinned", rows: props.rows.filter((row) => props.pinned.has(row.id)) },
@@ -38,7 +70,8 @@ const plain = (text: string) => text.replace(/<!-- ember:note-items -->\s*/g, ""
       <h3>{{ group.title }}</h3>
       <ul class="file-grid" aria-label="Files">
         <li v-for="row in group.rows" :key="row.id" :class="noteTags(row)[0] && 'tone-' + noteTags(row)[0]!.slice(-1).charCodeAt(0) % 3">
-          <SelectableCard :data-file-id="row.id" :aria-label="'Open ' + row.title" @click="$emit('select', row.id)">
+          <SelectableCard :data-file-id="row.id" :aria-label="'Open ' + row.title" @click="$emit('select', row.id)"
+            @contextmenu.prevent="openMenu(row.id, pointFromContext($event))">
             <strong class="file-title">{{ row.title }}</strong>
             <span v-if="row.preview || ('snippet' in row && row.snippet)" class="excerpt">{{ plain((isSearch && 'snippet' in row && row.snippet) || row.preview || ('snippet' in row && row.snippet) || '') }}</span>
             <span v-if="row.checklist?.length || row.choices?.length" class="card-items">
@@ -60,16 +93,18 @@ const plain = (text: string) => text.replace(/<!-- ember:note-items -->\s*/g, ""
               <span v-if="row.agent_editable && row.source !== 'automatic'" class="status-badge">Agents can edit</span>
               <span v-if="row.edited" class="status-badge">Edited</span>
             </span>
-            <template v-if="!archived" #actions>
-              <button :id="'note-pin-' + row.id" type="button" class="admin-icon pin" :aria-label="'Pin ' + row.title"
+            <template #actions>
+              <button v-if="!archived" :id="'note-pin-' + row.id" type="button" class="admin-icon pin" :aria-label="'Pin ' + row.title"
                 :aria-pressed="pinned.has(row.id)" :title="pinned.has(row.id) ? 'Unpin note' : 'Pin note'" @click="$emit('pin', row.id)">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 3 6 6-3 1-4 5v3l-2 1-7-7 1-2h3l5-4zM8 16l-5 5" /></svg>
               </button>
+              <MoreButton class="admin-icon" :label="'Actions for ' + row.title" :expanded="menu?.id === row.id" @open="openMenu(row.id, $event)" />
             </template>
           </SelectableCard>
         </li>
       </ul>
     </section>
+    <PopupMenu v-if="menu" :key="menu.id" :items="menuItems" :x="menu.x" :y="menu.y" label="Note actions" @select="choose" @close="closeMenu" />
   </div>
 </template>
 
@@ -82,7 +117,7 @@ const plain = (text: string) => text.replace(/<!-- ember:note-items -->\s*/g, ""
 .tone-0 { --card-background: color-mix(in srgb, var(--accent) 7%, var(--bg)); }
 .tone-1 { --card-background: color-mix(in srgb, var(--context-agents) 8%, var(--bg)); }
 .tone-2 { --card-background: color-mix(in srgb, var(--context-builtin-tools) 8%, var(--bg)); }
-.file-title { padding-inline-end: 37px; font-weight: 650; }
+.file-title { padding-inline-end: 72px; font-weight: 650; }
 .excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: clip; font-size: .87em; white-space: pre-line; }
 .labels { display: flex; flex-wrap: wrap; gap: 5px; }
 .labels .status-badge { max-width: 100%; background: var(--bg); }

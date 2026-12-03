@@ -234,6 +234,16 @@ function go(target: string | null): void {
   void show(target);
 }
 
+async function runNoteAction(id: string, action: "share" | "archive" | "history" | "delete"): Promise<void> {
+  if (busy.value || dirty.value) return;
+  await show(id);
+  if (opened.value?.id !== id || !canShare.value) return;
+  if (action === "share") share();
+  else if (action === "archive") await moveNote();
+  else if (action === "history") toggleHistory();
+  else confirmDelete.value = true;
+}
+
 function focusBoard(): void {
   newFileButton.value?.focus();
 }
@@ -526,7 +536,7 @@ watch(() => auth.account?.id, () => {
       </div>
       <FileList v-else class="board-files" :rows="shown" :pinned="pinned" :is-search="!!query.trim()"
         :archived="archive" :filtered="!!tagFilter" :search-busy="store.searching" :search-error="store.searchError"
-        @select="go" @pin="togglePin" @clear-search="clearFilters" />
+        @select="go" @pin="togglePin" @action="runNoteAction" @clear-search="clearFilters" />
     </div>
 
     <RecordDrawer :open="selected !== null" :title="drawerTitle" :confirm-close="dirty"
