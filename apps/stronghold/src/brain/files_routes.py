@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from dataclasses import asdict
+from itertools import islice
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
@@ -11,7 +13,7 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
 
 from src.brain.files import BrainError
-from src.brain.records import Record
+from src.brain.records import NOTE_ITEMS, Record
 from src.brain.search import make_snippet
 from src.document_store import DbGatewayError
 from src.requester import Requester, current_requester
@@ -53,6 +55,7 @@ class FileChange(BaseModel):
     tags: list[str] | None = Field(default=None, max_length=50)
     folder: str | None = Field(default=None, max_length=130)
     agent_editable: bool | None = None
+    archived: bool | None = Field(default=None, strict=True)
     expected_revision: int | None = Field(default=None, ge=1)
 
 
@@ -67,7 +70,23 @@ def row(record: Record) -> dict[str, Any]:
         "last_editor": record.last_editor, "agent_editable": record.agent_editable, "edited": record.edited,
         "revision": record.revision, "created_at": record.created_at, "updated_at": record.updated_at,
         "chars": len(record.body), "warning": AGENT_WARNING if record.source == "automatic" else None,
-        "shared_from": record.shared_from,
+        "shared_from": record.shared_from, "archived": record.archived, "board_tags": list(record.board_tags),
+    }
+
+
+def board_preview(record: Record) -> dict[str, Any]:
+    text, marker, items = record.body.rpartition(NOTE_ITEMS)
+    if not marker:
+        return {"preview": make_snippet(record.body, "")}
+    lines = items.split("\n")
+    checklist = [line for line in lines if line.startswith(("- [ ] ", "- [x] "))]
+    choices = [line for line in lines if line.startswith(("- ( ) ", "- (x) "))]
+    if len(checklist) + len(choices) != len(lines):
+        return {"preview": make_snippet(record.body, "")}
+    return {
+        "preview": make_snippet(text, ""),
+        "checklist": [{"text": line[6:126], "checked": line[3] == "x"} for line in islice(checklist, 3)],
+        "choices": [{"text": line[6:126], "checked": line[3] == "x"} for line in islice(choices, 3)],
     }
 
 
@@ -96,7 +115,7 @@ async def list_files(request: Request, folder: Annotated[str | None, Query(max_l
     for record in await files.list(requester.uid, folder):
         item = row(record)
         if include_preview:
-            item["preview"] = make_snippet(record.body, "")
+            item.update(board_preview(record))
         rows.append(item)
     return {"files": rows, "folders": await files.folders(requester.uid)}
 
@@ -107,8 +126,10 @@ async def create_file(body: NewFile, request: Request, requester: Requester = De
 
 
 @router.get("/files/{file_id}")
-async def read_file(file_id: FileId, request: Request, requester: Requester = Depends(current_requester)):
-    return full(await _files(request).get(requester.uid, file_id))
+async def read_file(file_id: FileId, request: Request, include_history: bool = False,
+                    requester: Requester = Depends(current_requester)):
+    record = await _files(request).get(requester.uid, file_id)
+    return {**full(record), "history": [asdict(version) for version in record.history]} if include_history else full(record)
 
 
 @router.put("/files/{file_id}")
@@ -137,9 +158,11 @@ async def revert_file(file_id: FileId, request: Request, body: RevertFile | None
 
 @router.get("/search")
 async def search(request: Request, q: Annotated[str, Query(min_length=1, max_length=200)],
-                 limit: Annotated[int | None, Query(ge=1, le=30)] = None, requester: Requester = Depends(current_requester)):
-    hits = await _files(request).search(requester.uid, q, limit)
-    return {"results": [{**row(hit.record), "score": hit.score, "snippet": hit.snippet} for hit in hits]}
+                 limit: Annotated[int | None, Query(ge=1, le=30)] = None, archived: bool | None = None,
+                 tag: Annotated[str | None, Query(max_length=30)] = None,
+                 requester: Requester = Depends(current_requester)):
+    hits = await _files(request).search(requester.uid, q, limit, archived=archived, tag=tag)
+    return {"results": [{**row(hit.record), **board_preview(hit.record), "score": hit.score, "snippet": hit.snippet} for hit in hits]}
 
 
 @router.get("/summary")

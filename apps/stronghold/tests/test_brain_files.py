@@ -314,3 +314,26 @@ async def test_delete_can_retry_when_the_original_could_not_be_removed(files, mo
             await files.delete(U1, record.id)
     await files.delete(U1, record.id)
     assert not original.exists()
+
+async def test_note_archive_history_and_scoped_search_survive_reload(files):
+    from src.brain.records import NOTE_ITEMS
+
+    old_body = "Tea" + NOTE_ITEMS + "- [x] Heat water\n- (x) Green"
+    note = await files.create(U1, title="Tea", body=old_body, folder="drinks/recipes")
+    changed = await files.update(U1, note.id, body="Tea revised", expected_revision=1)
+    archived = await files.update(U1, note.id, archived=True, expected_revision=changed.revision)
+    assert archived.archived and archived.board_tags == ("drinks", "recipes")
+    assert len(archived.history) == 1 and archived.history[0].body == old_body
+    assert not await files.search(U1, "tea", archived=False)
+    hits = await files.search(U1, "tea", archived=True, tag="recipes")
+    assert [hit.record.id for hit in hits] == [note.id]
+    assert not await files.search(U2, "tea", archived=True)
+    await refused(files.update(U1, note.id, archived=False, expected_revision=changed.revision), 412)
+
+    reopened = BrainFiles(files.root, files.limits)
+    saved = await reopened.get(U1, note.id)
+    assert saved == archived
+    restored = await reopened.update(U1, note.id, archived=False, body=saved.history[0].body,
+                                     expected_revision=saved.revision)
+    assert not restored.archived and restored.body == old_body
+    assert [version.revision for version in restored.history] == [archived.revision, note.revision]

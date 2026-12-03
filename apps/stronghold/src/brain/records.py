@@ -19,7 +19,7 @@ import hashlib
 import json
 import ntpath
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import PureWindowsPath
 
 TITLE_MAX = 200
@@ -28,6 +28,8 @@ MAX_TAGS = 10
 SOURCES = ("manual", "automatic", "shared")
 EDITORS = ("user", "agent")
 MAX_DEPTH = 3
+HISTORY_LIMIT = 10
+NOTE_ITEMS = "\n\n<!-- ember:note-items -->\n"
 _FENCE = "---"
 _ID = re.compile(r"[0-9a-f]{32}")
 _SEGMENT = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
@@ -55,6 +57,15 @@ class RecordError(ValueError):
 
 
 @dataclass(frozen=True)
+class NoteVersion:
+    revision: int
+    updated_at: str
+    title: str
+    body: str
+    tags: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Record:
     id: str
     title: str
@@ -69,6 +80,17 @@ class Record:
     created_at: str = ""
     updated_at: str = ""
     shared_from: str = ""
+    archived: bool = False
+    history: tuple[NoteVersion, ...] = ()
+
+    @property
+    def board_tags(self) -> tuple[str, ...]:
+        # Expose legacy organization in Notes without moving files.
+        legacy = tuple(part[:TAG_MAX] for part in self.folder.split("/") if part)
+        return tuple(dict.fromkeys((*self.tags, *legacy)))
+
+    def snapshot(self) -> NoteVersion:
+        return NoteVersion(self.revision, self.updated_at, self.title, self.body, self.tags)
 
 
 def reserved_name(name: str) -> bool:
@@ -111,6 +133,10 @@ def render(record: Record) -> str:
     }
     if record.shared_from:
         header["shared_from"] = record.shared_from
+    if record.archived:
+        header["archived"] = True
+    if record.history:
+        header["history"] = [asdict(version) for version in record.history]
     lines = [_FENCE, *(f"{key}: {json.dumps(value, ensure_ascii=False)}" for key, value in header.items()), _FENCE, "", record.body]
     return "\n".join(lines) + "\n"
 
@@ -123,6 +149,24 @@ def header_line(line: str) -> tuple[str, object]:
         return key, json.loads(raw)
     except ValueError:
         raise RecordError("A header value is not JSON.") from None
+
+
+def _history(raw: object, current_revision: int) -> tuple[NoteVersion, ...]:
+    if not isinstance(raw, list) or len(raw) > HISTORY_LIMIT:
+        raise RecordError("The note history is invalid.")
+    history = []
+    for entry in raw:
+        if not isinstance(entry, dict):
+            raise RecordError("A note version is invalid.")
+        revision, updated_at = entry.get("revision"), entry.get("updated_at")
+        title, body, tags = entry.get("title"), entry.get("body"), entry.get("tags")
+        if (type(revision) is not int or not 0 < revision < current_revision
+                or not all(isinstance(value, str) for value in (updated_at, title, body))
+                or not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags)):
+            raise RecordError("A note version is invalid.")
+        history.append(NoteVersion(revision, updated_at, title, body, tuple(tags)))
+        current_revision = revision
+    return tuple(history)
 
 
 def parse(text: str, *, folder: str, fallback_id: str, fallback_title: str, fallback_time: str) -> Record:
@@ -157,7 +201,7 @@ def parse(text: str, *, folder: str, fallback_id: str, fallback_title: str, fall
     source, editor = text_of("source", "manual"), text_of("last_editor", "user")
     if source not in SOURCES or editor not in EDITORS:
         raise RecordError("Unknown source or editor.")
-    flags = {name: values.get(name, False) for name in ("agent_editable", "edited")}
+    flags = {name: values.get(name, False) for name in ("agent_editable", "edited", "archived")}
     revision = values.get("revision", 1)
     if not all(isinstance(flag, bool) for flag in flags.values()) or isinstance(revision, bool) or not isinstance(revision, int) or revision < 1:
         raise RecordError("A flag or the revision is not valid.")
@@ -165,4 +209,5 @@ def parse(text: str, *, folder: str, fallback_id: str, fallback_title: str, fall
     if len(shared_from) > 80:
         raise RecordError("shared_from is too long.")
     return Record(record_id, title, body, folder, tags, source, editor, flags["agent_editable"], flags["edited"], revision,
-                  text_of("created_at", fallback_time), text_of("updated_at", fallback_time), shared_from=shared_from)
+                  text_of("created_at", fallback_time), text_of("updated_at", fallback_time), shared_from=shared_from,
+                  archived=flags["archived"], history=_history(values.get("history", []), revision))

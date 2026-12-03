@@ -49,7 +49,7 @@ export const useBrainStore = defineStore("brain", () => {
     }
   }
 
-  async function search(query: string): Promise<void> {
+  async function search(query: string, scope?: { archived: boolean; tag: string }): Promise<void> {
     const text = query.trim();
     const run = ++searches;
     searchError.value = "";
@@ -60,7 +60,7 @@ export const useBrainStore = defineStore("brain", () => {
     }
     searching.value = true;
     try {
-      const found = await brainClient.search(text);
+      const found = await (scope ? brainClient.search(text, scope) : brainClient.search(text));
       if (run === searches) hits.value = found.results;
     } catch (err) {
       if (run === searches) {
@@ -81,7 +81,7 @@ export const useBrainStore = defineStore("brain", () => {
 
   /** The saved file as a list row, first in the list (it was just changed) and in the hits that show it. */
   function place(record: BrainFile): void {
-    const { body, ...metadata } = record;
+    const { body, history: _history, ...metadata } = record;
     const row: BrainFileRow = { ...metadata, chars: body.length, preview: body.slice(0, 200) };
     files.value = [row, ...files.value.filter((f) => f.id !== row.id)];
     if (hits.value) hits.value = hits.value.map((h) => (h.id === row.id ? { ...h, ...row } : h));

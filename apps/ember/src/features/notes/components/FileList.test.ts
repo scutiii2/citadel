@@ -11,7 +11,7 @@ const row = (id: string, title: string, extra: Partial<BrainFileRow> = {}): Brai
 function mountList(props: Record<string, unknown> = {}) {
   const wrapper = mount(FileList, {
     props: {
-      rows: [row("a", "Tea notes", { folder: "food", tags: ["tea"] }), row("b", "Plan", { source: "automatic" })],
+      rows: [row("a", "Tea notes", { folder: "food", tags: ["tea"], board_tags: ["tea", "food"] }), row("b", "Plan", { source: "automatic" })],
       pinned: new Set<string>(), isSearch: false, searchBusy: false, searchError: "",
       ...props,
     },
@@ -22,7 +22,7 @@ function mountList(props: Record<string, unknown> = {}) {
 const rowsOf = (w: ReturnType<typeof mountList>) => w.findAll("ul[aria-label='Files'] li");
 
 describe("FileList", () => {
-  it("lists the rows with folder, tags and an agent mark", () => {
+  it("lists the rows with legacy and actual tags and an agent mark", () => {
     const w = mountList();
     expect(rowsOf(w)).toHaveLength(2);
     expect(rowsOf(w)[0]!.text()).toContain("Tea notes");
@@ -65,7 +65,7 @@ describe("FileList", () => {
   it("explains an empty list and an empty search", () => {
     expect(mountList({ rows: [] }).text()).toContain("No files here yet.");
     const searched = mountList({ rows: [], isSearch: true });
-    expect(searched.text()).toContain("No files match your search.");
+    expect(searched.text()).toContain("No notes match your search.");
   });
 
   it("shows a search that is running and one that failed", () => {

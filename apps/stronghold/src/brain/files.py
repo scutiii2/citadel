@@ -27,7 +27,7 @@ from pathlib import Path
 
 from src.brain.limits import LONG_TERM_RANGES, LongTermLimits
 from src.brain.records import (
-    EDITORS, TITLE_MAX, Record, RecordError, clean_folder, normalize_tags, parse, path_id, render, reserved_name, slug,
+    EDITORS, HISTORY_LIMIT, TITLE_MAX, Record, RecordError, clean_folder, normalize_tags, parse, path_id, render, reserved_name, slug,
 )
 from src.brain.search import Bm25Index, make_snippet
 from src.clock import utcnow
@@ -35,7 +35,8 @@ from src.clock import utcnow
 ORIGINALS = ".originals"
 _UID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _ORIGINAL = re.compile(r"[0-9a-f]{32}\.md")
-_MAX_STORED_BYTES = LONG_TERM_RANGES["max_record_chars"][1] * 4 + 4096
+# History is JSON in the same atomic write. Escaped control characters can take six bytes.
+_MAX_STORED_BYTES = (HISTORY_LIMIT + 1) * (LONG_TERM_RANGES["max_record_chars"][1] * 6 + 4096)
 
 
 class BrainError(Exception):
@@ -371,7 +372,8 @@ class BrainFiles:
         async with self._open(uid) as (_, account):
             return _entry(account, file_id).record
 
-    async def search(self, uid: str, query: str, limit: int | None = None) -> list[Hit]:
+    async def search(self, uid: str, query: str, limit: int | None = None, *,
+                     archived: bool | None = None, tag: str | None = None) -> list[Hit]:
         async with self._open(uid) as (_, account):
             wanted = max(1, min(limit or self.limits.search_limit, 30))
             if account.index is None:
@@ -379,6 +381,10 @@ class BrainFiles:
                 account.index = await asyncio.to_thread(Bm25Index, documents)
             ranked = await asyncio.to_thread(account.index.search, query, None)
             records = {doc_id: account.entries[doc_id].record for doc_id, _ in ranked}
+        if archived is not None or tag is not None:
+            ranked = [(doc_id, score) for doc_id, score in ranked
+                      if (archived is None or records[doc_id].archived == archived)
+                      and (tag is None or tag in records[doc_id].board_tags)]
         ranked.sort(key=lambda pair: records[pair[0]].updated_at, reverse=True)
         ranked.sort(key=lambda pair: -pair[1])  # stable: a tie keeps the newest file first
         return [Hit(records[doc_id], score, make_snippet(records[doc_id].body, query)) for doc_id, score in ranked[:wanted]]
@@ -413,10 +419,10 @@ class BrainFiles:
 
     async def update(self, uid: str, file_id: str, *, actor: str = "user", title: str | None = None, body: str | None = None,
                      tags: Iterable[str] | None = None, folder: str | None = None, agent_editable: bool | None = None,
-                     expected_revision: int | None = None) -> Record:
+                     expected_revision: int | None = None, archived: bool | None = None) -> Record:
         if actor not in EDITORS:
             raise BrainError(400, "Unknown editor.")
-        if all(value is None for value in (title, body, tags, folder, agent_editable)):
+        if all(value is None for value in (title, body, tags, folder, agent_editable, archived)):
             raise BrainError(422, "Nothing to change.")
         async with self._open(uid) as (home, account):
             entry = _entry(account, file_id)
@@ -424,6 +430,8 @@ class BrainFiles:
             if expected_revision is not None and expected_revision != old.revision:
                 raise BrainError(412, "This file changed since you opened it.")
             if actor == "agent":
+                if archived is not None:
+                    raise BrainError(403, "Agents cannot archive files.")
                 if folder is not None or agent_editable is not None:
                     raise BrainError(403, "Agents cannot move files or change who may edit them.")
                 if old.source == "shared" or (old.source != "automatic" and not old.agent_editable):
@@ -436,11 +444,13 @@ class BrainFiles:
             record = replace(
                 old, title=new_title, body=new_body, tags=new_tags, folder=new_folder,
                 agent_editable=old.agent_editable if agent_editable is None else bool(agent_editable),
+                archived=old.archived if archived is None else archived,
+                history=(old.snapshot(), *old.history[:HISTORY_LIMIT - 1]) if changed else old.history,
                 edited=old.edited or keep_original, last_editor=actor if changed else old.last_editor,
                 revision=old.revision + 1, updated_at=_now())
             text = render(record)
             size = len(text.encode("utf-8"))
-            original = (home / ORIGINALS / f"{old.id}.md", render(old)) if keep_original else None
+            original = (home / ORIGINALS / f"{old.id}.md", render(replace(old, history=()))) if keep_original else None
             original_size = len(original[1].encode("utf-8")) if original is not None else 0
             original_delta = original_size - account.original_sizes.get(old.id, 0) if original is not None else 0
             self._room(account, size - entry.size + original_delta, False)
@@ -463,6 +473,7 @@ class BrainFiles:
                 raise BrainError(409, "There is nothing to revert.")
             original = await asyncio.to_thread(_read_original, self._root, home, original_path, old)
             record = replace(old, title=original.title, body=original.body, tags=original.tags, edited=False,
+                             history=(old.snapshot(), *old.history[:HISTORY_LIMIT - 1]),
                              last_editor=original.last_editor, revision=old.revision + 1, updated_at=_now())
             text = render(record)
             size = len(text.encode("utf-8"))

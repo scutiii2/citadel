@@ -6,12 +6,12 @@ import StateMessage from "../../../components/ui/status/StateMessage.vue";
 import { useAuthStore } from "../../../stores/auth";
 import { errorMessage } from "../../../utils/errors";
 import { formatUtc } from "../../../utils/time";
-import { FILE_TITLE_MAX, folderProblem, normalizeFolder } from "../../notes/api/BrainClient";
+import { FILE_TITLE_MAX } from "../../notes/api/BrainClient";
 import { proposalsClient, type Proposal, type ProposalDetail } from "../api/ProposalsClient";
 import { isDecidedProposalError, useProposalsStore } from "../stores/proposals";
 
 /** What agents suggested for long-term memory. A list, then one suggestion at a time: its text as plain text, an editable
- * title and folder, and Keep or Decline. Opening one changes nothing. The text is an agent's, so it is never shown as
+ * title, and Keep or Decline. Opening one changes nothing. The text is an agent's, so it is never shown as
  * markup and is dropped when the person goes back or this closes. Render it only while open (`v-if`). */
 defineProps<{ open: boolean }>();
 const emit = defineEmits<{ close: []; done: [message: string] }>();
@@ -24,21 +24,18 @@ const list = ref<HTMLUListElement | null>(null);
 const detail = ref<ProposalDetail | null>(null);
 const loadError = ref("");
 const title = ref("");
-const folder = ref("");
 const removeItems = ref(true);
 const busy = ref(false);
 const error = ref("");
 let run = 0; // a late answer for a suggestion the person has left is dropped
 
-const cleanFolder = computed(() => normalizeFolder(folder.value));
-const problem = computed(() => folderProblem(cleanFolder.value));
-const canKeep = computed(() => detail.value !== null && title.value.trim() !== "" && problem.value === "" && !busy.value);
+const canKeep = computed(() => detail.value !== null && title.value.trim() !== "" && !busy.value);
 
 function reset(): void {
   run++;
   chosen.value = null;
   detail.value = null;
-  title.value = folder.value = error.value = loadError.value = "";
+  title.value = error.value = loadError.value = "";
   removeItems.value = true;
   busy.value = false;
 }
@@ -65,7 +62,6 @@ async function choose(proposal: Proposal): Promise<void> {
   const mine = run;
   chosen.value = proposal;
   title.value = proposal.title;
-  folder.value = proposal.folder;
   void nextTick(() => { if (mine === run) backButton.value?.focus(); });
   try {
     const found = await proposalsClient.get(proposal.id);
@@ -77,7 +73,6 @@ async function choose(proposal: Proposal): Promise<void> {
     }
     detail.value = found;
     title.value = found.title;
-    folder.value = found.folder;
   } catch (err) {
     if (mine === run) loadError.value = errorMessage(err);
   }
@@ -109,9 +104,9 @@ function keep(): void {
   const proposal = chosen.value;
   void answer(async () => {
     const wanted = proposal.item_ids.length > 0 && removeItems.value;
-    const done = await store.accept(proposal.id, { title: title.value.trim(), folder: cleanFolder.value, remove_items: wanted });
+    const done = await store.accept(proposal.id, { title: title.value.trim(), folder: "", remove_items: wanted });
     const moved = done.removed > 0 ? ` ${done.removed} ${done.removed === 1 ? "item was" : "items were"} removed from short-term memory.` : "";
-    return `Kept as a file${cleanFolder.value ? ` in ${cleanFolder.value}` : ""}.${moved}`;
+    return `Kept as a note.${moved}`;
   });
 }
 function decline(): void {
@@ -149,8 +144,6 @@ function decline(): void {
           </p>
           <pre class="text">{{ detail.body }}</pre>
           <label class="field"><span class="label">Title</span><input v-model="title" type="text" aria-label="Title" :maxlength="FILE_TITLE_MAX" :disabled="busy" /></label>
-          <label class="field"><span class="label">Keep it in folder</span><input v-model="folder" type="text" aria-label="Folder" maxlength="130" :disabled="busy" :aria-invalid="!!problem" :aria-describedby="problem ? 'suggestion-folder-problem' : undefined" /></label>
-          <p v-if="problem" id="suggestion-folder-problem" class="error problem" role="alert"><svg class="line-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2l6.5 11.5h-13zM8 6.5v3M8 11.5v.5" /></svg> {{ problem }}</p>
           <ToggleSwitch v-if="chosen.item_ids.length > 0" class="check" :checked="removeItems" :disabled="busy" @change="removeItems = ($event.target as HTMLInputElement).checked">Also remove the source items from short-term memory</ToggleSwitch>
         </template>
         <p v-if="error" class="error problem" role="alert"><svg class="line-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2l6.5 11.5h-13zM8 6.5v3M8 11.5v.5" /></svg> {{ error }}</p>
