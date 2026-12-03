@@ -1,24 +1,23 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from "vue";
+import MarkdownContent from "../../../components/content/MarkdownContent.vue";
+import { joinNote, splitNote, type NoteItemKind } from "../noteContent";
 import DangerZone from "../../../components/ui/status/DangerZone.vue";
 import CharacterCount from "../../../components/ui/status/CharacterCount.vue";
 import TagInput from "../../../components/ui/forms/TagInput.vue";
 import { ToggleSwitch } from "@citadel/ui";
 import { growOnResize, growToContent } from "../../../utils/browser/autoGrow";
-import { FILE_TAG_MAX, FILE_TAGS_MAX, FILE_TITLE_MAX, normalizeFolder, normalizeTag, type BrainFile } from "../api/BrainClient";
+import { FILE_TAG_MAX, FILE_TAGS_MAX, FILE_TITLE_MAX, normalizeTag, type BrainFile } from "../api/BrainClient";
 
 /** The right pane of the Notes page: the fields of one file and what the user may do with it. It holds no
  * state of its own; the page owns the draft, saves it and answers `revert` and `remove`. */
 const props = defineProps<{
   /** The saved file's details; null for a file not saved yet. */
   file: Pick<BrainFile, "source" | "last_editor" | "edited" | "warning" | "shared_from"> | null;
-  folders: string[];
   /** Tags the account already uses, most used first. */
   knownTags: { tag: string; count: number }[];
   /** The live limit for one file's text. */
   maxChars: number;
-  /** Why the folder cannot be saved, or "". */
-  folderProblem: string;
   canRevert: boolean;
   /** Why Restore original is off, or "". */
   revertHint: string;
@@ -31,7 +30,6 @@ const title = defineModel<string>("title", { required: true });
 const body = defineModel<string>("body", { required: true });
 const tags = defineModel<string[]>("tags", { required: true });
 const tagText = defineModel<string>("tagText", { required: true });
-const folder = defineModel<string>("folder", { required: true });
 const agentEditable = defineModel<boolean>("agentEditable", { required: true });
 defineEmits<{ revert: []; remove: []; share: [] }>();
 
@@ -47,7 +45,46 @@ watch([body, bodyField], async () => {
 });
 growOnResize(bodyField);
 
-const folderHint = computed(() => folder.value.trim() || "No folder");
+const preview = ref(false);
+const content = computed(() => splitNote(body.value));
+const text = computed({
+  get: () => content.value.text,
+  set: (value: string) => { body.value = joinNote({ ...content.value, text: value }); },
+});
+const canAddItem = computed(() => joinNote({ ...content.value, checklist: [...content.value.checklist, { text: "", checked: false }] }).length <= props.maxChars);
+const itemKinds = [
+  { key: "checklist", label: "Checklist", add: "Checklist item", type: "checkbox" },
+  { key: "choices", label: "Choose one", add: "Choice", type: "radio" },
+] as const;
+
+async function format(before: string, after = ""): Promise<void> {
+  const field = bodyField.value;
+  if (!field) return;
+  const { selectionStart: start, selectionEnd: end } = field;
+  const prefix = before === "- " && start > 0 && text.value[start - 1] !== "\n" ? "\n" + before : before;
+  const next = text.value.slice(0, start) + prefix + text.value.slice(start, end) + after + text.value.slice(end);
+  if (body.value.length + next.length - text.value.length > props.maxChars) return;
+  text.value = next;
+  await nextTick();
+  field.focus();
+  field.setSelectionRange(start + prefix.length, end + prefix.length);
+}
+
+function editItems(kind: NoteItemKind, index: number, change: "add" | "remove" | "check" | "text", value = ""): void {
+  const note = splitNote(body.value);
+  const items = note[kind];
+  const item = items[index];
+  if (change === "add") items.push({ text: "", checked: false });
+  else if (change === "remove") items.splice(index, 1);
+  else if (item && change === "text") item.text = value;
+  else if (item && kind === "checklist") item.checked = !item.checked;
+  else if (item) items.forEach((choice, i) => { choice.checked = i === index; });
+  body.value = joinNote(note);
+}
+
+function textChanged(event: Event, kind: NoteItemKind, index: number): void {
+  editItems(kind, index, "text", (event.target as HTMLInputElement).value);
+}
 const agentHint = computed(() => (props.file?.source === "automatic" || agentEditable.value ? "Agents can edit" : "Agents can read"));
 
 defineExpose({
@@ -75,24 +112,46 @@ defineExpose({
         <input ref="titleField" v-model="title" type="text" :maxlength="FILE_TITLE_MAX" aria-label="Title" :aria-describedby="`${uid}-title-count`" placeholder="Untitled file" :disabled="disabled" />
         <CharacterCount :id="`${uid}-title-count`" class="count" :length="title.length" :max="FILE_TITLE_MAX" />
       </label>
-      <label class="body-field">
-        <span class="sr-only">File text</span>
-        <textarea ref="bodyField" v-model="body" rows="10" placeholder="Start writing…" :maxlength="maxChars" aria-label="File text" :aria-describedby="`${uid}-body-count`" :disabled="disabled" />
+      <div class="body-field">
+        <div class="format-tools" role="group" aria-label="Text formatting">
+          <button type="button" class="chip" aria-label="Bold" :disabled="disabled || preview" @click="format('**', '**')"><strong>B</strong></button>
+          <button type="button" class="chip" aria-label="Italic" :disabled="disabled || preview" @click="format('*', '*')"><em>I</em></button>
+          <button type="button" class="chip" :disabled="disabled || preview" @click="format('- ')">• List</button>
+          <button type="button" class="chip preview-toggle" :aria-pressed="preview" @click="preview = !preview">Preview</button>
+        </div>
+        <MarkdownContent v-if="preview && text" class="text-preview" :text="text" />
+        <p v-else-if="preview" class="muted text-preview">Add text to see the formatted preview.</p>
+        <textarea v-else ref="bodyField" v-model="text" rows="4" placeholder="Start writing…" :maxlength="Math.max(0, maxChars - (body.length - text.length))" aria-label="File text" :aria-describedby="`${uid}-body-count`" :disabled="disabled" />
         <CharacterCount :id="`${uid}-body-count`" class="count" :length="body.length" :max="maxChars" />
-      </label>
+        <template v-for="group in itemKinds" :key="group.key">
+          <fieldset v-if="content[group.key].length" class="note-items" :disabled="disabled">
+            <legend>{{ group.label }}</legend>
+            <div v-for="(item, index) in content[group.key]" :key="index" class="note-item">
+              <label class="item-check">
+                <input :type="group.type" :name="uid + group.key" :checked="item.checked"
+                  :aria-label="item.text || group.add + ' ' + (index + 1)" @change="editItems(group.key, index, 'check')" />
+              </label>
+              <input type="text" :aria-label="group.add + ' ' + (index + 1)" :value="item.text"
+                :maxlength="Math.max(item.text.length, maxChars - body.length + item.text.length)" @input="textChanged($event, group.key, index)" />
+              <button type="button" class="admin-icon" :aria-label="'Remove ' + group.add.toLowerCase() + ' ' + (index + 1)"
+                @click="editItems(group.key, index, 'remove')">×</button>
+            </div>
+          </fieldset>
+        </template>
+        <div class="format-tools">
+          <button type="button" class="chip" :disabled="disabled || !canAddItem" @click="editItems('checklist', 0, 'add')">
+            {{ content.checklist.length ? '+ Checklist item' : '+ Checklist' }}
+          </button>
+          <button type="button" class="chip" :disabled="disabled || !canAddItem" @click="editItems('choices', 0, 'add')">
+            {{ content.choices.length ? '+ Choice' : '+ Single choice' }}
+          </button>
+        </div>
+      </div>
     </div>
     <div class="tools">
-      <details class="folder-tools">
-        <summary><span>Folder and tags</span><span class="summary-hint">{{ folderHint }}{{ tags.length ? ` · ${tags.join(", ")}` : "" }} <span aria-hidden="true">›</span></span></summary>
+      <details class="tag-tools">
+        <summary><span>Tags</span><span class="summary-hint">{{ tags.join(", ") }} <span aria-hidden="true">›</span></span></summary>
         <div class="field">
-          <span class="field-label">Folder</span>
-          <input v-model="folder" type="text" maxlength="130" aria-label="Folder" placeholder="No folder (top level)" :disabled="disabled" @blur="folder = normalizeFolder(folder)" />
-          <p v-if="folderProblem" class="error" role="alert">{{ folderProblem }}</p>
-          <div v-if="folders.length" class="picks">
-            <span class="muted">Existing folders:</span>
-            <button v-for="name in folders" :key="name" type="button" class="chip" :aria-label="`Use folder ${name}`" :disabled="disabled" @click="folder = name">{{ name }}</button>
-          </div>
-          <span class="field-label">Tags</span>
           <TagInput ref="tagField" v-model="tags" v-model:text="tagText" :known="knownTags" :normalize="normalizeTag" :max="FILE_TAGS_MAX" :max-length="FILE_TAG_MAX" :disabled="disabled" />
         </div>
       </details>
@@ -136,7 +195,7 @@ defineExpose({
 .title-field, .body-field { display: flex; flex-direction: column; min-width: 0; gap: 10px; }
 .title-field input { width: 100%; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; font-size: 1.65em; font-weight: 600; letter-spacing: -.025em; line-height: 1.4; }
 .body-field { flex: 1; gap: 12px; }
-.body-field textarea { width: 100%; min-height: 230px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; line-height: 1.9; resize: none; overflow-y: hidden; }
+.body-field textarea { width: 100%; min-height: 96px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; line-height: 1.9; resize: none; overflow-y: hidden; }
 .count { align-self: flex-end; }
 .notice { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); font-size: .85em; }
 .notice.warn { border-color: var(--warning); background: color-mix(in srgb, var(--warning) 12%, var(--bg)); }
@@ -147,16 +206,24 @@ summary > [aria-hidden], .summary-hint { color: var(--muted); }
 .summary-hint { font-size: .9em; min-width: 0; text-align: right; overflow-wrap: anywhere; }
 .tools details[open] > summary { color: var(--accent); }
 .field { display: flex; flex-direction: column; gap: 12px; padding: 0 0 16px; }
-.field-label { font-size: .85em; color: var(--muted); }
-.field input[type="text"] { width: 100%; }
-.picks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.format-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.preview-toggle { margin-inline-start: auto; }
+.text-preview { min-height: 96px; margin: 0; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-md); overflow-wrap: anywhere; }
+.note-items { min-width: 0; margin: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.note-items legend { color: var(--muted); font-size: .9em; }
+.note-item { display: flex; align-items: center; gap: 8px; margin-block: 4px; }
+.note-item input[type="text"] { flex: 1; min-width: 0; }
+.item-check { display: grid; flex: none; place-items: center; cursor: pointer; }
+.item-check input { margin: 0; accent-color: var(--accent); }
 .hint { margin: 0; font-size: .85em; }
 .danger-zone { margin-bottom: 16px; }
 @media (max-width: 900px) and (min-width: 768px) { .tools { padding-inline: 20px; } }
 @media (max-width: 767px) {
   .title-field input { font-size: 1.45em; }
-  .body-field textarea { min-height: 250px; }
   .tools { padding-inline: 20px; }
   summary, .tools button { min-width: 44px; min-height: 44px; }
+}
+@media (pointer: coarse) {
+  .format-tools button, .note-item button, .item-check { min-width: 44px; min-height: 44px; }
 }
 </style>

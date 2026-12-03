@@ -27,11 +27,29 @@ export interface BrainFileRow {
   shared_from: string;
   /** A short text excerpt when requested from the listing endpoint. */
   preview?: string;
+  archived?: boolean;
+  board_tags?: string[];
+  checklist?: NoteItem[];
+  choices?: NoteItem[];
+}
+
+export interface NoteItem {
+  text: string;
+  checked: boolean;
+}
+
+export interface NoteVersion {
+  revision: number;
+  updated_at: string;
+  title: string;
+  body: string;
+  tags: string[];
 }
 
 /** One file with its text (the list rows carry `chars` instead). */
 export interface BrainFile extends Omit<BrainFileRow, "chars" | "preview"> {
   body: string;
+  history?: NoteVersion[];
 }
 
 export interface BrainList {
@@ -64,7 +82,7 @@ export interface FileDraft {
 }
 
 /** A save sends only what changed. `agent_editable` is the switch for agents. */
-export type FileChanges = Partial<FileDraft> & { agent_editable?: boolean };
+export type FileChanges = Partial<FileDraft> & { agent_editable?: boolean; archived?: boolean };
 
 // The limits the server enforces that do not change at run time (stronghold `brain/records.py`, `notes/store.py`).
 export const FILE_TITLE_MAX = 200;
@@ -79,6 +97,7 @@ export const brainClient = {
   /** Newest first. */
   list: () => apiRequest<BrainList>("GET", "/api/brain/files?include_preview=true"),
   get: (id: string) => apiRequest<BrainFile>("GET", path(id)),
+  history: (id: string) => apiRequest<BrainFile>("GET", `${path(id)}?include_history=true`),
   create: (draft: FileDraft) => apiRequest<BrainFile>("POST", "/api/brain/files", draft),
   /** With `expectedRevision` the server refuses with 412 when the file was saved since. */
   update: (id: string, changes: FileChanges, expectedRevision?: number) =>
@@ -88,7 +107,14 @@ export const brainClient = {
     apiRequest<BrainFile>("POST", `${path(id)}/revert`, expectedRevision === undefined ? {} : { expected_revision: expectedRevision }),
   remove: (id: string) => apiRequest<void>("DELETE", path(id)),
   /** Keyword (BM25) search over titles, tags and text. */
-  search: (query: string) => apiRequest<{ results: SearchHit[] }>("GET", `/api/brain/search?q=${encodeURIComponent(query)}`),
+  search: (query: string, scope?: { archived: boolean; tag: string }) => {
+    const params = new URLSearchParams({ q: query });
+    if (scope) {
+      params.set("archived", String(scope.archived));
+      if (scope.tag) params.set("tag", scope.tag);
+    }
+    return apiRequest<{ results: SearchHit[] }>("GET", `/api/brain/search?${params.toString().replaceAll("+", "%20")}`);
+  },
   summary: () => apiRequest<BrainSummary>("GET", "/api/brain/summary"),
 };
 

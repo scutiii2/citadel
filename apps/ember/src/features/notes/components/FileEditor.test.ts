@@ -3,14 +3,14 @@ import { describe, expect, it } from "vitest";
 import FileEditor from "./FileEditor.vue";
 
 const manual = { source: "manual", last_editor: "user", edited: false, warning: null, shared_from: "" } as const;
-const MODELS = ["title", "body", "tags", "tagText", "folder", "agentEditable"] as const;
+const MODELS = ["title", "body", "tags", "tagText", "agentEditable"] as const;
 
 function mountEditor(props: Record<string, unknown> = {}) {
   const handlers = Object.fromEntries(MODELS.map((name) => [`onUpdate:${name}`, (value: unknown) => wrapper.setProps({ [name]: value })]));
   const wrapper = mount(FileEditor, {
     props: {
-      title: "Tea", body: "Green", tags: [], tagText: "", folder: "", agentEditable: false,
-      file: manual, folders: [], knownTags: [], maxChars: 20_000, folderProblem: "", canRevert: false, revertHint: "", disabled: false,
+      title: "Tea", body: "Green", tags: [], tagText: "", agentEditable: false,
+      file: manual, knownTags: [], maxChars: 20_000, canRevert: false, revertHint: "", disabled: false,
       canShare: true, shareHint: "",
       ...handlers, ...props,
     },
@@ -75,24 +75,23 @@ describe("FileEditor", () => {
     expect(w.emitted("update:agentEditable")![0]).toEqual([true]);
   });
 
-  it("shows the folder problem", () => {
-    const w = mountEditor({ folderProblem: "A folder is up to 3 levels." });
-    expect(w.get('[role="alert"]').text()).toBe("A folder is up to 3 levels.");
-  });
-
-  it("typing a folder is kept as typed, and leaving the box cleans it", async () => {
+  it("round-trips checklist and radio choices in the saved Markdown", async () => {
     const w = mountEditor();
-    const input = w.get('input[aria-label="Folder"]');
-    await input.setValue("Projects / Citadel");
-    expect(w.emitted("update:folder")![0]).toEqual(["Projects / Citadel"]);
-    await input.trigger("blur");
-    expect(w.emitted("update:folder")![1]).toEqual(["projects/citadel"]);
-  });
-
-  it("an existing folder can be picked", async () => {
-    const w = mountEditor({ folders: ["food", "food/tea"] });
-    await w.get('button[aria-label="Use folder food/tea"]').trigger("click");
-    expect(w.emitted("update:folder")![0]).toEqual(["food/tea"]);
+    const button = (label: string) => w.findAll("button").find(b => b.text() === label)!;
+    await button("+ Checklist").trigger("click");
+    await w.get('input[aria-label="Checklist item 1"][type="text"]').setValue("Make tea");
+    await w.get('input[type="checkbox"][aria-label="Make tea"]').setValue(true);
+    await button("+ Single choice").trigger("click");
+    await w.get('input[aria-label="Choice 1"][type="text"]').setValue("Green");
+    await w.get('input[aria-label="Green"][type="radio"]').setValue(true);
+    await button("+ Choice").trigger("click");
+    await w.get('input[aria-label="Choice 2"][type="text"]').setValue("Black");
+    await w.get('input[aria-label="Black"][type="radio"]').setValue(true);
+    expect(w.props("body")).toBe("Green\n\n<!-- ember:note-items -->\n- [x] Make tea\n- ( ) Green\n- (x) Black");
+    await w.get("textarea").setValue("New text");
+    expect(w.props("body")).toContain("- [x] Make tea");
+    expect(w.props("body")).toContain("- (x) Black");
+    expect((w.get("textarea").element as HTMLTextAreaElement).value).toBe("New text");
   });
 
   it("restore original is only there for an edited file, and waits for a clean editor", async () => {

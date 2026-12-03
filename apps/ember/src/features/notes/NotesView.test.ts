@@ -11,7 +11,7 @@ import { useBrainStore } from "./stores/brain";
 
 vi.mock("./api/BrainClient", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./api/BrainClient")>()),
-  brainClient: { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), revert: vi.fn(), remove: vi.fn(), search: vi.fn(), summary: vi.fn() },
+  brainClient: { list: vi.fn(), get: vi.fn(), history: vi.fn(), create: vi.fn(), update: vi.fn(), revert: vi.fn(), remove: vi.fn(), search: vi.fn(), summary: vi.fn() },
 }));
 
 vi.mock("../proposals/api/ProposalsClient", () => ({
@@ -93,14 +93,14 @@ describe("NotesView", () => {
   it("guides users to the existing create action only when there are no files or search query", async () => {
     const w = await setup();
     expect(w.get(".first-note").text()).toContain("Write your first note");
-    expect(w.findAll('button[aria-label="New file"]')).toHaveLength(1);
+    expect(w.findAll('button[aria-label="New note"]')).toHaveLength(1);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     client.search.mockResolvedValueOnce({ results: [] });
-    await w.get('input[aria-label="Search files"]').setValue("tea");
+    await w.get('input[aria-label="Search notes"]').setValue("tea");
     await vi.advanceTimersByTimeAsync(300);
     await flushPromises();
     expect(w.find(".first-note").exists()).toBe(false);
-    expect(w.text()).toContain("No files match your search.");
+    expect(w.text()).toContain("No notes match your search.");
   });
 
   it("shares the saved file, listing its headings for a section", async () => {
@@ -134,7 +134,7 @@ describe("NotesView", () => {
     near.unmount();
     const w = await setup([row("a", "Tea")], { summary: { files: 500 } });
     expect(w.get('[data-test="quota"]').text()).toContain("full");
-    await w.get('button[aria-label="New file"]').trigger("click");
+    await w.get('button[aria-label="New note"]').trigger("click");
     expect(w.find('input[aria-label="Title"]').exists()).toBe(false);
     expect(w.get('[role="status"]').text()).toContain("full");
   });
@@ -144,15 +144,17 @@ describe("NotesView", () => {
     expect(w.text()).toContain("2 files in your brain folder could not be read");
   });
 
-  it("a folder button shows that folder and its subfolders", async () => {
-    const w = await setup(
-      [row("a", "Top"), row("b", "Food", { folder: "food" }), row("c", "Tea", { folder: "food/tea" }), row("d", "Other", { folder: "foodie" })],
-      { folders: ["food", "food/tea", "foodie"] },
-    );
-    await w.findAll('[aria-label="Folders"] button').find((b) => b.text() === "food")!.trigger("click");
-    expect(rows(w).map((r) => r.get(".file-title").text())).toEqual(["Food", "Tea"]);
-    await w.findAll('[aria-label="Folders"] button').find((b) => b.text() === "No folder")!.trigger("click");
-    expect(rows(w).map((r) => r.get(".file-title").text())).toEqual(["Top"]);
+  it("filters by tags, including tags projected from an existing folder", async () => {
+    const w = await setup([
+      row("a", "Top"), row("b", "Food", { tags: ["food"] }),
+      row("c", "Tea", { folder: "food/tea", board_tags: ["food", "tea"] }),
+      row("d", "Archived", { tags: ["food"], archived: true }),
+    ]);
+    await w.get('select[aria-label="Filter by tag"]').setValue("food");
+    expect(rows(w).map(r => r.get(".file-title").text())).toEqual(["Food", "Tea"]);
+    await buttonByText(w, "Archive")!.trigger("click");
+    expect(rows(w).map(r => r.get(".file-title").text())).toEqual(["Archived"]);
+    expect(w.find('[aria-label="Pin Archived"]').exists()).toBe(false);
   });
 
   it("searches the server after a pause, shows the snippet, and clearing restores the list", async () => {
@@ -161,14 +163,14 @@ describe("NotesView", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const hit: SearchHit = { ...row("b", "Plan"), score: 2, snippet: "the plan for tea" };
     client.search.mockResolvedValue({ results: [hit] });
-    await w.get('input[aria-label="Search files"]').setValue("plan");
+    await w.get('input[aria-label="Search notes"]').setValue("plan");
     expect(client.search).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(300);
     await flushPromises();
-    expect(client.search).toHaveBeenCalledExactlyOnceWith("plan");
+    expect(client.search).toHaveBeenCalledExactlyOnceWith("plan", { archived: false, tag: "" });
     expect(rows(w)).toHaveLength(1);
     expect(rows(w)[0]!.text()).toContain("the plan for tea");
-    await w.get('input[aria-label="Search files"]').setValue("");
+    await w.get('input[aria-label="Search notes"]').setValue("");
     await flushPromises();
     expect(rows(w)).toHaveLength(2);
   });
@@ -193,20 +195,19 @@ describe("NotesView", () => {
     expect((text(w).element as HTMLTextAreaElement).value).toBe("Back");
   });
 
-  it("creates a file in the folder that is showing, with a cleaned folder name", async () => {
-    const w = await setup([row("b", "Food", { folder: "food" })], { folders: ["food"] });
-    await w.findAll('[aria-label="Folders"] button').find((b) => b.text() === "food")!.trigger("click");
-    await w.get('button[aria-label="New file"]').trigger("click");
+  it("creates a top-level note using the selected tag", async () => {
+    const w = await setup([row("b", "Food", { tags: ["food"] })]);
+    await w.get('select[aria-label="Filter by tag"]').setValue("food");
+    await w.get('button[aria-label="New note"]').trigger("click");
     await flushPromises();
-    expect((w.get('input[aria-label="Folder"]').element as HTMLInputElement).value).toBe("food");
+    expect(w.find('input[aria-label="Folder"]').exists()).toBe(false);
     await title(w).setValue("  Rice ");
     await text(w).setValue("Boil it");
-    await w.get('input[aria-label="Folder"]').setValue("Food / Grains");
-    client.create.mockResolvedValue(full("n", "Rice", "Boil it", { folder: "food/grains" }));
-    client.list.mockResolvedValue({ files: [row("n", "Rice", { folder: "food/grains" }), row("b", "Food", { folder: "food" })], folders: ["food", "food/grains"] });
+    client.create.mockResolvedValue(full("n", "Rice", "Boil it", { tags: ["food"] }));
+    client.list.mockResolvedValue({ files: [row("n", "Rice", { tags: ["food"] })], folders: [] });
     await buttonByText(w, "Save")!.trigger("click");
     await flushPromises();
-    expect(client.create).toHaveBeenCalledExactlyOnceWith({ title: "Rice", body: "Boil it", tags: [], folder: "food/grains" });
+    expect(client.create).toHaveBeenCalledExactlyOnceWith({ title: "Rice", body: "Boil it", tags: ["food"], folder: "" });
     expect(w.text()).toContain("Saved.");
     expect(rows(w)[0]!.text()).toContain("Rice");
   });
@@ -270,22 +271,55 @@ describe("NotesView", () => {
     client.get.mockResolvedValue(full("a", "Tea"));
     const w = await setup([row("a", "Tea")]);
     await open(w, "a");
-    await w.get('input[aria-label="Folder"]').setValue("reserved");
     await text(w).setValue("More");
-    client.update.mockRejectedValue(new ApiError(422, "That folder name is reserved."));
+    client.update.mockRejectedValue(new ApiError(422, "Invalid note."));
     await buttonByText(w, "Save")!.trigger("click");
     await flushPromises();
-    expect(w.get(".form-error").text()).toBe("That folder name is reserved.");
+    expect(w.get(".form-error").text()).toBe("Invalid note.");
     expect((text(w).element as HTMLTextAreaElement).value).toBe("More");
   });
 
-  it("a folder the server would refuse keeps Save off and says why", async () => {
-    client.get.mockResolvedValue(full("a", "Tea"));
+  it("archives with the opened revision and restores from Archive", async () => {
+    const note = full("a", "Tea");
+    client.get.mockResolvedValueOnce(note);
     const w = await setup([row("a", "Tea")]);
     await open(w, "a");
-    await w.get('input[aria-label="Folder"]').setValue("a/b/c/d");
-    expect(buttonByText(w, "Save")!.attributes("disabled")).toBeDefined();
-    expect(w.text()).toContain("A folder is up to 3 levels");
+    const archived = { ...note, revision: 2, archived: true };
+    client.update.mockResolvedValueOnce(archived);
+    client.list.mockResolvedValueOnce({ files: [row("a", "Tea", { archived: true })], folders: [] });
+    await buttonByText(w, "Archive note")!.trigger("click");
+    await flushPromises();
+    expect(client.update).toHaveBeenLastCalledWith("a", { archived: true }, 1);
+    expect(rows(w)).toHaveLength(0);
+    await buttonByText(w, "Archive")!.trigger("click");
+    client.get.mockResolvedValueOnce(archived);
+    await open(w, "a");
+    client.update.mockResolvedValueOnce({ ...note, revision: 3 });
+    client.list.mockResolvedValueOnce({ files: [row("a", "Tea")], folders: [] });
+    await buttonByText(w, "Move to Notes")!.trigger("click");
+    await flushPromises();
+    expect(client.update).toHaveBeenLastCalledWith("a", { archived: false }, 2);
+    expect(rows(w)).toHaveLength(0);
+  });
+
+  it("loads history on demand and restores its content through a revision-checked save", async () => {
+    const note = { ...full("a", "Tea", "Current"), revision: 2 };
+    client.get.mockResolvedValueOnce(note);
+    const w = await setup([row("a", "Tea")]);
+    await open(w, "a");
+    client.history.mockResolvedValueOnce({ ...note, history: [
+      { revision: 1, updated_at: note.updated_at, title: "First title", body: "First body", tags: ["tea"] },
+    ] });
+    await buttonByText(w, "Version history")!.trigger("click");
+    await flushPromises();
+    expect(client.history).toHaveBeenCalledExactlyOnceWith("a");
+    await buttonByText(w, "Use version")!.trigger("click");
+    expect((text(w).element as HTMLTextAreaElement).value).toBe("First body");
+    expect(client.update).not.toHaveBeenCalled();
+    client.update.mockResolvedValueOnce({ ...note, title: "First title", body: "First body", tags: ["tea"], revision: 3 });
+    await buttonByText(w, "Save")!.trigger("click");
+    await flushPromises();
+    expect(client.update).toHaveBeenCalledExactlyOnceWith("a", { title: "First title", body: "First body", tags: ["tea"] }, 2);
   });
 
   it("an agent's file shows the warning, and restore asks first and waits for a clean editor", async () => {
@@ -415,7 +449,7 @@ describe("NotesView", () => {
     client.search.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
     const w = await setup([row("a", "Tea")]);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    const input = w.get('input[aria-label="Search files"]');
+    const input = w.get('input[aria-label="Search notes"]');
     await input.setValue("first");
     await vi.advanceTimersByTimeAsync(300);
     await input.setValue("second");
