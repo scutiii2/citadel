@@ -21,19 +21,30 @@ test("opens native-event context menus on Notes and Skills cards and boards", as
 
   await page.goto("/notes");
   await expect(page).toHaveURL(/\/brain$/);
-  const sections = page.getByRole("navigation", { name: "Brain sections" });
+  const sections = page.getByRole("tablist", { name: "Brain sections" });
+  const notes = sections.getByRole("tab", { name: "Notes", exact: true });
+  const skills = sections.getByRole("tab", { name: "Skills", exact: true });
+  await expect(notes).toHaveAttribute("aria-selected", "true");
   for (const [path, title, cardMenu, boardMenu] of [
     ["notes", note.title, "Note actions", "Notes actions"],
     ["skills", skill.title, "Skill actions", "Skills actions"],
   ]) {
-    await sections.getByRole("link", { name: path === "notes" ? "Notes" : "Skills", exact: true }).click();
+    if (path === "skills") {
+      await notes.press("ArrowRight");
+      await expect(skills).toBeFocused();
+      await expect(skills).toHaveAttribute("aria-selected", "true");
+    }
     await page.getByRole("button", { name: `Actions for ${title}` }).click({ button: "right" });
     await expect(page.getByRole("menu", { name: cardMenu, exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
     await page.locator(`.${path} .board`).click({ button: "right", position: { x: 1, y: 1 } });
     await expect(page.getByRole("menu", { name: boardMenu, exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
   }
   await expect(page).toHaveURL(/\/brain\/skills$/);
+  await expect(page.getByRole("tabpanel", { name: "Skills" })).toBeVisible();
+  await page.goBack();
+  await expect(notes).toHaveAttribute("aria-selected", "true");
   expect(state.unexpected).toEqual([]);
 });
 

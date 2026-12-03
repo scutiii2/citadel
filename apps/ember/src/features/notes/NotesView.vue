@@ -521,7 +521,10 @@ watch(() => auth.account?.id, () => {
       </button>
     </template>
 
-    <div class="board pane-scroll" @contextmenu.prevent="boardMenu = pointFromContext($event, newFileButton)">
+    <div class="board pane-scroll"
+      :id="$slots.sections ? 'brain-panel-notes' : undefined" :role="$slots.sections ? 'tabpanel' : undefined"
+      :aria-labelledby="$slots.sections ? 'brain-tab-notes' : undefined" :tabindex="$slots.sections ? 0 : undefined"
+      @contextmenu.prevent="boardMenu = pointFromContext($event, newFileButton)">
       <div class="board-status">
         <p v-if="quotaText" class="quota" :class="quotaLevel" data-test="quota">
           <svg v-if="quotaLevel" class="line-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2l6.5 11.5h-13zM8 6.5v3M8 11.5v.5" /></svg>
