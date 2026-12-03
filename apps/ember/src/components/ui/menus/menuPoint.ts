@@ -20,7 +20,6 @@ export function pointAt(event: MouseEvent, button: HTMLElement | null): MenuPoin
 }
 
 /** Keyboard context-menu requests anchor to the focused card. */
-export function pointFromContext(event: MouseEvent): MenuPoint {
-  const trigger = event.currentTarget as HTMLElement;
+export function pointFromContext(event: MouseEvent, trigger = event.currentTarget as HTMLElement | null): MenuPoint {
   return event.clientX || event.clientY || event.button === 2 ? pointAt(event, trigger) : pointBelow(trigger);
 }

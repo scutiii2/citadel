@@ -38,8 +38,11 @@ const confirmDiscard = ref(false);
 const notice = ref("");
 const actionError = ref("");
 const pending = ref(false);
-const menu = shallowRef<(MenuPoint & { skillId: number; updateId?: string }) | null>(null);
-const menuItems = computed<MenuItem[]>(() => menu.value?.updateId ? [{ id: "open", label: "Review update" }] : [
+const menu = shallowRef<(MenuPoint & { skillId?: number; updateId?: string }) | null>(null);
+const scopes = ["current", "proposed", "active", "retired"] as const;
+const menuItems = computed<MenuItem[]>(() => menu.value?.skillId === undefined ? scopes.map(id => ({
+  id, label: id === "current" ? "Current skills" : labels[id], disabled: scope.value === id,
+})) : menu.value.updateId ? [{ id: "open", label: "Review update" }] : [
   { id: "open", label: "Open skill" },
   { id: "edit", label: "Edit skill" },
   { id: "share", label: "Share a copy…" },
@@ -95,6 +98,12 @@ function openMenu(skill: Skill, point: MenuPoint, updateId?: string): void {
   menu.value = { ...point, skillId: skill.id, updateId };
 }
 
+function openCardMenu(skill: Skill, event: MouseEvent, updateId?: string): void {
+  const card = event.currentTarget as HTMLElement;
+  const trigger = (event.target as Element).closest("button") ?? card.querySelector("button");
+  openMenu(skill, pointFromContext(event, trigger), updateId);
+}
+
 function closeMenu(): void {
   menu.value?.trigger?.focus();
   menu.value = null;
@@ -103,6 +112,11 @@ function closeMenu(): void {
 function choose(action: string): void {
   const target = menu.value;
   closeMenu();
+  const nextScope = scopes.find(value => value === action);
+  if (target && target.skillId === undefined && nextScope) {
+    scope.value = nextScope;
+    return;
+  }
   const skill = skills.value.find(item => item.id === target?.skillId);
   if (!skill || busy.value || dirty.value) return;
   if (action === "open") open(skill, target?.updateId);
@@ -210,7 +224,7 @@ function review(skill: Skill, decision: "apply" | "dismiss"): void {
       <PanelHelp title="Skills">Review how-tos Ember proposes after solving a task. New skills and updates need your approval before Ember uses them.</PanelHelp>
     </template>
 
-    <div class="board pane-scroll">
+    <div class="board pane-scroll" @contextmenu.prevent="menu = pointFromContext($event, filter)">
       <div v-if="notice" class="board-inner notice" role="status">{{ notice }}</div>
       <StateMessage v-if="loading" kind="loading">Loading skills…</StateMessage>
       <StateMessage v-else-if="loadError" kind="error" @retry="load">Could not load skills: {{ loadError }}</StateMessage>
@@ -221,9 +235,9 @@ function review(skill: Skill, decision: "apply" | "dismiss"): void {
             <p v-if="group.status === 'proposed'">Review proposed updates and new skills before Ember can use them.</p>
           </header>
           <ul class="skill-grid">
-            <li v-for="skill in group.updates" :key="'update-' + skill.id" data-status="proposed">
-              <SelectableCard v-if="skill.pending_update" :aria-label="'Review update to ' + skill.title" @click="open(skill, skill.pending_update.id)"
-                @contextmenu.prevent="openMenu(skill, pointFromContext($event), skill.pending_update.id)">
+            <li v-for="skill in group.updates" :key="'update-' + skill.id" data-status="proposed"
+              @contextmenu.stop.prevent="openCardMenu(skill, $event, skill.pending_update?.id)">
+              <SelectableCard v-if="skill.pending_update" :aria-label="'Review update to ' + skill.title" @click="open(skill, skill.pending_update.id)">
                 <strong class="card-title">{{ skill.title }}</strong>
                 <span class="excerpt">{{ skill.pending_update.reason }}</span>
                 <span class="card-tag proposal-kind">Update to existing skill</span>
@@ -233,9 +247,9 @@ function review(skill: Skill, decision: "apply" | "dismiss"): void {
                 </template>
               </SelectableCard>
             </li>
-            <li v-for="skill in group.cards" :key="skill.id" :data-status="group.status">
+            <li v-for="skill in group.cards" :key="skill.id" :data-status="group.status" @contextmenu.stop.prevent="openCardMenu(skill, $event)">
               <article :aria-label="skill.title">
-                <SelectableCard :aria-label="'Open ' + skill.title" @click="open(skill)" @contextmenu.prevent="openMenu(skill, pointFromContext($event))">
+                <SelectableCard :aria-label="'Open ' + skill.title" @click="open(skill)">
                   <strong class="card-title">{{ skill.title }}</strong>
                   <span class="excerpt">{{ skill.when_to_use }}</span>
                   <span v-if="skill.status === 'active'" class="outcomes">
@@ -266,7 +280,8 @@ function review(skill: Skill, decision: "apply" | "dismiss"): void {
         </StateMessage>
       </div>
     </div>
-    <PopupMenu v-if="menu" :key="menu.updateId ?? menu.skillId" :items="menuItems" :x="menu.x" :y="menu.y" label="Skill actions" @select="choose" @close="closeMenu" />
+    <PopupMenu v-if="menu" :key="menu.updateId ?? menu.skillId ?? 'board'" :items="menuItems" :x="menu.x" :y="menu.y"
+      :label="menu.skillId === undefined ? 'Skills actions' : 'Skill actions'" @select="choose" @close="closeMenu" />
 
     <RecordDrawer :open="!!selected" :title="proposal ? 'Review skill update' : selected?.title ?? 'Skill'"
       :editable="!proposal && !draft" :busy="busy" :fallback-focus="() => filter?.focus()"

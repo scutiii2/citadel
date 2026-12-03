@@ -12,7 +12,7 @@ import EmberLogo from "./EmberLogo.vue";
 import { usePolling } from "../../composables/time/usePolling";
 import { THEME_LABELS, useTheme } from "@citadel/ui";
 import ThemeIcon from "./ThemeIcon.vue";
-import { NAV_PAGES, OVERVIEW_ICON, PROFILE_ICON, visiblePages } from "../../router/pages";
+import { NAV_PAGES, OVERVIEW_ICON, PROFILE_ICON, visiblePages, type NavPage } from "../../router/pages";
 import { usePageVisibilityStore } from "../../stores/navigation/pageVisibility";
 import { useLogout } from "../../composables/useLogout";
 import { useSidebar } from "../../composables/useSidebar";
@@ -71,9 +71,10 @@ const menuGroups = computed(() =>
   MENU_GROUPS.map((group) => group.flatMap((to) => openPages.value.filter((p) => p.to === to))).filter((g) => g.length > 0),
 );
 // Nothing is drawn until the arrangement has loaded, so the icons don't jump.
+const railCandidates = computed(() => openPages.value.filter((p) => !MENU_PAGES.includes(p.to)));
 const pages = computed(() =>
   navPrefs.ready
-    ? railPages(openPages.value.filter((p) => !MENU_PAGES.includes(p.to)), navPrefs.prefs)
+    ? railPages(railCandidates.value, navPrefs.prefs)
     : { pinned: [], rest: [] },
 );
 const chatPage = computed(() => openPages.value.find((p) => p.to === HEADER_PAGE));
@@ -81,13 +82,24 @@ const hasPages = computed(() => pages.value.pinned.length + pages.value.rest.len
 const railOrder = computed(() => [...pages.value.pinned, ...pages.value.rest].map((page) => page.to));
 const grabbed = ref<string | null>(null);
 const over = ref<string | null>(null);
-let press: { pointerId: number; link: HTMLElement; path: string; x: number; y: number; timer: number } | null = null;
+const lift = ref<{ page: NavPage; box: DOMRect; dx: number; dy: number; moving: boolean } | null>(null);
+let press: { pointerId: number; x: number; y: number; timer: number; slots: { path: string; box: DOMRect }[] } | null = null;
 let suppressClick = false;
+
+const previewRows = computed(() => {
+  const from = grabbed.value;
+  const to = over.value;
+  const { pinned, rest } = from && to
+    ? railPages(railCandidates.value, dropPage(NAV_PAGES, navPrefs.prefs, from, to))
+    : pages.value;
+  return [...pinned, ...(pinned.length && rest.length ? [null] : []), ...rest];
+});
 
 function cancelReorder(): void {
   if (press) window.clearTimeout(press.timer);
   press = null;
   grabbed.value = over.value = null;
+  lift.value = null;
 }
 
 function startReorder(event: PointerEvent, path: string): void {
@@ -97,24 +109,37 @@ function startReorder(event: PointerEvent, path: string): void {
   if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   const link = event.currentTarget as HTMLElement;
   const timer = window.setTimeout(() => {
+    const page = railCandidates.value.find((item) => item.to === path);
+    const nav = link.parentElement;
+    if (!press || !page || !nav) return;
+    // Measure once so items moving under the pointer cannot change its target.
+    press.slots = [...nav.querySelectorAll<HTMLElement>("[data-rail-page]")]
+      .map((item) => ({ path: item.dataset.railPage!, box: item.getBoundingClientRect() }));
     grabbed.value = path;
+    lift.value = { page, box: link.getBoundingClientRect(), dx: 0, dy: 0, moving: false };
     suppressClick = true;
   }, 3000);
-  press = { pointerId: event.pointerId, link, path, x: event.clientX, y: event.clientY, timer };
+  press = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, timer, slots: [] };
 }
 
 function targetAt(event: PointerEvent): string | null {
-  if (!press) return null;
-  const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-rail-page]");
-  if (!target || target.parentElement !== press.link.parentElement) return null;
-  const path = target.dataset.railPage;
-  return path && path !== press.path && railOrder.value.includes(path) ? path : null;
+  const slots = press?.slots ?? [];
+  const first = slots[0]?.box;
+  const last = slots.at(-1)?.box;
+  const { clientX: x, clientY: y } = event;
+  if (!first || !last || x < first.left || x > first.right || y < first.top || y > last.bottom) return null;
+  const slot = slots.find(({ box }, index) => y < (box.bottom + (slots[index + 1]?.box.top ?? Infinity)) / 2);
+  return slot && slot.path !== grabbed.value ? slot.path : null;
 }
 
 function trackReorder(event: PointerEvent): void {
   if (press?.pointerId !== event.pointerId) return;
-  if (grabbed.value) over.value = targetAt(event);
-  else if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8) cancelReorder();
+  const dx = event.clientX - press.x;
+  const dy = event.clientY - press.y;
+  if (lift.value) {
+    Object.assign(lift.value, { dx, dy, moving: lift.value.moving || Math.hypot(dx, dy) > 4 });
+    over.value = targetAt(event);
+  } else if (Math.hypot(dx, dy) > 8) cancelReorder();
 }
 
 function saveReorder(from: string, to: string): void {
@@ -156,12 +181,13 @@ function cancelWithEscape(event: KeyboardEvent): void {
   if (event.key === "Escape") cancelReorder();
 }
 
-watch(() => [auth.account?.id, canBrowse.value], cancelReorder);
+watch(() => [auth.account?.id, canBrowse.value, expanded.value], cancelReorder);
 onMounted(() => {
   window.addEventListener("pointermove", trackReorder);
   window.addEventListener("pointerup", finishReorder);
   window.addEventListener("pointercancel", cancelPointer);
   window.addEventListener("blur", cancelReorder);
+  window.addEventListener("resize", cancelReorder);
   window.addEventListener("keydown", cancelWithEscape);
 });
 onUnmounted(() => {
@@ -170,6 +196,7 @@ onUnmounted(() => {
   window.removeEventListener("pointerup", finishReorder);
   window.removeEventListener("pointercancel", cancelPointer);
   window.removeEventListener("blur", cancelReorder);
+  window.removeEventListener("resize", cancelReorder);
   window.removeEventListener("keydown", cancelWithEscape);
 });
 
@@ -242,18 +269,17 @@ const logout = useLogout();
     </nav>
     <span v-if="chatPage && hasPages" class="divider" aria-hidden="true" />
 
-    <nav v-if="hasPages" class="pages" aria-label="Pages">
-      <template v-for="(group, i) in [pages.pinned, pages.rest]" :key="i">
-        <span v-if="i === 1 && pages.pinned.length && pages.rest.length" class="divider" aria-hidden="true" />
+    <TransitionGroup v-if="hasPages" tag="nav" name="rail-reorder" class="pages" aria-label="Pages">
+      <template v-for="p in previewRows" :key="p?.to ?? 'divider'">
+        <span v-if="!p" class="divider" aria-hidden="true" />
         <RouterLink
-          v-for="p in group"
-          :key="p.to"
+          v-else
           :to="p.to"
           :data-label="p.label"
           :data-rail-page="p.to"
           :aria-label="p.to === '/tickets' && ticketUnread ? `${p.label}, ${ticketUnread} unread` : p.label"
           aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-          :class="{ current: isOpenedFromHere(p.to), grabbed: grabbed === p.to, 'drop-target': over === p.to }"
+          :class="{ current: isOpenedFromHere(p.to), grabbed: grabbed === p.to }"
           @pointerdown="startReorder($event, p.to)"
           @dragstart.prevent
           @contextmenu="press && $event.preventDefault()"
@@ -267,7 +293,21 @@ const logout = useLogout();
           <span v-if="p.to === '/tickets' && ticketUnread" class="ticket-count">{{ ticketUnread }}</span>
         </RouterLink>
       </template>
-    </nav>
+    </TransitionGroup>
+    <Teleport to="body">
+      <Transition name="rail-lift">
+        <div v-if="lift" class="rail-drag" aria-hidden="true" :class="{ labeled, moving: lift.moving }"
+          :style="{ left: `${lift.box.left}px`, top: `${lift.box.top}px`, width: `${lift.box.width}px`, height: `${lift.box.height}px`, translate: `${lift.dx}px ${lift.dy}px` }">
+          <div class="rail-drag-card">
+            <svg class="line-icon" viewBox="0 0 24 24" width="20" height="20">
+              <path v-for="d in lift.page.icon" :key="d" :d="d" />
+            </svg>
+            <span v-if="labeled" class="label">{{ lift.page.label }}</span>
+            <span v-if="lift.page.to === '/tickets' && ticketUnread" class="ticket-count">{{ ticketUnread }}</span>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
 
     <div class="bottom">
       <UsageMeter v-if="auth.account && canBrowse" :details-link="menuGroups.some((g) => g.some((p) => p.to === '/usage'))" />
@@ -366,9 +406,31 @@ nav a:hover,
   background: var(--bg);
 }
 .pages a { touch-action: none; user-select: none; -webkit-touch-callout: none; }
-.pages a.grabbed { cursor: grabbing; opacity: 0.65; }
-.pages a.drop-target { outline: 2px solid var(--accent); outline-offset: -2px; }
-.pages a.grabbed::after, .pages a.drop-target::after { content: none; }
+.pages a.grabbed { cursor: grabbing; opacity: 0.35; background: var(--bg); outline: 1px dashed var(--muted); outline-offset: -1px; }
+.pages a.grabbed::after { content: none; }
+.rail-reorder-move { transition: transform 200ms cubic-bezier(.2, .75, .25, 1); }
+.rail-drag { position: fixed; z-index: 45; pointer-events: none; }
+.rail-drag-card {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 20%);
+  transform: scale(1.045);
+  transition: transform 160ms ease-out;
+  animation: rail-shake 360ms ease-in-out infinite alternate;
+}
+.rail-drag.moving .rail-drag-card { animation: none; }
+.rail-drag.labeled .rail-drag-card { display: flex; justify-content: flex-start; gap: 12px; padding-inline: 9px; }
+.rail-drag .label { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85rem; font-weight: 500; }
+.rail-drag.labeled .ticket-count { position: static; margin-inline-start: auto; }
+.rail-lift-enter-active, .rail-lift-leave-active { transition: opacity 140ms ease; }
+.rail-lift-enter-from, .rail-lift-leave-to { opacity: 0; }
+@keyframes rail-shake { from { rotate: -.8deg; } to { rotate: .8deg; } }
 nav a.router-link-exact-active,
 nav a.current {
   color: var(--text);

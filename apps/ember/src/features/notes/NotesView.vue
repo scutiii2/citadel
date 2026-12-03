@@ -19,6 +19,8 @@ import FileEditor from "./components/FileEditor.vue";
 import { formatUtc } from "../../utils/time";
 import { noteTags } from "./noteContent";
 import FileList from "./components/FileList.vue";
+import PopupMenu from "../../components/ui/menus/PopupMenu.vue";
+import { pointFromContext, type MenuPoint } from "../../components/ui/menus/menuPoint";
 import { useBrainStore } from "./stores/brain";
 
 /** The account's long-term memory board. The drawer holds a draft until Save. */
@@ -246,6 +248,14 @@ async function runNoteAction(id: string, action: "share" | "archive" | "history"
 
 function focusBoard(): void {
   newFileButton.value?.focus();
+}
+
+const boardMenu = ref<MenuPoint | null>(null);
+function chooseBoardAction(action: string): void {
+  boardMenu.value = null;
+  focusBoard();
+  if (action === "new") startNew();
+  else switchArchive();
 }
 
 // Leaving the page with unsaved edits asks first, like the Settings page.
@@ -510,7 +520,7 @@ watch(() => auth.account?.id, () => {
       </button>
     </template>
 
-    <div class="board pane-scroll">
+    <div class="board pane-scroll" @contextmenu.prevent="boardMenu = pointFromContext($event, newFileButton)">
       <div class="board-status">
         <p v-if="quotaText" class="quota" :class="quotaLevel" data-test="quota">
           <svg v-if="quotaLevel" class="line-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2l6.5 11.5h-13zM8 6.5v3M8 11.5v.5" /></svg>
@@ -538,6 +548,9 @@ watch(() => auth.account?.id, () => {
         :archived="archive" :filtered="!!tagFilter" :search-busy="store.searching" :search-error="store.searchError"
         @select="go" @pin="togglePin" @action="runNoteAction" @clear-search="clearFilters" />
     </div>
+    <PopupMenu v-if="boardMenu" :x="boardMenu.x" :y="boardMenu.y" label="Notes actions"
+      :items="[{ id: 'new', label: 'New note', disabled: busy || store.status !== 'ready' }, { id: 'archive', label: archive ? 'Show Notes' : 'Show Archive' }]"
+      @select="chooseBoardAction" @close="boardMenu = null; focusBoard()" />
 
     <RecordDrawer :open="selected !== null" :title="drawerTitle" :confirm-close="dirty"
       :busy="saving || removing || reverting" :note="dirty ? 'Unsaved changes' : notice || undefined"

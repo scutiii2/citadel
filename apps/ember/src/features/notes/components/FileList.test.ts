@@ -24,7 +24,7 @@ const rowsOf = (w: ReturnType<typeof mountList>) => w.findAll("ul[aria-label='Fi
 describe("FileList", () => {
   it("opens actions for the right-clicked archived note and dispatches the selected action", async () => {
     const w = mountList({ archived: true });
-    await w.get('[data-file-id="b"]').trigger("contextmenu", { button: 2, clientX: 20, clientY: 40 });
+    await rowsOf(w)[1]!.trigger("contextmenu", { button: 2, clientX: 20, clientY: 40 });
     await flushPromises();
     const menu = document.querySelector('[aria-label="Note actions"]')!;
     expect(menu.textContent).toContain("Move to Notes");
