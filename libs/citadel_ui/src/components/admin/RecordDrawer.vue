@@ -1,5 +1,11 @@
+<script lang="ts">
+import type { InjectionKey } from "vue";
+
+export const FULLSCREEN_DRAWERS_KEY: InjectionKey<boolean> = Symbol("fullscreenDrawers");
+</script>
+
 <script setup lang="ts">
-import { nextTick, ref, watch } from "vue";
+import { inject, nextTick, ref, watch } from "vue";
 import BaseModal from "../BaseModal.vue";
 import ConfirmModal from "./ConfirmModal.vue";
 
@@ -17,7 +23,8 @@ const props = defineProps<{
   fallbackFocus?: () => void;
 }>();
 const emit = defineEmits<{ edit: []; close: []; discard: []; save: [] }>();
-const expanded = ref(false);
+const fullscreen = inject(FULLSCREEN_DRAWERS_KEY, false);
+const expanded = ref(fullscreen);
 const confirmation = ref<"save" | "discard" | "close">();
 const editButton = ref<HTMLButtonElement>();
 const body = ref<HTMLElement>();
@@ -28,7 +35,7 @@ watch(() => props.open, async (open) => {
     opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
     return;
   }
-  expanded.value = false;
+  expanded.value = fullscreen;
   confirmation.value = undefined;
   // Both the record and its confirmation can close in the same Vue update.
   await nextTick();
@@ -73,7 +80,7 @@ defineExpose({ requestSave, requestCancel: () => requestClose(false) });
 
 <template>
   <BaseModal :open="open" :title="title" side class="record-drawer"
-    :class="{ expanded, 'can-edit': editable, 'has-help': $slots.help }" @close="requestClose(true)">
+    :class="{ expanded, fullscreen, 'can-edit': editable, 'has-help': $slots.help }" @close="requestClose(true)">
     <div class="drawer-tools">
       <slot name="help" />
       <button v-if="editable && !editing" ref="editButton" type="button" class="admin-icon" aria-label="Edit" title="Edit" data-test="edit" @click="emit('edit')">
@@ -100,6 +107,7 @@ defineExpose({ requestSave, requestCancel: () => requestClose(false) });
 <style scoped>
 dialog.record-drawer.side-modal:modal { display: flex; flex-direction: column; inset: 0 0 0 auto; width: min(520px, 100vw); height: 100dvh; max-height: 100dvh; padding: 0; border-radius: 0; overflow: hidden; }
 dialog.record-drawer.expanded:modal { width: 90vw; }
+dialog.record-drawer.expanded.fullscreen:modal { width: 100vw; max-width: 100vw; }
 .record-drawer > :deep(header) { min-height: 68px; margin: 0; padding: 12px 16px 12px 24px; }
 .record-drawer > :deep(header h3) { min-width: 0; padding-inline-end: 46px; overflow-wrap: anywhere; }
 .record-drawer:is(.can-edit, .has-help) > :deep(header h3) { padding-inline-end: 90px; }
