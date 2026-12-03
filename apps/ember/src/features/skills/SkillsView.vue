@@ -20,6 +20,8 @@ import ShareDialog, { type ShareTarget } from "../sharing/components/ShareDialog
 import { SKILL_LIMITS, skillsClient, type Skill, type SkillStatus, type SkillText } from "./api/SkillsClient";
 import "@citadel/ui/infoPage.css";
 
+defineProps<{ inBrain?: boolean }>();
+
 type Scope = "current" | SkillStatus;
 const labels = { proposed: "Waiting for approval", active: "Active", retired: "Retired" };
 const fields = { title: "Title", when_to_use: "When to use", steps: "Steps", tools: "Tools" } satisfies Record<keyof SkillText, string>;
@@ -212,8 +214,7 @@ function review(skill: Skill, decision: "apply" | "dismiss"): void {
 </script>
 
 <template>
-  <PageLayout class="skills info-content" :title="$slots.sections ? 'Brain' : 'Skills'" wide fill>
-    <template v-if="$slots.sections" #toolbar><slot name="sections" /></template>
+  <PageLayout class="skills info-content" :title="inBrain ? 'Brain' : 'Skills'" wide fill>
     <template #actions>
       <select ref="filter" v-model="scope" class="status-filter" aria-label="Filter by status">
         <option value="current">Current skills</option>
@@ -226,8 +227,8 @@ function review(skill: Skill, decision: "apply" | "dismiss"): void {
     </template>
 
     <div class="board pane-scroll"
-      :id="$slots.sections ? 'brain-panel-skills' : undefined" :role="$slots.sections ? 'tabpanel' : undefined"
-      :aria-labelledby="$slots.sections ? 'brain-tab-skills' : undefined" :tabindex="$slots.sections ? 0 : undefined"
+      :id="inBrain ? 'brain-panel-skills' : undefined" :role="inBrain ? 'tabpanel' : undefined"
+      :aria-labelledby="inBrain ? 'brain-tab-skills' : undefined" :tabindex="inBrain ? 0 : undefined"
       @contextmenu.prevent="menu = pointFromContext($event, filter)">
       <div v-if="notice" class="board-inner notice" role="status">{{ notice }}</div>
       <StateMessage v-if="loading" kind="loading">Loading skills…</StateMessage>
