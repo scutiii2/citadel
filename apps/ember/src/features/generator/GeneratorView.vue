@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, useId } from "vue";
+import { computed, nextTick, onBeforeUnmount, reactive, ref, useId } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
 import { ConfirmModal, CopyButton, PageLayout, PanelHelp, RangeSlider, RecordDrawer, SelectableCard, ToggleSwitch } from "@citadel/ui";
 import "@citadel/ui/infoPage.css";
@@ -78,9 +78,10 @@ const busy = ref(false);
 const error = ref("");
 const revealed = ref(false);
 const colorMarker = ref<HTMLElement>();
+const colorShade = ref<HTMLElement>();
 const colorPosition = ref("");
 const colorBrightness = ref(1);
-let colorAnimation: Animation | undefined;
+let colorAnimations: Animation[] = [];
 let sequence = 0;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -149,8 +150,7 @@ function stopPending(): void {
   sequence++;
   clearTimeout(refreshTimer);
   refreshTimer = undefined;
-  colorAnimation?.cancel();
-  colorAnimation = undefined;
+  stopColorMotion();
 }
 
 function wheelPosition(hue: number, saturation: number): string {
@@ -160,12 +160,51 @@ function wheelPosition(hue: number, saturation: number): string {
   return `translate(${Math.sin(angle) * radius}%, ${-Math.cos(angle) * radius}%)`;
 }
 
+function stopColorMotion(): void {
+  colorAnimations.forEach(animation => animation.cancel());
+  colorAnimations = [];
+}
+
+function previewColor(): void {
+  const marker = colorMarker.value;
+  const shade = colorShade.value;
+  if (!marker?.animate || !shade?.animate) return;
+  const start = colorPosition.value || wheelPosition(0, 0);
+  const steps = Array.from({ length: 5 }, () => wheelPosition(Math.random() * 360, Math.sqrt(Math.random())));
+  const opacity = 1 - colorBrightness.value;
+  // Drift slightly toward mid-brightness, even when starting from black or white.
+  const drift = opacity < 0.5 ? 0.08 : -0.08;
+  colorAnimations = [
+    marker.animate([start, ...steps, start].map(transform => ({ transform })), { duration: 1800, iterations: Infinity }),
+    shade.animate(
+      [opacity, opacity + drift, opacity].map(value => ({ opacity: value, easing: "ease-in-out" })),
+      { duration: 2400, iterations: Infinity },
+    ),
+  ];
+}
+
+async function settleColor(transform: string, brightness: number): Promise<void> {
+  const marker = colorMarker.value;
+  const shade = colorShade.value;
+  if (!marker || !shade || !colorAnimations.length) return;
+  const fromTransform = getComputedStyle(marker).transform;
+  const fromOpacity = Number(getComputedStyle(shade).opacity);
+  stopColorMotion();
+  colorAnimations = [
+    marker.animate([{ transform: fromTransform }, { transform }], { duration: 700, easing: "ease-out", fill: "forwards" }),
+    shade.animate([{ opacity: fromOpacity }, { opacity: 1 - brightness }], { duration: 1000, easing: "ease-in-out", fill: "forwards" }),
+  ];
+  await Promise.allSettled(colorAnimations.map(animation => animation.finished));
+}
+
 async function run(which: Tab, args: Record<string, unknown>): Promise<void> {
   stopPending();
   const mine = sequence;
   busy.value = true;
   error.value = "";
   try {
+    const started = performance.now();
+    if (which === "color") previewColor();
     const { tool, field } = TOOLS[which];
     const outcome = await server.runTool(tool, args);
     if (mine !== sequence) return;
@@ -185,16 +224,18 @@ async function run(which: Tab, args: Record<string, unknown>): Promise<void> {
         return;
       }
       const target = wheelPosition(hue, saturation);
-      const steps = Array.from({ length: 4 }, () => wheelPosition(Math.random() * 360, Math.sqrt(Math.random())));
-      colorBrightness.value = brightness;
-      colorAnimation = colorMarker.value?.animate?.(
-        [colorPosition.value || wheelPosition(0, 0), ...steps, target].map(transform => ({ transform })),
-        { duration: 1100, easing: "cubic-bezier(.2, .7, .3, 1)" },
-      );
-      await colorAnimation?.finished;
+      const previewTime = 420 - (performance.now() - started);
+      if (colorAnimations.length && previewTime > 0) {
+        await new Promise(resolve => setTimeout(resolve, previewTime));
+      }
       if (mine !== sequence) return;
-      colorAnimation = undefined;
+      await settleColor(target, brightness);
+      if (mine !== sequence) return;
       colorPosition.value = target;
+      colorBrightness.value = brightness;
+      await nextTick();
+      if (mine !== sequence) return;
+      stopColorMotion();
     }
     const bits = typeof data.entropy_bits === "number" ? data.entropy_bits : null;
     const remaining = typeof data.seconds_remaining === "number" ? data.seconds_remaining : null;
@@ -206,7 +247,13 @@ async function run(which: Tab, args: Record<string, unknown>): Promise<void> {
   } catch (err) {
     if (mine === sequence) error.value = errorMessage(err);
   } finally {
-    if (mine === sequence) busy.value = false;
+    if (mine === sequence && colorAnimations.length) {
+      await settleColor(colorPosition.value || wheelPosition(0, 0), colorBrightness.value);
+    }
+    if (mine === sequence) {
+      stopColorMotion();
+      busy.value = false;
+    }
   }
 }
 
@@ -298,7 +345,8 @@ onBeforeUnmount(() => {
       <p class="drawer-intro">{{ selected?.description }}</p>
       <section class="output-card" aria-label="Generated value">
         <h3>{{ tab === 'color' ? 'Spectrum wheel' : 'Generated value' }}</h3>
-        <div v-if="tab === 'color'" class="color-wheel" :style="{ '--wheel-shade': 1 - colorBrightness }" aria-hidden="true">
+        <div v-if="tab === 'color'" class="color-wheel" aria-hidden="true">
+          <div ref="colorShade" class="color-shade" :style="{ opacity: 1 - colorBrightness }" />
           <div ref="colorMarker" class="color-marker" :class="{ visible: busy || colorPosition }"
             :style="{ transform: colorPosition || undefined }"><span /></div>
         </div>
@@ -436,7 +484,7 @@ onBeforeUnmount(() => {
     conic-gradient(in srgb, red, yellow, lime, cyan, blue, magenta, red);
   forced-color-adjust: none;
 }
-.color-wheel::before { content: ""; position: absolute; inset: 0; border-radius: var(--radius-full); background: black; opacity: var(--wheel-shade); }
+.color-shade { position: absolute; inset: 0; border-radius: var(--radius-full); background: black; }
 .color-marker { position: absolute; inset: 0; display: grid; place-items: center; visibility: hidden; }
 .color-marker.visible { visibility: visible; }
 .color-marker span { width: 20px; height: 20px; border: 2px solid white; border-radius: var(--radius-full); outline: 2px solid black; }

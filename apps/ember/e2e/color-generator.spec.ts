@@ -1,8 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { installFakeApi, newState } from "./fakeApi.ts";
 
-test("Color moves the marker and shows a copyable hex code at the selected point", async ({ page, context }) => {
+test("Color animates while waiting and settles on a copyable hex code", async ({ page, context }) => {
   const state = newState();
+  let releaseColor!: () => void;
+  const pendingColor = new Promise<void>(resolve => { releaseColor = resolve; });
   await installFakeApi(page, state);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.route("**/api/mcp/server", async route => {
@@ -16,6 +18,7 @@ test("Color moves the marker and shows a copyable hex code at the selected point
     }
     expect(request.method).toBe("tools/call");
     expect(request.params).toMatchObject({ name: "tool_gen_generateColor", arguments: {} });
+    await pendingColor;
     return route.fulfill({ json: { jsonrpc: "2.0", id: request.id, result: {
       content: [], structuredContent: { color: "#408080", hue: 180, saturation: 0.5, brightness: 128 / 255 },
     } } });
@@ -27,12 +30,20 @@ test("Color moves the marker and shows a copyable hex code at the selected point
   const drawer = page.getByRole("dialog", { name: "Color" });
   const generate = drawer.getByRole("button", { name: "Generate color", exact: true });
   const marker = drawer.locator(".color-marker");
+  const shade = drawer.locator(".color-shade");
   const value = drawer.getByTestId("generated-value");
   await expect(generate).toBeFocused();
   await generate.click();
-  await expect.poll(() => marker.evaluate(el => el.getAnimations().length)).toBe(1);
-  await expect(value).toHaveCount(0);
+  try {
+    await expect.poll(() => marker.evaluate(el => el.getAnimations().length)).toBe(1);
+    await expect.poll(() => shade.evaluate(el => Number(el.ownerDocument.defaultView!.getComputedStyle(el).opacity))).toBeGreaterThan(0.01);
+    await expect(value).toHaveCount(0);
+  } finally {
+    releaseColor();
+  }
   await expect(value).toHaveText("#408080");
+  const opacity = await shade.evaluate(el => Number(el.ownerDocument.defaultView!.getComputedStyle(el).opacity));
+  expect(opacity).toBeCloseTo(1 - 128 / 255, 4);
   const wheel = (await drawer.locator(".color-wheel").boundingBox())!;
   const dot = (await marker.locator("span").boundingBox())!;
   expect(dot.x + dot.width / 2).toBeCloseTo(wheel.x + wheel.width / 2, 1);
