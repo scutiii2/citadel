@@ -18,6 +18,7 @@ CAPABILITIES = pathlib.Path(__file__).resolve().parents[1] / "src" / "capabiliti
 # capability id -> the tools that declare readOnlyHint
 READ_ONLY = {
     "files": {"tool_files_list", "tool_files_inspect", "tool_files_view"},
+    "gen": {"tool_gen_generateColor"},
     "math": {"tool_math_solve", "tool_math_batch", "tool_math_continue", "tool_math_table", "tool_math_matrix", "tool_math_calculus"},
     "media": {"tool_media_probe", "tool_media_status", "tool_media_listFiles", "tool_media_packages"},
     "pdf": {"tool_pdf_inspect", "tool_pdf_listFiles"},
@@ -27,8 +28,7 @@ READ_ONLY = {
     "server": {"tool_srv_listApps", "tool_srv_readAppLogs"},
     "web": {"tool_web_search", "tool_web_readPage"},
 }
-# Capabilities whose tools change something, spend credits or crawl, or run commands: none may declare it.
-# generator joined it when its tools gained email_to (they can send mail).
+# Check declarations from mixed capabilities as well as from their registered MCP tools.
 NEVER = ("email", "generator")
 
 
@@ -74,11 +74,10 @@ def test_the_pdf_write_tool_is_not_read_only(loaded):
 
 
 @pytest.mark.parametrize("folder", NEVER)
-def test_capabilities_that_change_things_or_spend_credits_never_declare_it(folder):
+def test_mixed_capabilities_declare_only_their_read_tools(folder):
     source = (CAPABILITIES / folder / "tool.py").read_text(encoding="utf-8")
 
-    # Email mixes reads and writes and declares one read tool.
-    allowed = {"email": 1}.get(folder, 0)
+    allowed = {"email": 1, "generator": 1}.get(folder, 0)
     assert source.count("readOnlyHint=True") == allowed, folder
 
 

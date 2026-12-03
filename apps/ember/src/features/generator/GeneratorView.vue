@@ -20,6 +20,9 @@ const groups = [
     { id: "totp-secret", label: "TOTP secret", description: "Create the setup key for an authenticator.", icon: "M12 22s7-3 7-9V5l-7-3-7 3v8c0 6 7 9 7 9zM9 12l2 2 4-4", tone: "blue" },
     { id: "totp", label: "TOTP code", description: "Get a time-based code from an existing secret.", icon: "M12 7v5l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z", tone: "violet" },
   ] },
+  { id: "random", title: "Random tools", tools: [
+    { id: "color", label: "Color", description: "Pick a random color from the spectrum wheel.", icon: "M12 3a9 9 0 1 0 9 9c0 1.5-1 2-2 2h-2a2 2 0 0 0-2 2c0 1 1 1.5 1 2.5 0 1.5-1.5 2.5-4 2.5M7 11h.01M10 7h.01M15 7h.01M18 10h.01", tone: "violet" },
+  ] },
 ] as const;
 type Tool = (typeof groups)[number]["tools"][number];
 type Tab = Tool["id"];
@@ -39,6 +42,7 @@ const TOOLS: Record<Tab, { tool: string; field: string }> = {
   pin: { tool: "tool_gen_generatePin", field: "pin" },
   "totp-secret": { tool: "tool_gen_generateTotpSecret", field: "secret" },
   totp: { tool: "tool_gen_getTotpCode", field: "code" },
+  color: { tool: "tool_gen_generateColor", field: "color" },
 };
 const FULL_BITS = 128;
 const server = new McpServerClient();
@@ -67,11 +71,16 @@ const summary = computed(() => ({
   pin: `${options.pin.length} digits`,
   "totp-secret": "Base32 setup key",
   totp: `${options.totp.digits} digits · ${options.totp.period}-second period`,
+  color: "Hex color",
 }));
 const result = ref<Result>();
 const busy = ref(false);
 const error = ref("");
 const revealed = ref(false);
+const colorMarker = ref<HTMLElement>();
+const colorPosition = ref("");
+const colorBrightness = ref(1);
+let colorAnimation: Animation | undefined;
 let sequence = 0;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -93,6 +102,7 @@ const blocked = computed(() => {
 });
 const displayValue = computed(() => {
   const value = result.value?.value ?? "";
+  if (tab.value === "color") return value;
   if (!revealed.value) return "•".repeat(Math.min(value.length, 32));
   return tab.value === "totp" ? value.replace(/(\d{3})(?=\d)/g, "$1 ") : value;
 });
@@ -125,6 +135,7 @@ function argsFor(which: Tab): Record<string, unknown> {
     case "pin": return { ...options.pin };
     case "totp-secret": return { ...options.totpSecret };
     case "totp": return { ...options.totp };
+    case "color": return {};
   }
 }
 
@@ -138,6 +149,15 @@ function stopPending(): void {
   sequence++;
   clearTimeout(refreshTimer);
   refreshTimer = undefined;
+  colorAnimation?.cancel();
+  colorAnimation = undefined;
+}
+
+function wheelPosition(hue: number, saturation: number): string {
+  // CSS conic gradients measure clockwise from the top.
+  const angle = hue * Math.PI / 180;
+  const radius = saturation * 50;
+  return `translate(${Math.sin(angle) * radius}%, ${-Math.cos(angle) * radius}%)`;
 }
 
 async function run(which: Tab, args: Record<string, unknown>): Promise<void> {
@@ -154,6 +174,27 @@ async function run(which: Tab, args: Record<string, unknown>): Promise<void> {
     if (outcome.isError || !data || typeof value !== "string") {
       error.value = outcome.text || "The generator returned no value.";
       return;
+    }
+    if (which === "color") {
+      const { hue, saturation, brightness } = data;
+      if (!/^#[0-9a-f]{6}$/i.test(value)
+        || typeof hue !== "number" || !(hue >= 0 && hue < 360)
+        || typeof saturation !== "number" || !(saturation >= 0 && saturation <= 1)
+        || typeof brightness !== "number" || !(brightness >= 0 && brightness <= 1)) {
+        error.value = "The generator returned an invalid color.";
+        return;
+      }
+      const target = wheelPosition(hue, saturation);
+      const steps = Array.from({ length: 4 }, () => wheelPosition(Math.random() * 360, Math.sqrt(Math.random())));
+      colorBrightness.value = brightness;
+      colorAnimation = colorMarker.value?.animate?.(
+        [colorPosition.value || wheelPosition(0, 0), ...steps, target].map(transform => ({ transform })),
+        { duration: 1100, easing: "cubic-bezier(.2, .7, .3, 1)" },
+      );
+      await colorAnimation?.finished;
+      if (mine !== sequence) return;
+      colorAnimation = undefined;
+      colorPosition.value = target;
     }
     const bits = typeof data.entropy_bits === "number" ? data.entropy_bits : null;
     const remaining = typeof data.seconds_remaining === "number" ? data.seconds_remaining : null;
@@ -177,6 +218,8 @@ function closeDrawer(): void {
   busy.value = false;
   error.value = "";
   options.totp.secret = "";
+  colorPosition.value = "";
+  colorBrightness.value = 1;
 }
 
 const leaving = ref<"drawer" | "page">();
@@ -254,25 +297,33 @@ onBeforeUnmount(() => {
     <RecordDrawer :open="!!selected" :title="selected?.label ?? 'Generator'" :note="blocked" @close="requestClose">
       <p class="drawer-intro">{{ selected?.description }}</p>
       <section class="output-card" aria-label="Generated value">
-        <h3>Generated value</h3>
+        <h3>{{ tab === 'color' ? 'Spectrum wheel' : 'Generated value' }}</h3>
+        <div v-if="tab === 'color'" class="color-wheel" :style="{ '--wheel-shade': 1 - colorBrightness }" aria-hidden="true">
+          <div ref="colorMarker" class="color-marker" :class="{ visible: busy || colorPosition }"
+            :style="{ transform: colorPosition || undefined }"><span /></div>
+        </div>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
         <template v-if="result">
-          <code class="output-value" :class="{ code: tab === 'totp' }" data-testid="generated-value">{{ displayValue }}</code>
-          <div class="output-actions">
-            <button type="button" class="pill-btn" :aria-pressed="revealed" aria-label="Reveal generated value" @click="revealed = !revealed">{{ revealed ? "Hide" : "Reveal" }}</button>
-            <CopyButton :key="result.value" :text="result.value" label="Copy value" />
+          <code v-if="tab !== 'color'" class="output-value" :class="{ code: tab === 'totp' }" data-testid="generated-value">{{ displayValue }}</code>
+          <div class="output-actions" :class="{ 'color-result': tab === 'color' }">
+            <template v-if="tab === 'color'">
+              <span class="color-swatch" :style="{ backgroundColor: result.value }" aria-hidden="true" />
+              <code class="output-value" data-testid="generated-value">{{ displayValue }}</code>
+            </template>
+            <button v-else type="button" class="pill-btn" :aria-pressed="revealed" aria-label="Reveal generated value" @click="revealed = !revealed">{{ revealed ? "Hide" : "Reveal" }}</button>
+            <CopyButton :key="result.value" :text="result.value" :label="tab === 'color' ? 'Copy hex color' : 'Copy value'" />
           </div>
           <div v-if="result.bits !== null" class="strength" role="meter" aria-label="Strength" :aria-valuenow="strength" aria-valuemin="0" :aria-valuemax="FULL_BITS" :aria-valuetext="Math.round(result.bits) + ' bits'">
             <span class="strength-track"><span :style="{ width: strength / FULL_BITS * 100 + '%' }" /></span>
             <span>{{ Math.round(result.bits) }} bits</span>
           </div>
           <p v-if="result.remaining !== null" class="result-meta">Changes in about {{ result.remaining }} s.</p>
-          <p v-if="result.detail" class="result-meta">{{ result.detail }}</p>
+          <p v-if="result.detail && tab !== 'color'" class="result-meta">{{ result.detail }}</p>
         </template>
         <p v-else-if="!error" class="result-meta">{{ busy ? 'Generating…' : 'Your generated value will appear here.' }}</p>
       </section>
-      <span class="sr-only" role="status">{{ busy ? 'Generating…' : result && !error ? 'Generated value ready.' : '' }}</span>
-      <form v-if="selected" :id="formId" class="options-body" @submit.prevent="generate">
+      <span class="sr-only" role="status">{{ busy ? 'Generating…' : result && !error ? (tab === 'color' ? 'Generated color ' + result.value : 'Generated value ready.') : '' }}</span>
+      <form v-if="selected" v-show="tab !== 'color'" :id="formId" class="options-body" @submit.prevent="generate">
         <h3>Options</h3>
         <template v-if="tab === 'password'">
           <label class="field">Length: {{ options.password.length }}
@@ -307,7 +358,7 @@ onBeforeUnmount(() => {
             <input v-model="options.totpSecret.account" type="text" />
           </label>
         </template>
-        <template v-else>
+        <template v-else-if="tab === 'totp'">
           <label class="field">Secret
             <input v-model="options.totp.secret" type="password" autocomplete="off" spellcheck="false" autofocus />
           </label>
@@ -372,6 +423,26 @@ onBeforeUnmount(() => {
 .output-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .output-actions :deep(button.copy) { gap: 6px; min-height: 36px; padding: 6px 10px; }
 .output-actions :deep(button.copy.idle)::after { content: "Copy"; }
+.color-wheel {
+  position: relative;
+  pointer-events: none;
+  justify-self: center;
+  width: min(100%, 320px);
+  aspect-ratio: 1;
+  margin: 8px;
+  border-radius: var(--radius-full);
+  background:
+    radial-gradient(circle closest-side, white, transparent),
+    conic-gradient(in srgb, red, yellow, lime, cyan, blue, magenta, red);
+  forced-color-adjust: none;
+}
+.color-wheel::before { content: ""; position: absolute; inset: 0; border-radius: var(--radius-full); background: black; opacity: var(--wheel-shade); }
+.color-marker { position: absolute; inset: 0; display: grid; place-items: center; visibility: hidden; }
+.color-marker.visible { visibility: visible; }
+.color-marker span { width: 20px; height: 20px; border: 2px solid white; border-radius: var(--radius-full); outline: 2px solid black; }
+.color-result { justify-content: center; }
+.color-result :deep(button.copy) { min-height: 44px; min-width: 44px; }
+.color-swatch { width: 24px; height: 24px; border: 1px solid var(--border); border-radius: var(--radius-md); forced-color-adjust: none; }
 .options-body { display: grid; gap: 10px; margin-top: 20px; }
 .storage-note { margin-top: 12px; }
 .field { display: grid; gap: 7px; font-size: .85rem; }

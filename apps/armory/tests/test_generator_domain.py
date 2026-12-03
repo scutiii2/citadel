@@ -1,5 +1,4 @@
-"""Tests for the generator capability's domain logic. Pure functions, no
-mocks; TOTP is checked against the RFC 6238 SHA1 test vectors."""
+"""Tests for the generator capability's domain logic, including RFC 6238 SHA1 vectors."""
 
 from __future__ import annotations
 
@@ -93,6 +92,18 @@ def test_pin_is_digits_of_requested_length():
     for _ in range(50):
         pin = domain.desk.generate_pin(8).pin
         assert len(pin) == 8 and pin.isdigit()
+
+
+@pytest.mark.parametrize(("rgb", "hsv"), [
+    (b"\x40\x80\x80", (180, 0.5, 128 / 255)),
+    (b"\xff\xff\xff", (0, 0, 1)),
+    (b"\x00\x00\x00", (0, 0, 0)),
+])
+def test_color_uses_the_same_rgb_for_hex_and_wheel(monkeypatch, rgb, hsv):
+    monkeypatch.setattr(domain.secrets, "token_bytes", lambda count: rgb[:count])
+    result = domain.desk.generate_color()
+    assert result.color == "#" + rgb.hex().upper()
+    assert (result.hue, result.saturation, result.brightness) == pytest.approx(hsv)
 
 
 @pytest.mark.parametrize("length", [3, 13])
