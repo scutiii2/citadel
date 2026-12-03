@@ -1,29 +1,47 @@
 <script setup lang="ts">
-import { RouterLink, RouterView } from "vue-router";
+import { computed, nextTick, ref } from "vue";
+import { RouterView, useRoute, useRouter } from "vue-router";
+import SegmentedControl from "../../components/ui/forms/SegmentedControl.vue";
+
+const sections = [
+  { value: "notes", label: "Notes" },
+  { value: "skills", label: "Skills" },
+] as const;
+type Section = (typeof sections)[number]["value"];
+const route = useRoute();
+const router = useRouter();
+const active = computed<Section>(() => route.name === "skills" ? "skills" : "notes");
+const inactive = computed<Section>(() => active.value === "notes" ? "skills" : "notes");
+const control = ref<HTMLElement>();
+
+async function selectSection(name: Section): Promise<void> {
+  if (name === active.value) return;
+  const restoreFocus = control.value?.contains(document.activeElement);
+  if (await router.push({ name })) return;
+  await nextTick();
+  if (restoreFocus) control.value?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+}
 </script>
 
 <template>
   <RouterView v-slot="{ Component }">
     <component :is="Component">
       <template #sections>
-        <nav class="section-links" aria-label="Brain sections">
-          <RouterLink :to="{ name: 'notes' }" class="chip">Notes</RouterLink>
-          <RouterLink :to="{ name: 'skills' }" class="chip">Skills</RouterLink>
-        </nav>
+        <div ref="control" class="sections">
+          <SegmentedControl
+            :model-value="active" :options="sections" mode="tabs" id-prefix="brain" aria-label="Brain sections"
+            @update:model-value="selectSection"
+          />
+        </div>
+        <div :id="'brain-panel-' + inactive" role="tabpanel" :aria-labelledby="'brain-tab-' + inactive" hidden />
       </template>
     </component>
   </RouterView>
 </template>
 
 <style scoped>
-.section-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.section-links a { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
-.section-links a.router-link-exact-active {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
-  color: var(--accent);
-}
+.sections :deep(button[role="tab"]) { min-width: 44px; min-height: 36px; }
 @media (max-width: 767px), (pointer: coarse) {
-  .section-links a { min-height: 44px; }
+  .sections :deep(button[role="tab"]) { min-height: 44px; }
 }
 </style>

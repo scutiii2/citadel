@@ -225,7 +225,10 @@ function review(skill: Skill, decision: "apply" | "dismiss"): void {
       <PanelHelp title="Skills">Review how-tos Ember proposes after solving a task. New skills and updates need your approval before Ember uses them.</PanelHelp>
     </template>
 
-    <div class="board pane-scroll" @contextmenu.prevent="menu = pointFromContext($event, filter)">
+    <div class="board pane-scroll"
+      :id="$slots.sections ? 'brain-panel-skills' : undefined" :role="$slots.sections ? 'tabpanel' : undefined"
+      :aria-labelledby="$slots.sections ? 'brain-tab-skills' : undefined" :tabindex="$slots.sections ? 0 : undefined"
+      @contextmenu.prevent="menu = pointFromContext($event, filter)">
       <div v-if="notice" class="board-inner notice" role="status">{{ notice }}</div>
       <StateMessage v-if="loading" kind="loading">Loading skills…</StateMessage>
       <StateMessage v-else-if="loadError" kind="error" @retry="load">Could not load skills: {{ loadError }}</StateMessage>
