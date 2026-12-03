@@ -1,4 +1,4 @@
-"""Per-account nav rail arrangement: page order, pinned pages, hidden pages.
+"""Per-account nav rail arrangement: page order, header and footer pins, hidden pages.
 
 Stored as one document per account in db_gateway (collection "nav_preferences", key the
 account uid). The service holds only ids and does not know which pages exist; it keeps the
@@ -22,6 +22,7 @@ class NavLayout:
     order: list[str] = field(default_factory=list)
     pinned: list[str] = field(default_factory=list)
     hidden: list[str] = field(default_factory=list)
+    footer: list[str] = field(default_factory=list)
 
 
 def _unique(ids: list[str]) -> list[str]:
@@ -29,13 +30,15 @@ def _unique(ids: list[str]) -> list[str]:
 
 
 def normalize(layout: NavLayout) -> NavLayout:
-    """Drops repeats; pinned and hidden may only name pages in the order, and a
-    page cannot be both (hiding wins, since a hidden page is not in the rail)."""
+    """Keep known ids unique. Hidden pages win, then header pins, then footer pins."""
     order = _unique(layout.order)
     known = set(order)
     hidden = [p for p in _unique(layout.hidden) if p in known]
-    pinned = [p for p in _unique(layout.pinned) if p in known and p not in hidden]
-    return NavLayout(order=order, pinned=pinned, hidden=hidden)
+    visible = known.difference(hidden)
+    pinned = [p for p in _unique(layout.pinned) if p in visible]
+    footer_candidates = visible.difference(pinned)
+    footer = [p for p in _unique(layout.footer) if p in footer_candidates]
+    return NavLayout(order=order, pinned=pinned, hidden=hidden, footer=footer)
 
 
 class NavPreferenceService:
@@ -47,12 +50,16 @@ class NavPreferenceService:
         doc = await self._store.get(COLLECTION, self._owner)
         if doc is None:
             return NavLayout()
-        return NavLayout(order=list(doc["order"]), pinned=list(doc["pinned"]), hidden=list(doc["hidden"]))
+        return NavLayout(
+            order=list(doc["order"]), pinned=list(doc["pinned"]), hidden=list(doc["hidden"]),
+            footer=list(doc.get("footer", [])),
+        )
 
     async def replace(self, layout: NavLayout) -> NavLayout:
         layout = normalize(layout)
         doc = {
             "owner": self._owner, "order": layout.order, "pinned": layout.pinned, "hidden": layout.hidden,
+            "footer": layout.footer,
             "updated_at": utcnow().isoformat(timespec="seconds"),
         }
         await self._store.put(COLLECTION, self._owner, doc)

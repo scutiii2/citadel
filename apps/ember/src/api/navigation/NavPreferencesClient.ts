@@ -1,12 +1,11 @@
 import { apiRequest } from "../http";
 
-/** How the account arranges its nav rail: page ids (route paths such as
- * "/agents") in order, the pinned ones and the hidden ones. Empty lists mean
- * the default arrangement. */
+/** Account sidebar order, header pins, footer pins and hidden pages by route. */
 export interface NavPrefs {
   order: string[];
   pinned: string[];
   hidden: string[];
+  footer?: string[];
 }
 
 /** ember_api's /api/nav-preferences routes (any logged-in account). */

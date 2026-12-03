@@ -50,7 +50,9 @@ test("lifts a sidebar item, animates its preview order, and saves on release", a
   const to = (await skills.boundingBox())!;
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();
+  await expect(notes).toHaveCSS("animation-duration", "1.5s");
   await expect(page.locator(".rail-drag-card")).toHaveCSS("animation-name", /^rail-shake(?:-|$)/);
+  await expect(skills).toHaveCSS("animation-name", /^rail-shake(?:-|$)/);
   await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2);
   await expect(skills).toHaveClass(/rail-reorder-move/);
   await expect(pages.locator("[data-rail-page]").first()).toHaveAttribute("href", "/skills");
@@ -60,5 +62,42 @@ test("lifts a sidebar item, animates its preview order, and saves on release", a
   await expect.poll(() => saved?.order.filter(path => path === "/skills" || path === "/notes")).toEqual(["/skills", "/notes"]);
   await expect(page.locator(".rail-drag")).toHaveCount(0);
   await expect(page).toHaveURL(/\/overview$/);
+  expect(state.unexpected).toEqual([]);
+});
+
+test("pins sidebar pages at either end and restores hidden pages from the plus button", async ({ page }) => {
+  const state = newState();
+  await installFakeApi(page, state);
+  let saved = { order: [], pinned: [], hidden: [], footer: [] };
+  await page.route("**/api/nav-preferences", async route => {
+    if (route.request().method() === "PUT") saved = route.request().postDataJSON();
+    await route.fulfill({ json: saved });
+  });
+  await page.goto("/overview");
+  const pages = page.getByRole("navigation", { name: "Pages", exact: true });
+  const notes = pages.getByRole("link", { name: "Notes", exact: true });
+  const skills = pages.getByRole("link", { name: "Skills", exact: true });
+  const actions = page.getByRole("menu", { name: "Sidebar page actions" });
+  const plus = pages.getByRole("button", { name: "Show hidden pages" });
+  await notes.click({ button: "right" });
+  await actions.getByRole("menuitem", { name: "Pin to footer" }).click();
+  await expect(pages.locator("[data-rail-page]").last()).toHaveAttribute("href", "/notes");
+  await expect.poll(() => saved.footer).toEqual(["/notes"]);
+  await skills.click({ button: "right" });
+  await actions.getByRole("menuitem", { name: "Pin to header" }).click();
+  await expect.poll(() => saved.pinned).toEqual(["/skills"]);
+
+  await skills.click({ button: "right" });
+  await actions.getByRole("menuitem", { name: "Hide", exact: true }).click();
+  await expect.poll(() => saved.hidden).toEqual(["/skills"]);
+  await page.reload();
+  await expect(skills).toHaveCount(0);
+  await expect(plus).toBeVisible();
+  expect((await plus.boundingBox())!.y).toBeLessThan((await notes.boundingBox())!.y);
+  await plus.click();
+  await page.getByRole("menu", { name: "Show hidden pages" }).getByRole("menuitem", { name: "Skills" }).click();
+  await expect(skills).toBeVisible();
+  await expect(plus).toHaveCount(0);
+  await expect.poll(() => saved.hidden).toEqual([]);
   expect(state.unexpected).toEqual([]);
 });

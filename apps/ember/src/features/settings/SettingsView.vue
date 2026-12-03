@@ -3,6 +3,7 @@ import { PageLayout } from "@citadel/ui";
 import { computed, onMounted, ref, useTemplateRef, watch } from "vue";
 import { useUnsavedGuard } from "../../composables/useUnsavedGuard";
 import { navPreferencesClient } from "../../api/navigation/NavPreferencesClient";
+import { canonicalNavPrefs } from "../../utils/navigation/pagePaths";
 import { ConfirmModal } from "@citadel/ui";
 import { DraftActions } from "@citadel/ui";
 import { PanelHelp } from "@citadel/ui";
@@ -228,7 +229,7 @@ const saved = computed(() => ({
   browserNotifications: chat.browserNotifications,
   liveTokens: chat.liveTokens, contextPanel: chat.contextPanel, contextAccuracy: chat.contextAccuracy,
   suggestions: auth.promptSuggestions, theme: theme.value,
-  sidebar: { order: [...navPrefs.prefs.order], pinned: [...navPrefs.prefs.pinned], hidden: [...navPrefs.prefs.hidden] },
+  sidebar: canonicalNavPrefs(navPrefs.prefs),
 }));
 const draft = ref(structuredClone(saved.value));
 const saving = ref(false);

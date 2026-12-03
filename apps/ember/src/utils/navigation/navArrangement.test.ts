@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { NavPrefs } from "../../api/navigation/NavPreferencesClient";
-import { arrange, dropPage, EMPTY_PREFS, isDefault, railPages, setHidden, setPinned } from "./navArrangement";
+import { arrange, dropPage, EMPTY_PREFS, isDefault, railPages, setHidden, setPinned, setPlacement } from "./navArrangement";
 
 const PAGES = ["/a", "/b", "/c", "/d"].map((to) => ({ to }));
 const ids = (list: { to: string }[]) => list.map((p) => p.to);
@@ -82,6 +82,15 @@ describe("dropPage", () => {
 });
 
 describe("setPinned", () => {
+  it("moves header pins to the footer and clears footer pins when hidden", () => {
+    const pinned = setPlacement(PAGES, prefs({ pinned: ["/a"], footer: ["/b"] }), "/a", "footer");
+    expect(pinned.pinned).toEqual([]);
+    expect(ids(railPages(PAGES, pinned).footer)).toEqual(["/b", "/a"]);
+    const dropped = dropPage(PAGES, pinned, "/c", "/b");
+    expect(dropped.footer).toEqual(["/b", "/c", "/a"]);
+    expect(setHidden(PAGES, dropped, "/a", true)).toMatchObject({ footer: ["/b", "/c"], hidden: ["/a"] });
+  });
+
   it("pins last among the pinned and shows the page", () => {
     const next = setPinned(PAGES, prefs({ pinned: ["/c"], hidden: ["/a"] }), "/a", true);
 

@@ -46,7 +46,7 @@ export const useNavPrefsStore = defineStore("navPrefs", () => {
       chain = Promise.resolve();
       if (id !== null) void load();
     },
-    { immediate: true },
+    { immediate: true, flush: "sync" },
   );
 
   /** Shows `next` now and saves it; resolves when the save has finished. */
@@ -57,6 +57,7 @@ export const useNavPrefsStore = defineStore("navPrefs", () => {
     prefs.value = next;
     error.value = "";
     chain = chain.then(async () => {
+      if (started !== generation) return;
       try {
         const saved = await navPreferencesClient.save(next);
         if (started === generation && mine === latest) prefs.value = canonicalNavPrefs(saved);
@@ -76,6 +77,7 @@ export const useNavPrefsStore = defineStore("navPrefs", () => {
     prefs.value = EMPTY_PREFS;
     error.value = "";
     chain = chain.then(async () => {
+      if (started !== generation) return;
       try {
         await navPreferencesClient.reset();
       } catch (err) {
