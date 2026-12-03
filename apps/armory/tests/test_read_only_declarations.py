@@ -18,7 +18,7 @@ CAPABILITIES = pathlib.Path(__file__).resolve().parents[1] / "src" / "capabiliti
 # capability id -> the tools that declare readOnlyHint
 READ_ONLY = {
     "files": {"tool_files_list", "tool_files_inspect", "tool_files_view"},
-    "gen": {"tool_gen_generateColor"},
+    "gen": {"tool_gen_generateColor", "tool_gen_pickItems"},
     "math": {"tool_math_solve", "tool_math_batch", "tool_math_continue", "tool_math_table", "tool_math_matrix", "tool_math_calculus"},
     "media": {"tool_media_probe", "tool_media_status", "tool_media_listFiles", "tool_media_packages"},
     "pdf": {"tool_pdf_inspect", "tool_pdf_listFiles"},
@@ -77,7 +77,7 @@ def test_the_pdf_write_tool_is_not_read_only(loaded):
 def test_mixed_capabilities_declare_only_their_read_tools(folder):
     source = (CAPABILITIES / folder / "tool.py").read_text(encoding="utf-8")
 
-    allowed = {"email": 1, "generator": 1}.get(folder, 0)
+    allowed = {"email": 1, "generator": 2}.get(folder, 0)
     assert source.count("readOnlyHint=True") == allowed, folder
 
 

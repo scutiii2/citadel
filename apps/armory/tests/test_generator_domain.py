@@ -60,6 +60,40 @@ def test_password_needs_a_character_class():
         domain.desk.generate_password(use_upper=False, use_lower=False, use_digits=False, use_symbols=False)
 
 
+def test_picker_weights_and_elimination_use_original_entry_indices(monkeypatch):
+    tickets = iter((2, 1, 0))
+    totals = []
+
+    def draw(total):
+        totals.append(total)
+        return next(tickets)
+
+    monkeypatch.setattr(domain.secrets, "randbelow", draw)
+    result = domain.desk.pick_items(["Same", "Other", "Same"], 3, weights=[1, 1, 4])
+    assert result.indices == [2, 1, 0]
+    assert result.chosen == ["Same", "Other", "Same"]
+    assert totals == [6, 2, 1]
+
+
+def test_picker_can_repeat_the_same_entry_without_elimination():
+    result = domain.desk.pick_items(["Only entry"], 3, eliminations=False)
+    assert result.indices == [0, 0, 0]
+    assert result.chosen == ["Only entry"] * 3
+
+
+@pytest.mark.parametrize(("pool", "rounds", "weights", "error"), [
+    ([], 1, None, "nonblank entries"),
+    (["  "], 1, None, "nonblank entries"),
+    (["A"], 0, None, "rounds"),
+    (["A"], 2, None, "eliminations"),
+    (["A"], 1, [], "weight"),
+    (["A"], 1, [0], "weight"),
+])
+def test_picker_rejects_invalid_draws(pool, rounds, weights, error):
+    with pytest.raises(ValueError, match=error):
+        domain.desk.pick_items(pool, rounds, weights=weights)
+
+
 def test_two_passwords_differ():
     assert domain.desk.generate_password().password != domain.desk.generate_password().password
 
