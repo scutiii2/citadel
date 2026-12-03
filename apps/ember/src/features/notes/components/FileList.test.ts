@@ -1,4 +1,4 @@
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
 import type { BrainFileRow, SearchHit } from "../api/BrainClient";
 import FileList from "./FileList.vue";
@@ -22,6 +22,19 @@ function mountList(props: Record<string, unknown> = {}) {
 const rowsOf = (w: ReturnType<typeof mountList>) => w.findAll("ul[aria-label='Files'] li");
 
 describe("FileList", () => {
+  it("opens actions for the right-clicked archived note and dispatches the selected action", async () => {
+    const w = mountList({ archived: true });
+    await w.get('[data-file-id="b"]').trigger("contextmenu", { button: 2, clientX: 20, clientY: 40 });
+    await flushPromises();
+    const menu = document.querySelector('[aria-label="Note actions"]')!;
+    expect(menu.textContent).toContain("Move to Notes");
+    expect(menu.querySelector('[data-id="pin"]')).toBeNull();
+    menu.querySelector<HTMLButtonElement>('[data-id="archive"]')!.click();
+    expect(w.emitted("action")).toEqual([["b", "archive"]]);
+    expect(w.emitted("select")).toBeUndefined();
+    w.unmount();
+  });
+
   it("lists the rows with legacy and actual tags and an agent mark", () => {
     const w = mountList();
     expect(rowsOf(w)).toHaveLength(2);

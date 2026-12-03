@@ -54,6 +54,17 @@ async function edit(title = "Skill 1") {
 }
 
 describe("SkillsView", () => {
+  it("targets the right-clicked skill and asks before deleting it", async () => {
+    await setup([skill(1, "active"), skill(2, "active")]);
+    await card("Skill 2").trigger("contextmenu", { button: 2, clientX: 20, clientY: 40 });
+    document.querySelector<HTMLButtonElement>('[aria-label="Skill actions"] [data-id="delete"]')!.click();
+    await flushPromises();
+    expect(client.remove).not.toHaveBeenCalled();
+    client.remove.mockResolvedValue(undefined);
+    await button("Delete skill").trigger("click");
+    expect(client.remove).toHaveBeenCalledWith(2);
+  });
+
   it("groups the current board, filters retired skills and searches titles and when-to-use text", async () => {
     await setup([skill(1, "proposed"), skill(2, "active", { successes: 2, when_to_use: "a service is offline" }), skill(3, "retired")]);
     expect(wrapper.get('section[aria-label="Waiting for approval"]').text()).toContain("Skill 1");

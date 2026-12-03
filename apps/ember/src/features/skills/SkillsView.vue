@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { ConfirmModal, PageLayout, PanelHelp, RecordDrawer, SelectableCard } from "@citadel/ui";
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, ref, shallowRef } from "vue";
 import { isApiStatus } from "../../api/http";
 import SearchField from "../../components/ui/lists/SearchField.vue";
+import PopupMenu from "../../components/ui/menus/PopupMenu.vue";
+import { pointFromContext, type MenuPoint } from "../../components/ui/menus/menuPoint";
+import type { MenuItem } from "../../components/ui/menus/menuTypes";
 import CharacterCount from "../../components/ui/status/CharacterCount.vue";
 import DangerZone from "../../components/ui/status/DangerZone.vue";
 import StateMessage from "../../components/ui/status/StateMessage.vue";
@@ -12,6 +15,7 @@ import { useUnsavedGuard } from "../../composables/useUnsavedGuard";
 import { NAV_PAGES } from "../../router/pages";
 import { errorMessage } from "../../utils/errors";
 import { matchesWords } from "../../utils/search";
+import MoreButton from "../chat/components/MoreButton.vue";
 import ShareDialog, { type ShareTarget } from "../sharing/components/ShareDialog.vue";
 import { SKILL_LIMITS, skillsClient, type Skill, type SkillStatus, type SkillText } from "./api/SkillsClient";
 import "@citadel/ui/infoPage.css";
@@ -34,6 +38,13 @@ const confirmDiscard = ref(false);
 const notice = ref("");
 const actionError = ref("");
 const pending = ref(false);
+const menu = shallowRef<(MenuPoint & { skillId: number; updateId?: string }) | null>(null);
+const menuItems = computed<MenuItem[]>(() => menu.value?.updateId ? [{ id: "open", label: "Review update" }] : [
+  { id: "open", label: "Open skill" },
+  { id: "edit", label: "Edit skill" },
+  { id: "share", label: "Share a copy…" },
+  { id: "delete", label: "Delete skill…", danger: true },
+]);
 const selected = computed(() => skills.value.find(skill => skill.id === selectedId.value));
 const proposal = computed(() => {
   const update = selected.value?.pending_update;
@@ -78,6 +89,32 @@ function open(skill: Skill, updateId?: string): void {
   selectedId.value = skill.id;
   reviewingId.value = updateId;
   actionError.value = "";
+}
+
+function openMenu(skill: Skill, point: MenuPoint, updateId?: string): void {
+  menu.value = { ...point, skillId: skill.id, updateId };
+}
+
+function closeMenu(): void {
+  menu.value?.trigger?.focus();
+  menu.value = null;
+}
+
+function choose(action: string): void {
+  const target = menu.value;
+  closeMenu();
+  const skill = skills.value.find(item => item.id === target?.skillId);
+  if (!skill || busy.value || dirty.value) return;
+  if (action === "open") open(skill, target?.updateId);
+  else if (action === "edit") {
+    open(skill);
+    void startEdit(skill);
+  } else if (action === "share") share(skill);
+  else if (action === "delete") askDelete(skill);
+}
+
+function share(skill: Skill): void {
+  shareTarget.value = { kind: "skill", skillId: skill.id, label: skill.title };
 }
 
 function requestClose(): void {
@@ -185,15 +222,20 @@ function review(skill: Skill, decision: "apply" | "dismiss"): void {
           </header>
           <ul class="skill-grid">
             <li v-for="skill in group.updates" :key="'update-' + skill.id" data-status="proposed">
-              <SelectableCard v-if="skill.pending_update" :aria-label="'Review update to ' + skill.title" @click="open(skill, skill.pending_update.id)">
+              <SelectableCard v-if="skill.pending_update" :aria-label="'Review update to ' + skill.title" @click="open(skill, skill.pending_update.id)"
+                @contextmenu.prevent="openMenu(skill, pointFromContext($event), skill.pending_update.id)">
                 <strong class="card-title">{{ skill.title }}</strong>
                 <span class="excerpt">{{ skill.pending_update.reason }}</span>
                 <span class="card-tag proposal-kind">Update to existing skill</span>
+                <template #actions>
+                  <MoreButton class="admin-icon" :label="'Actions for update to ' + skill.title" :expanded="menu?.skillId === skill.id && !!menu.updateId"
+                    @open="openMenu(skill, $event, skill.pending_update.id)" />
+                </template>
               </SelectableCard>
             </li>
             <li v-for="skill in group.cards" :key="skill.id" :data-status="group.status">
               <article :aria-label="skill.title">
-                <SelectableCard :aria-label="'Open ' + skill.title" @click="open(skill)">
+                <SelectableCard :aria-label="'Open ' + skill.title" @click="open(skill)" @contextmenu.prevent="openMenu(skill, pointFromContext($event))">
                   <strong class="card-title">{{ skill.title }}</strong>
                   <span class="excerpt">{{ skill.when_to_use }}</span>
                   <span v-if="skill.status === 'active'" class="outcomes">
@@ -202,6 +244,9 @@ function review(skill: Skill, decision: "apply" | "dismiss"): void {
                     <span v-if="skill.failing" class="warning"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20L12 3zm0 6v5m0 3v.5" /></svg>Often fails</span>
                   </span>
                   <span v-if="skill.status === 'proposed' || skill.tools" class="card-tag">{{ skill.status === 'proposed' ? "New skill" : skill.tools }}</span>
+                  <template #actions>
+                    <MoreButton class="admin-icon" :label="'Actions for ' + skill.title" :expanded="menu?.skillId === skill.id && !menu.updateId" @open="openMenu(skill, $event)" />
+                  </template>
                 </SelectableCard>
               </article>
             </li>
@@ -221,6 +266,7 @@ function review(skill: Skill, decision: "apply" | "dismiss"): void {
         </StateMessage>
       </div>
     </div>
+    <PopupMenu v-if="menu" :key="menu.updateId ?? menu.skillId" :items="menuItems" :x="menu.x" :y="menu.y" label="Skill actions" @select="choose" @close="closeMenu" />
 
     <RecordDrawer :open="!!selected" :title="proposal ? 'Review skill update' : selected?.title ?? 'Skill'"
       :editable="!proposal && !draft" :busy="busy" :fallback-focus="() => filter?.focus()"
@@ -261,7 +307,7 @@ function review(skill: Skill, decision: "apply" | "dismiss"): void {
           <section><h3>Tools</h3><p>{{ selected.tools || "None" }}</p></section>
           <details class="manage">
             <summary>Manage skill</summary>
-            <button type="button" class="link-btn" :disabled="busy" @click="shareTarget = { kind: 'skill', skillId: selected.id, label: selected.title }">Share a copy…</button>
+            <button type="button" class="link-btn" :disabled="busy" @click="share(selected)">Share a copy…</button>
             <DangerZone label="Danger zone">
               <button type="button" class="pill-btn danger" :aria-label="'Delete skill ' + selected.title" :disabled="busy" @click="askDelete(selected)">Delete skill</button>
             </DangerZone>
@@ -311,7 +357,7 @@ function review(skill: Skill, decision: "apply" | "dismiss"): void {
 .skill-grid li { min-width: 0; }
 [data-status="proposed"] { --card-background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
 [data-status="active"] { --card-background: color-mix(in srgb, var(--context-builtin-tools) 7%, var(--surface)); }
-.card-title { font-size: 1em; line-height: 1.35; }
+.card-title { padding-inline-end: 37px; font-size: 1em; line-height: 1.35; }
 .excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: clip; font-size: .9em; line-height: 1.55; }
 .outcomes { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 10px; color: var(--muted); font-size: .8em; font-variant-numeric: tabular-nums; }
 .outcomes span { display: inline-flex; align-items: center; gap: 3px; }

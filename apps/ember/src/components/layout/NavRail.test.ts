@@ -17,7 +17,7 @@ vi.mock("../../features/tickets/api/TicketsClient", () => ({ ticketsClient: { un
 vi.mock("../../api/auth/AuthClient", () => ({ authClient: { logout: vi.fn(() => Promise.resolve()) } }));
 vi.mock("../../api/navigation/SettingsClient", () => ({ settingsClient: { get: vi.fn(), pages: vi.fn() } }));
 vi.mock("../../api/navigation/NavPreferencesClient", () => ({
-  navPreferencesClient: { get: vi.fn(() => Promise.resolve({ order: [], pinned: [], hidden: [] })) },
+  navPreferencesClient: { get: vi.fn(() => Promise.resolve({ order: [], pinned: [], hidden: [] })), save: vi.fn(async (prefs: NavPrefs) => prefs) },
 }));
 
 const ACCOUNT: Account = {
@@ -73,6 +73,36 @@ beforeEach(() => {
 });
 
 describe("NavRail", () => {
+  it("saves a drag only after a three-second hold and suppresses the release click", async () => {
+    const { wrapper, router } = await setup(ACCOUNT);
+    const [notes, skills] = pageLinks(wrapper);
+    const originalHitTest = Object.getOwnPropertyDescriptor(document, "elementFromPoint");
+    Object.defineProperty(document, "elementFromPoint", { configurable: true, value: () => skills!.element });
+    vi.useFakeTimers();
+    try {
+      const pointer = { pointerId: 1, isPrimary: true, button: 0, clientX: 20, clientY: 30 };
+      await notes!.trigger("pointerdown", pointer);
+      await vi.advanceTimersByTimeAsync(2999);
+      window.dispatchEvent(new PointerEvent("pointerup", pointer));
+      expect(navPreferencesClient.save).not.toHaveBeenCalled();
+
+      await notes!.trigger("pointerdown", pointer);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(notes!.classes()).toContain("grabbed");
+      window.dispatchEvent(new PointerEvent("pointermove", pointer));
+      window.dispatchEvent(new PointerEvent("pointerup", pointer));
+      await notes!.trigger("click", { detail: 1 });
+      expect(router.currentRoute.value.path).not.toBe("/notes");
+      expect(navPreferencesClient.save).toHaveBeenCalledOnce();
+      expect(pageLinks(wrapper).slice(0, 2).map(link => link.attributes("href"))).toEqual(["/skills", "/notes"]);
+    } finally {
+      vi.useRealTimers();
+      if (originalHitTest) Object.defineProperty(document, "elementFromPoint", originalHitTest);
+      else Reflect.deleteProperty(document, "elementFromPoint");
+      wrapper.unmount();
+    }
+  });
+
   it("keeps Tickets selected while a deep link is open", async () => {
     const { wrapper, router } = await setup({ ...ACCOUNT, permissions: [...ACCOUNT.permissions, "tickets.create"] });
     await router.push("/tickets/7");
