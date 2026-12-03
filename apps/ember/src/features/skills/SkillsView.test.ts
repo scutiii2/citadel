@@ -1,10 +1,11 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../../api/http";
 import { skillsClient, type Skill } from "./api/SkillsClient";
 import SkillsView from "./SkillsView.vue";
 
 vi.mock("./api/SkillsClient", () => ({
-  skillsClient: { list: vi.fn(), setStatus: vi.fn(), update: vi.fn(), remove: vi.fn() },
+  skillsClient: { list: vi.fn(), setStatus: vi.fn(), update: vi.fn(), reviewUpdate: vi.fn(), remove: vi.fn() },
   SKILL_LIMITS: { title: 80, when_to_use: 300, steps: 1200, tools: 200 },
 }));
 vi.mock("../sharing/components/ShareDialog.vue", () => ({
@@ -16,6 +17,10 @@ const skill = (id: number, status: Skill["status"], extra: Partial<Skill> = {}):
   id, title: `Skill ${id}`, when_to_use: "an app is hung", steps: "stop it, then start it", tools: "tool_srv_stopApp",
   status, successes: 0, failures: 0, created_at: "2026-10-25T00:00:00Z", failing: false, ...extra,
 });
+const suggestion = {
+  id: "proposal", reason: "Add a verification step.", stale: false,
+  text: { title: "Skill 1", when_to_use: "an app is hung", steps: "restart it and verify health", tools: "tool_srv_stopApp" },
+};
 let wrapper: VueWrapper;
 const realShow = HTMLDialogElement.prototype.showModal;
 const realClose = HTMLDialogElement.prototype.close;
@@ -30,206 +35,165 @@ afterEach(() => {
   HTMLDialogElement.prototype.close = realClose;
 });
 async function setup(skills: Skill[]) {
-  client.list.mockResolvedValue(skills);
+  client.list.mockResolvedValueOnce(skills);
   wrapper = mount(SkillsView, { attachTo: document.body });
   await flushPromises();
-  return wrapper;
 }
-const button = (text: string) => wrapper.findAll("button").find((b) => b.text() === text)!;
+const button = (text: string) => wrapper.findAll("button").find(b => b.text() === text)!;
+const card = (title: string) => wrapper.get(`button[aria-label="Open ${title}"]`);
+const editor = () => wrapper.get('form[aria-label="Skill editor"]');
+const filter = () => wrapper.get('select[aria-label="Filter by status"]');
+const field = (label: string) => {
+  const caption = editor().findAll("label").find(item => item.text().startsWith(label))!;
+  const id = caption.attributes("for");
+  return id ? editor().get("#" + id) : caption.get("input");
+};
+async function edit(title = "Skill 1") {
+  await card(title).trigger("click");
+  await wrapper.get('button[aria-label="Edit"]').trigger("click");
+}
 
 describe("SkillsView", () => {
-  it("shares a saved skill", async () => {
-    await setup([skill(1, "active")]);
-    await wrapper.get('button[aria-label="Edit skill Skill 1"]').trigger("click");
-    expect(button("Share a copy…").attributes("disabled")).toBeUndefined();
-    expect(wrapper.find('[data-test="share-dialog"]').exists()).toBe(false);
-    await button("Share a copy…").trigger("click");
-    expect(wrapper.get('[data-test="share-dialog"]').text()).toBe("skill 1");
-  });
-
-  it("keeps Share off, with the reason, while the draft is unsaved", async () => {
-    await setup([skill(1, "active")]);
-    await wrapper.get('button[aria-label="Edit skill Skill 1"]').trigger("click");
-    await wrapper.get('textarea[aria-label="Title"]').setValue("Changed title");
-    expect(button("Share a copy…").attributes("disabled")).toBeDefined();
-    expect(wrapper.text()).toContain("Save your changes first.");
-  });
-
-  it("groups skills by status and says nothing is used before approval", async () => {
-    await setup([skill(1, "proposed"), skill(2, "active", { successes: 2 }), skill(3, "retired")]);
-    expect(wrapper.text()).toContain("Nothing here is used until you approve it");
+  it("groups the current board, filters retired skills and searches titles and when-to-use text", async () => {
+    await setup([skill(1, "proposed"), skill(2, "active", { successes: 2, when_to_use: "a service is offline" }), skill(3, "retired")]);
     expect(wrapper.get('section[aria-label="Waiting for approval"]').text()).toContain("Skill 1");
-    expect(wrapper.get('section[aria-label="Active"]').text()).toContain("Worked 2×, failed 0×");
+    expect(wrapper.get('section[aria-label="Active"]').text()).toContain("2 worked");
+    expect(wrapper.find('section[aria-label="Retired"]').exists()).toBe(false);
+
+    await filter().setValue("retired");
     expect(wrapper.get('section[aria-label="Retired"]').text()).toContain("Skill 3");
+    await filter().setValue("current");
+    const search = wrapper.get('input[aria-label="Search skills"]');
+    await search.setValue("offline");
+    expect(wrapper.findAll("article").map(item => item.attributes("aria-label"))).toEqual(["Skill 2"]);
+    await search.setValue("stop it");
+    expect(wrapper.text()).toContain("No skills match your search");
+    await button("Clear filters").trigger("click");
+    expect(wrapper.findAll("article")).toHaveLength(2);
   });
 
-  it("approves a proposal and moves it to Active", async () => {
+  it("keeps approval explicit and moves a proposed skill into Active", async () => {
     await setup([skill(1, "proposed")]);
     client.setStatus.mockResolvedValue(skill(1, "active"));
-    await button("Approve").trigger("click");
+    expect(client.setStatus).not.toHaveBeenCalled();
+    await card("Skill 1").trigger("click");
+    await button("Approve skill").trigger("click");
     await flushPromises();
     expect(client.setStatus).toHaveBeenCalledWith(1, "active");
     expect(wrapper.get('section[aria-label="Active"]').text()).toContain("Skill 1");
     expect(wrapper.text()).toContain("Skill approved.");
   });
 
-  it("rejects, retires and sends back with the right statuses", async () => {
-    await setup([skill(1, "proposed"), skill(2, "active"), skill(3, "retired")]);
+  it("rejects, retires and sends retired skills back for review", async () => {
+    await setup([skill(1, "proposed"), skill(2, "active")]);
     client.setStatus.mockImplementation(async (id, status) => skill(id, status));
-    await wrapper.get('button[aria-label="Edit skill Skill 1"]').trigger("click");
+    await card("Skill 1").trigger("click");
     await button("Reject").trigger("click");
     await flushPromises();
-    await wrapper.get('button[aria-label="Edit skill Skill 2"]').trigger("click");
-    await button("Retire").trigger("click");
+    await card("Skill 2").trigger("click");
+    await button("Retire skill").trigger("click");
     await flushPromises();
-    await wrapper.get('button[aria-label="Edit skill Skill 3"]').trigger("click");
-    const sendBack = button("Send back for review");
-    await sendBack.trigger("click");
+    await filter().setValue("retired");
+    await card("Skill 1").trigger("click");
+    await button("Send back for review").trigger("click");
     await flushPromises();
-    expect(client.setStatus.mock.calls).toEqual([[1, "retired"], [2, "retired"], [3, "proposed"]]);
+    expect(client.setStatus.mock.calls).toEqual([[1, "retired"], [2, "retired"], [1, "proposed"]]);
   });
 
-  it("asks before deleting and only then calls the API", async () => {
-    await setup([skill(1, "proposed")]);
-    await wrapper.get('button[aria-label="Edit skill Skill 1"]').trigger("click");
+  it("shares saved text from the drawer", async () => {
+    await setup([skill(1, "active")]);
+    await card("Skill 1").trigger("click");
+    await button("Share a copy…").trigger("click");
+    expect(wrapper.get('[data-test="share-dialog"]').text()).toBe("skill 1");
+  });
+
+  it("asks before deleting and allows retry after a refusal", async () => {
+    await setup([skill(1, "active")]);
+    client.remove.mockRejectedValueOnce(new Error("Skill storage is unavailable")).mockResolvedValueOnce(undefined);
+    await card("Skill 1").trigger("click");
     await wrapper.get('button[aria-label="Delete skill Skill 1"]').trigger("click");
+    const confirm = () => wrapper.get('dialog[aria-label="Delete this skill?"]');
     expect(client.remove).not.toHaveBeenCalled();
-    await wrapper.get('dialog[aria-label="Delete this skill?"] button.confirm').trigger("click");
+    await confirm().get("button.confirm").trigger("click");
+    await flushPromises();
+    expect(confirm().text()).toContain("unavailable");
+    await confirm().get("button.confirm").trigger("click");
     await flushPromises();
     expect(client.remove).toHaveBeenCalledWith(1);
-    expect(wrapper.text()).toContain("No skills yet.");
+    expect(wrapper.text()).toContain("No skills yet");
   });
 
-  it("flags a skill the server marks as failing and says Ember no longer gets it", async () => {
-    await setup([skill(1, "active", { successes: 1, failures: 3, failing: true }), skill(2, "active", { successes: 5, failures: 3 })]);
-    const flagged = wrapper.get('article[aria-label="Skill 1"]').text();
-    expect(flagged).toContain("Often fails");
-    await wrapper.get('button[aria-label="Edit skill Skill 1"]').trigger("click");
-    expect(wrapper.get('form[aria-label="Skill editor"]').text()).toContain("no longer offered this skill");
-    expect(wrapper.get('article[aria-label="Skill 2"]').text()).not.toContain("Often fails");
+  it("edits the skill in its drawer and moves focus to the title", async () => {
+    await setup([skill(1, "active", { successes: 1, failures: 3, failing: true })]);
+    expect(wrapper.get("article").text()).toContain("Often fails");
+    await edit();
+    expect(document.activeElement).toBe(field("Title").element);
+    expect((field("Steps").element as HTMLTextAreaElement).value).toBe("stop it, then start it");
+    expect(wrapper.text()).toContain("no longer offered this skill");
+    expect(button("Share a copy…")).toBeUndefined();
+
+    await field("Title").setValue("Reboot an app");
+    await field("Steps").setValue("restart it and verify health");
+    client.update.mockResolvedValue(skill(1, "active", { title: "Reboot an app", steps: "restart it and verify health" }));
+    await editor().trigger("submit");
+    await flushPromises();
+
+    expect(client.update).toHaveBeenCalledWith(1, {
+      title: "Reboot an app", when_to_use: "an app is hung", steps: "restart it and verify health", tools: "tool_srv_stopApp",
+    });
+    expect(wrapper.get("article").text()).not.toContain("Often fails");
+    expect(wrapper.text()).toContain("counts started over");
   });
 
-  describe("editing", () => {
-    const editor = () => wrapper.get('form[aria-label="Skill editor"]');
-    const field = (label: string) => editor().findAll("label").find((l) => l.text().startsWith(label))!.get("input, textarea");
-
-    it("opens the editor filled with the skill and saves the changed text, replacing the row", async () => {
-      await setup([skill(1, "active", { failures: 3, failing: true })]);
-      await wrapper.get('button[aria-label="Edit skill Skill 1"]').trigger("click");
-      expect((field("Title").element as HTMLInputElement).value).toBe("Skill 1");
-      expect((field("Steps").element as HTMLTextAreaElement).value).toBe("stop it, then start it");
-
-      await field("Title").setValue("Reboot an app");
-      await field("Steps").setValue("kill it, then launch it");
-      client.update.mockResolvedValue(skill(1, "active", { title: "Reboot an app", steps: "kill it, then launch it" }));
-      await editor().trigger("submit");
-      await flushPromises();
-
-      expect(client.update).toHaveBeenCalledWith(1, {
-        title: "Reboot an app", when_to_use: "an app is hung", steps: "kill it, then launch it", tools: "tool_srv_stopApp",
-      });
-      const card = wrapper.get('article[aria-label="Reboot an app"]').text();
-      expect(card).not.toContain("Often fails");
-      expect(wrapper.text()).toContain("counts started over");
-    });
-
-    it("will not save an empty required field", async () => {
-      await setup([skill(1, "proposed")]);
-      await wrapper.get('button[aria-label="Edit skill Skill 1"]').trigger("click");
-      await field("Steps").setValue("   ");
-      expect(editor().get("button[type=submit]").attributes("disabled")).toBeDefined();
-      await editor().trigger("submit");
-      expect(client.update).not.toHaveBeenCalled();
-    });
-
-    it("shows the server's reason and keeps the editor open when the save is refused", async () => {
-      await setup([skill(1, "proposed")]);
-      await wrapper.get('button[aria-label="Edit skill Skill 1"]').trigger("click");
-      client.update.mockRejectedValue(new Error("Another skill already has that title."));
-      await editor().trigger("submit");
-      await flushPromises();
-      expect(editor().text()).toContain("already has that title");
-      expect(wrapper.find('form[aria-label="Skill editor"]').exists()).toBe(true);
-    });
-
-    it("cancels without calling the API", async () => {
-      await setup([skill(1, "proposed")]);
-      await wrapper.get('button[aria-label="Edit skill Skill 1"]').trigger("click");
-      await editor().findAll("button").find((b) => b.text() === "Cancel")!.trigger("click");
-      expect(client.update).not.toHaveBeenCalled();
-      expect(wrapper.find('form[aria-label="Skill editor"]').exists()).toBe(false);
-    });
-  });
-
-  it("searches titles and when-to-use text without searching steps", async () => {
-    await setup([skill(1, "proposed", { title: "Restart the app" }), skill(2, "active", { when_to_use: "a service is offline" })]);
-    await wrapper.get('input[aria-label="Search skills"]').setValue("offline");
-    expect(wrapper.findAll("article").map((row) => row.attributes("aria-label"))).toEqual(["Skill 2"]);
-    await wrapper.get('input[aria-label="Search skills"]').setValue("stop it");
-    expect(wrapper.text()).toContain("No skills match your search.");
-    await wrapper.get('input[aria-label="Search skills"]').setValue("restart");
-    expect(wrapper.findAll("article").map((row) => row.attributes("aria-label"))).toEqual(["Restart the app"]);
-  });
-
-  it("keeps Approve inside the selected row without selecting it on approval", async () => {
+  it("guards drafts, empty fields and server refusals", async () => {
     await setup([skill(1, "proposed")]);
-    client.setStatus.mockResolvedValue(skill(1, "active"));
-    expect(wrapper.find('form[aria-label="Skill editor"]').exists()).toBe(false);
-    await button("Approve").trigger("click");
-    await flushPromises();
-    expect(wrapper.find('form[aria-label="Skill editor"]').exists()).toBe(false);
-    await wrapper.get('button[aria-label="Edit skill Skill 1"]').trigger("click");
-    expect(wrapper.get('button[aria-label="Edit skill Skill 1"]').attributes("aria-current")).toBe("true");
-    expect(wrapper.get('form[aria-label="Skill editor"]').text()).toContain("Steps");
-    expect(client.setStatus).toHaveBeenCalledTimes(1);
-  });
-
-  it("protects drafts when switching rows or cancelling the editor", async () => {
-    await setup([skill(1, "active"), skill(2, "active")]);
-    await wrapper.get('button[aria-label="Edit skill Skill 1"]').trigger("click");
-    await wrapper.get('textarea[aria-label="Title"]').setValue("Unsaved title");
-    await wrapper.get('button[aria-label="Edit skill Skill 2"]').trigger("click");
-    expect(wrapper.get('dialog[aria-label="Discard your changes?"]').attributes("open")).toBeDefined();
-    await wrapper.get('dialog[aria-label="Discard your changes?"] button.cancel').trigger("click");
-    expect((wrapper.get('textarea[aria-label="Title"]').element as HTMLTextAreaElement).value).toBe("Unsaved title");
-    await button("Cancel").trigger("click");
-    await wrapper.get('dialog[aria-label="Discard your changes?"] button.confirm').trigger("click");
-    await flushPromises();
-    expect(wrapper.find('form[aria-label="Skill editor"]').exists()).toBe(false);
+    await edit();
+    await field("Steps").setValue(" ");
+    expect(button("Save changes").attributes("disabled")).toBeDefined();
+    await editor().trigger("submit");
     expect(client.update).not.toHaveBeenCalled();
-  });
-
-  it("keeps the editor and confirmation available after a failed deletion", async () => {
-    await setup([skill(1, "active")]);
-    client.remove.mockRejectedValue(new Error("Skill storage is unavailable"));
-    await wrapper.get('button[aria-label="Edit skill Skill 1"]').trigger("click");
-    await wrapper.get('button[aria-label="Delete skill Skill 1"]').trigger("click");
-    await wrapper.get('dialog[aria-label="Delete this skill?"] button.confirm').trigger("click");
+    await field("Steps").setValue("A revised step");
+    client.update.mockRejectedValue(new Error("Another skill already has that title."));
+    await editor().trigger("submit");
     await flushPromises();
-    expect(wrapper.get('dialog[aria-label="Delete this skill?"]').text()).toContain("unavailable");
-    expect(wrapper.find('form[aria-label="Skill editor"]').exists()).toBe(true);
-    expect(wrapper.find('article[aria-label="Skill 1"]').exists()).toBe(true);
-  });
-
-  it("moves keyboard focus into the editor and back to its originating row", async () => {
-    await setup([skill(1, "active")]);
-    const row = wrapper.get('button[aria-label="Edit skill Skill 1"]');
-    (row.element as HTMLButtonElement).focus();
-    await row.trigger("click");
-    await flushPromises();
-    expect(document.activeElement).toBe(wrapper.get('textarea[aria-label="Title"]').element);
+    expect(wrapper.get('[role="alert"]').text()).toContain("already has that title");
     await button("Cancel").trigger("click");
-    await flushPromises();
-    expect(document.activeElement).toBe(row.element);
+    const confirm = wrapper.get('dialog[aria-label="Discard your changes?"]');
+    await confirm.get("button.cancel").trigger("click");
+    expect((field("Steps").element as HTMLTextAreaElement).value).toBe("A revised step");
+    await button("Cancel").trigger("click");
+    await confirm.get("button.confirm").trigger("click");
+    expect(wrapper.find('form[aria-label="Skill editor"]').exists()).toBe(false);
   });
 
-  it("shows an error and keeps the skill where it was when the update fails", async () => {
-    await setup([skill(1, "proposed")]);
-    client.setStatus.mockRejectedValue(new Error("Skill storage is unavailable"));
-    await button("Approve").trigger("click");
+  it("compares and applies a revision without creating another active card", async () => {
+    await setup([skill(1, "active", { pending_update: suggestion })]);
+    const review = wrapper.get('button[aria-label="Review update to Skill 1"]');
+    await review.trigger("click");
+    const dialog = wrapper.get('dialog[aria-label="Review skill update"]');
+    expect(dialog.text()).toContain("stop it, then start it");
+    expect(dialog.text()).toContain("restart it and verify health");
+    client.reviewUpdate.mockResolvedValue(skill(1, "active", { ...suggestion.text, pending_update: null }));
+    await button("Apply update").trigger("click");
     await flushPromises();
-    expect(wrapper.get('[role="alert"]').text()).toContain("unavailable");
-    expect(wrapper.get('section[aria-label="Waiting for approval"]').text()).toContain("Skill 1");
+    expect(client.reviewUpdate).toHaveBeenCalledWith(1, "proposal", "apply");
+    expect(wrapper.find('section[aria-label="Waiting for approval"]').exists()).toBe(false);
+    expect(wrapper.findAll('section[aria-label="Active"] article')).toHaveLength(1);
+  });
+
+  it("reloads a conflicted review and lets the user dismiss it", async () => {
+    const record = skill(1, "active", { pending_update: suggestion });
+    await setup([record]);
+    await wrapper.get('button[aria-label="Review update to Skill 1"]').trigger("click");
+    client.reviewUpdate.mockRejectedValueOnce(new ApiError(409, "The skill changed.")).mockResolvedValueOnce(skill(1, "active"));
+    client.list.mockResolvedValueOnce([{ ...record, steps: "My newer edit.", pending_update: { ...suggestion, stale: true } }]);
+    await button("Apply update").trigger("click");
+    await flushPromises();
+    expect(wrapper.get('[role="alert"]').text()).toContain("The skill changed.");
+    expect(button("Apply update").attributes("disabled")).toBeDefined();
+    await button("Dismiss update").trigger("click");
+    await flushPromises();
+    expect(client.reviewUpdate).toHaveBeenLastCalledWith(1, "proposal", "dismiss");
   });
 
   it("offers a retry when the list cannot load", async () => {

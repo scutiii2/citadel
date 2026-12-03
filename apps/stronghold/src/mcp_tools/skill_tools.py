@@ -29,8 +29,13 @@ class SkillTools:
         self._files = files
         self._global = global_brain
 
-    async def search(self, account: Account, query: str) -> dict[str, Any]:
+    async def search(self, account: Account, query: str, for_update: bool = False) -> dict[str, Any]:
         try:
+            if for_update:
+                found = await self._files.update_candidates(account.uid, query)
+                return {"ok": True, "candidates": [
+                    {"id": skill.id, "base_revision": skill.revision, **skill.text()} for skill in found
+                ]}
             found = await self._files.search(account.uid, query)
         except BrainError as error:
             return _refused(error)
@@ -55,8 +60,17 @@ class SkillTools:
     def _block(head: str, skill: Skill) -> str:
         return f"{head}\nWhen to use: {skill.when_to_use}\nSteps: {skill.steps}" + (f"\nTools: {skill.tools}" if skill.tools else "")
 
-    async def propose(self, account: Account, title: str, when_to_use: str, steps: str, tools: str) -> dict[str, Any]:
+    async def propose(self, account: Account, title: str, when_to_use: str, steps: str, tools: str,
+                      skill_id: int | None = None, base_revision: str = "", reason: str = "") -> dict[str, Any]:
         try:
+            if skill_id is not None:
+                added = await self._files.propose_update(account.uid, skill_id, base_revision, reason,
+                                                         title=title, when_to_use=when_to_use, steps=steps, tools=tools)
+                message = (f"Proposed an update to skill {skill_id}. It takes effect only after user approval."
+                           if added else f"No new update was needed for skill {skill_id}.")
+                return {"ok": True, "id": skill_id, "message": message}
+            if base_revision or reason:
+                raise BrainError(422, "An update needs a skill id.")
             skill, duplicate = await self._files.propose(account.uid, title, when_to_use, steps, tools)
         except BrainError as error:
             return _refused(error)

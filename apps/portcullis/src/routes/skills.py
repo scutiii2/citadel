@@ -33,3 +33,9 @@ async def set_skill_status(skill_id: SkillId, request: Request, account: Account
 async def skill(skill_id: SkillId, request: Request, account: Account = Depends(require_chat),
                 stronghold: StrongholdForwarder = Depends(get_stronghold)) -> Response:
     return await pass_on(request, stronghold, account, f"/skills/{skill_id}")
+
+
+@router.put("/{skill_id}/pending-update")
+async def review_skill_update(skill_id: SkillId, request: Request, account: Account = Depends(require_chat),
+                              stronghold: StrongholdForwarder = Depends(get_stronghold)) -> Response:
+    return await pass_on(request, stronghold, account, f"/skills/{skill_id}/pending-update")

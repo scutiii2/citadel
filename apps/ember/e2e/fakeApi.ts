@@ -51,6 +51,7 @@ export async function installFakeApi(page: Page, state: FakeState): Promise<void
         "/api/nav-preferences": { order: [], pinned: [], hidden: [] },
         "/api/settings": { force_tool_approval: false },
         "/api/settings/pages": { hidden: [] },
+        "/api/skills": [],
         "/api/usage/records": [],
         "/api/user-extensions": [],
         "/api/usage": { six_hour: { used: 10, limit: 0 }, weekly: { used: 100, limit: 0 }, report: USAGE_REPORT },
