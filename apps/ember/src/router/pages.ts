@@ -6,6 +6,7 @@
  * Overview (it is the wordmark on the rail) and the account's Profile page. */
 export const OVERVIEW_ICON = ["M3 3h7v9H3z", "M14 3h7v5h-7z", "M14 12h7v9h-7z", "M3 16h7v5H3z"];
 export const PROFILE_ICON = ["M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2", "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0z"];
+export const SKILLS_ICON = ["M12 3l1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2z", "M19 16l.7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7z"];
 
 export interface NavPage {
   to: string;
@@ -35,17 +36,10 @@ export const NAV_PAGES: NavPage[] = [
   },
   { to: "/usage", label: "Usage", icon: ["M3 3v16a2 2 0 0 0 2 2h16", "M18 17V9", "M13 17V5", "M8 17v-3"], description: "Token usage and limits.", permission: "chat.use" },
   {
-    to: "/notes",
-    label: "Notes",
-    icon: ["M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z", "M14 2v6h6", "M16 13H8", "M16 17H8", "M10 9H8"],
-    description: "Your long-term memory: files you and your agents keep, in folders.",
-    permission: "chat.use",
-  },
-  {
-    to: "/skills",
-    label: "Skills",
-    icon: ["M12 3l1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2z", "M19 16l.7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7z"],
-    description: "Review the how-tos Ember proposed. Nothing is used until you approve it.",
+    to: "/brain",
+    label: "Brain",
+    icon: ["M12 5v16", "M12 5C9 3 6 3 3 4v15c3-1 6-1 9 2 3-3 6-3 9-2V4c-3-1-6-1-9 1Z", "M6 8h3m-3 4h3m6-4h3m-3 4h3"],
+    description: "Your personal notes and the skills Ember learns for you.",
     permission: "chat.use",
   },
   {

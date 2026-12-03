@@ -5,6 +5,20 @@
 /* Existing pages opt into body decorations with .info-content.
    PageLayout supplies .info-page geometry to every view. */
 
+.record-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr));
+  align-items: start;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.record-card-grid > li { min-width: 0; }
+@media (max-width: 767px) {
+  .record-card-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 192px), 1fr)); }
+}
+
 .info-page {
   flex: 1;
   min-height: 0;

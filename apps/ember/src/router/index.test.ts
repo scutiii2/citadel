@@ -301,6 +301,21 @@ it("does not expose personal Usage to a usage observer without chat permission",
   expect(router.currentRoute.value.name).toBe("no-access");
 });
 
+describe("Brain", () => {
+  it.each([["/notes", "/brain"], ["/skills", "/brain/skills"]])("redirects %s bookmarks to %s", async (old, current) => {
+    me.mockResolvedValue(ACCOUNT);
+    await router.push(old + "?source=bookmark#saved");
+    expect(router.currentRoute.value.fullPath).toBe(current + "?source=bookmark#saved");
+    expect(router.currentRoute.value.meta.permission).toBe("chat.use");
+  });
+
+  it("requires chat access for the Skills section", async () => {
+    me.mockResolvedValue({ ...ACCOUNT, permissions: ["files.download"] });
+    await router.push("/brain/skills");
+    expect(router.currentRoute.value.name).toBe("no-access");
+  });
+});
+
 describe("pages hidden by the administrator", () => {
   const has = () => true;
   const ids = (hidden: string[]) => visiblePages(has, hidden).map((p) => p.to);

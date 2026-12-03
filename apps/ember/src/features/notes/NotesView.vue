@@ -481,7 +481,8 @@ watch(() => auth.account?.id, () => {
 </script>
 
 <template>
-  <PageLayout class="notes info-content" :class="{ 'search-open': compactSearch }" title="Notes" wide fill>
+  <PageLayout class="notes info-content" :class="{ 'search-open': compactSearch }" :title="$slots.sections ? 'Brain' : 'Notes'" wide fill>
+    <template v-if="$slots.sections" #toolbar><slot name="sections" /></template>
     <template #actions>
       <div class="scope">
         <button type="button" class="chip archive-toggle" :aria-pressed="archive" @click="switchArchive">

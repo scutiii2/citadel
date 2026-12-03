@@ -87,9 +87,9 @@ describe("GlobalFiles", () => {
   });
 
   it("shows New file only to a writer", async () => {
-    expect((await mountIt(false)).text()).not.toContain("New file");
+    expect((await mountIt(false)).find('button[aria-label="New file"]').exists()).toBe(false);
     wrapper?.unmount();
-    expect((await mountIt(true)).text()).toContain("New file");
+    expect((await mountIt(true)).find('button[aria-label="New file"]').exists()).toBe(true);
   });
 
   it("opens the dialog on a row click and reloads with a note after it is done", async () => {
