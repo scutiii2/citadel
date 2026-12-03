@@ -53,10 +53,9 @@ const reverting = ref(false);
 const formError = ref("");
 const notice = ref("");
 const query = ref("");
-const compactSearch = ref(false);
-const searchTrigger = ref<HTMLButtonElement | null>(null);
+const filtersOpen = ref(false);
 const archive = ref(false);
-const tagFilter = ref("");
+const selectedTags = ref<string[]>([]);
 const history = ref<NoteVersion[] | null>(null);
 const historyOpen = ref(false);
 const historyBusy = ref(false);
@@ -130,33 +129,34 @@ const knownTags = computed(() => {
 });
 
 const inScope = (file: { archived?: boolean }) => !!file.archived === archive.value;
-const boardFiles = computed(() => store.files.filter(inScope));
-const boardTags = computed(() => [...new Set(boardFiles.value.flatMap(noteTags))].sort());
+const boardTags = computed(() => [...new Set(store.files.flatMap(noteTags))].sort());
 const shown = computed(() => (store.hits ?? store.files)
-  .filter((file) => inScope(file) && (!tagFilter.value || noteTags(file).includes(tagFilter.value))));
+  .filter((file) => inScope(file) && (!selectedTags.value.length || noteTags(file).some(tag => selectedTags.value.includes(tag)))));
 
 function switchArchive(): void {
-  tagFilter.value = "";
   archive.value = !archive.value;
 }
 
-async function setCompactSearch(open: boolean): Promise<void> {
-  compactSearch.value = open;
-  if (!open) query.value = "";
-  await nextTick();
-  if (open) document.getElementById("notes-query")?.focus();
-  else searchTrigger.value?.focus();
+function toggleTag(tag: string): void {
+  selectedTags.value = selectedTags.value.includes(tag)
+    ? selectedTags.value.filter(value => value !== tag)
+    : [...selectedTags.value, tag];
 }
 
 function clearFilters(): void {
+  selectedTags.value = [];
+  archive.value = false;
+}
+
+function clearSearch(): void {
   query.value = "";
-  tagFilter.value = "";
+  clearFilters();
 }
 
 function refreshSearch(): void {
   if (!query.value.trim() || !auth.account) return;
   clearTimeout(timer);
-  void store.search(query.value, { archived: archive.value, tag: tagFilter.value });
+  void store.search(query.value, { archived: archive.value, tags: selectedTags.value });
 }
 
 function formatBytes(bytes: number): string {
@@ -176,7 +176,7 @@ const drawerTitle = computed(() => selected.value === NEW ? "New note" : opened.
 
 // Search waits for a pause in typing; an empty box shows the list again.
 let timer: ReturnType<typeof setTimeout> | undefined;
-watch([query, archive, tagFilter], ([value]) => {
+watch([query, archive, selectedTags], ([value]) => {
   clearTimeout(timer);
   store.clearSearch();
   if (value.trim() && auth.account) timer = setTimeout(refreshSearch, 300);
@@ -216,7 +216,7 @@ async function show(target: string | null): Promise<void> {
   openError.value = "";
   opening.value = false;
   resetHistory();
-  fillEditor(null, target === NEW && tagFilter.value ? [tagFilter.value] : []);
+  fillEditor(null, target === NEW ? selectedTags.value : []);
   if (target !== null && target !== NEW) {
     opening.value = true;
     try {
@@ -320,7 +320,7 @@ async function moveNote(): Promise<void> {
     if (run !== openRun) return;
     saving.value = false;
     void show(null);
-    if (tagFilter.value && !boardTags.value.includes(tagFilter.value)) tagFilter.value = "";
+    selectedTags.value = selectedTags.value.filter(tag => boardTags.value.includes(tag));
     refreshSearch();
     notice.value = archived ? "Note archived." : "Moved back to Notes.";
   } catch (err) {
@@ -362,7 +362,7 @@ async function save(): Promise<void> {
     if (id === NEW) {
       archive.value = false;
       query.value = "";
-      if (!form.tags.includes(tagFilter.value)) tagFilter.value = "";
+      selectedTags.value = selectedTags.value.filter(tag => form.tags.includes(tag));
     } else refreshSearch();
     void show(null);
     notice.value = "Saved.";
@@ -469,9 +469,9 @@ function resetPage(): void {
   suggesting.value = false;
   answerLeave(false);
   query.value = "";
-  tagFilter.value = "";
+  selectedTags.value = [];
   archive.value = false;
-  compactSearch.value = false;
+  filtersOpen.value = false;
   resetHistory();
   fillEditor(null);
 }
@@ -483,54 +483,45 @@ watch(() => auth.account?.id, () => {
 </script>
 
 <template>
-  <PageLayout class="notes info-content" :class="{ 'search-open': compactSearch }" :title="inBrain ? 'Brain' : 'Notes'" wide fill>
+  <PageLayout class="notes info-content" :class="{ 'in-brain': inBrain }" :title="inBrain ? 'Brain' : 'Notes'" wide fill>
     <template #actions>
-      <div class="scope">
-        <button type="button" class="chip archive-toggle" :aria-pressed="archive" @click="switchArchive">
-          <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16v13H4zM3 3h18v5H3zM10 12h4" /></svg>
-          <span>Archive</span>
+      <Teleport defer to="#brain-actions" :disabled="!inBrain">
+        <PanelHelp title="Notes">
+          <p>Search your notes or narrow them by tags. Open Archive to find notes moved off the board.</p>
+          <p>Pins are saved on this device for this account.</p>
+        </PanelHelp>
+        <button ref="newFileButton" type="button" class="admin-icon accent notes-add" aria-label="New note" title="New note"
+          :disabled="busy || store.status !== 'ready'" @click="startNew">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
         </button>
-        <select v-model="tagFilter" aria-label="Filter by tag" class="tag-filter">
-          <option value="">All tags</option>
-          <option v-for="tag in boardTags" :key="tag">{{ tag }}</option>
-        </select>
-      </div>
-      <button ref="searchTrigger" type="button" class="admin-icon compact-search" aria-label="Search notes" @click="setCompactSearch(true)">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" /></svg>
-      </button>
-      <SearchField id="notes-query" v-model="query" class="notes-search" label="Search notes" placeholder="Search…" maxlength="200"
-        @keydown.escape="compactSearch && setCompactSearch(false)" />
-      <button v-if="compactSearch" type="button" class="admin-icon close-search" aria-label="Close search" @click="setCompactSearch(false)">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
-      </button>
-      <PanelHelp title="Notes">
-        <p>Search and filter your notes by tag. Open Archive to find notes moved off the board.</p>
-        <p>Pins are saved on this device for this account.</p>
-        <button v-if="proposals.items.length" type="button" class="chip compact-suggestions" :disabled="busy" @click="suggesting = true">
-          Suggestions ({{ proposals.items.length }})
+        <button type="button" class="admin-icon brain-filter-button" :class="{ 'has-filters': archive || selectedTags.length }"
+          aria-label="Note filters" title="Note filters" :aria-expanded="filtersOpen" aria-controls="note-filters" @click="filtersOpen = !filtersOpen">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10m-7 6h4" /></svg>
         </button>
-      </PanelHelp>
-      <button v-if="proposals.items.length > 0" type="button" class="admin-icon suggestions-btn"
-        :aria-label="'Suggestions (' + proposals.items.length + ')'" :title="'Suggestions (' + proposals.items.length + ')'"
-        :disabled="busy" @click="suggesting = true">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6m-5 4h4M8 14a6 6 0 1 1 8 0c-.7.6-1.4-1.4-1.4 2H9c0-.6-.3-1.4-1-2Z" /></svg>
-        <span class="suggestions-count" aria-hidden="true">{{ proposals.items.length }}</span>
-      </button>
-      <button ref="newFileButton" type="button" class="admin-icon accent" aria-label="New note" title="New note"
-        :disabled="busy || store.status !== 'ready'" @click="startNew">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-      </button>
+        <SearchField id="notes-query" v-model="query" class="notes-search" label="Search notes" placeholder="Search…" maxlength="200" />
+      </Teleport>
     </template>
 
     <div class="board pane-scroll"
       :id="inBrain ? 'brain-panel-notes' : undefined" :role="inBrain ? 'tabpanel' : undefined"
       :aria-labelledby="inBrain ? 'brain-tab-notes' : undefined" :tabindex="inBrain ? 0 : undefined"
       @contextmenu.prevent="boardMenu = pointFromContext($event, newFileButton)">
+      <div v-show="filtersOpen" id="note-filters" class="brain-filters" role="group" aria-label="Note filters">
+        <button type="button" class="chip archive-toggle" :aria-pressed="archive" @click="switchArchive">
+          <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16v13H4zM3 3h18v5H3zM10 12h4" /></svg>
+          Archive
+        </button>
+        <button v-for="tag in boardTags" :key="tag" type="button" class="chip" :aria-pressed="selectedTags.includes(tag)" @click="toggleTag(tag)">{{ tag }}</button>
+        <button type="button" class="pill-btn ghost" :disabled="!archive && !selectedTags.length" @click="clearFilters">Clear</button>
+      </div>
       <div class="board-status">
         <p v-if="quotaText" class="quota" :class="quotaLevel" data-test="quota">
           <svg v-if="quotaLevel" class="line-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2l6.5 11.5h-13zM8 6.5v3M8 11.5v.5" /></svg>
           {{ quotaText }}<template v-if="quotaLevel === 'full'"> · full</template><template v-else-if="quotaLevel === 'near'"> · nearly full</template>
         </p>
+        <button v-if="proposals.items.length" type="button" class="chip note-suggestions"
+          :aria-label="'Suggestions (' + proposals.items.length + ')'"
+          :disabled="busy" @click="suggesting = true">Suggestions ({{ proposals.items.length }})</button>
         <p v-if="store.summary?.skipped" class="muted note" role="status">
           {{ store.summary.skipped }} {{ store.summary.skipped === 1 ? "file" : "files" }} in your brain folder could not be read and {{ store.summary.skipped === 1 ? "is" : "are" }} not shown.
         </p>
@@ -550,8 +541,8 @@ watch(() => auth.account?.id, () => {
         </StateMessage>
       </div>
       <FileList v-else class="board-files" :rows="shown" :pinned="pinned" :is-search="!!query.trim()"
-        :archived="archive" :filtered="!!tagFilter" :search-busy="store.searching" :search-error="store.searchError"
-        @select="go" @pin="togglePin" @action="runNoteAction" @clear-search="clearFilters" />
+        :archived="archive" :filtered="!!selectedTags.length" :search-busy="store.searching" :search-error="store.searchError"
+        @select="go" @pin="togglePin" @action="runNoteAction" @clear-search="clearSearch" />
     </div>
     <PopupMenu v-if="boardMenu" :x="boardMenu.x" :y="boardMenu.y" label="Notes actions"
       :items="[{ id: 'new', label: 'New note', disabled: busy || store.status !== 'ready' }, { id: 'archive', label: archive ? 'Show Notes' : 'Show Archive' }]"
@@ -653,15 +644,12 @@ watch(() => auth.account?.id, () => {
 <style scoped>
 .notes :deep(.page-head) { align-items: center; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
 .notes :deep(.page-actions) { flex: 1; flex-wrap: nowrap; min-width: 0; }
-.scope { display: flex; align-items: center; flex: none; gap: 8px; }
 .archive-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; }
 .archive-toggle svg { width: 15px; height: 15px; }
-.archive-toggle[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 9%, var(--bg)); color: var(--accent); }
-.tag-filter { width: auto; max-width: 125px; min-height: 36px; }
-.compact-search, .close-search, .compact-suggestions { display: none; }
-.notes-search { flex: 0 1 280px; min-width: 80px; margin-inline-start: auto; }
-.suggestions-count { position: absolute; inset-block-start: 0; inset-inline-end: 0; min-width: 1.2em; border-radius: var(--radius-full); color: var(--accent-contrast); background: var(--accent); font-size: .7em; }
+.notes-search { flex: 0 1 280px; min-width: 0; }
 .board { display: flex; flex-direction: column; min-height: 0; flex: 1; padding: 0 6px 24px; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; }
+.notes.in-brain :deep(.page-head) { display: none; }
+.note-suggestions { margin-bottom: 12px; }
 .board-files { width: 100%; }
 .board-status { width: 100%; max-width: 1120px; margin-inline: auto; }
 .first-note { display: grid; flex: 1 0 auto; align-content: center; justify-items: center; gap: 20px; padding: 24px 12px; text-align: center; }
@@ -694,27 +682,8 @@ watch(() => auth.account?.id, () => {
   .notes :deep(.page-head) { flex-direction: row; gap: 0; }
   .notes :deep(.page-head-copy) { position: absolute; width: 1px; height: 1px; overflow: clip; clip-path: inset(50%); white-space: nowrap; }
   .notes :deep(.page-actions) { gap: 4px; }
-  .scope { gap: 4px; }
-  .archive-toggle { min-height: 44px; padding-inline: 7px; }
-  .archive-toggle svg { display: none; }
-  .tag-filter { max-width: 80px; min-height: 44px; padding-inline: 4px; }
   .notes-search { flex: 1; min-width: 0; gap: 4px; padding-inline: 6px; }
   .notes :deep(.board button:not(.card-body)), .conflict-actions button,
   .notes :deep(.record-drawer [role="option"]) { min-width: 44px; min-height: 44px; }
-}
-@media (max-width: 420px) {
-  .notes:not(.search-open) .notes-search,
-  .notes.search-open .scope,
-  .notes.search-open :deep(.page-actions > .admin-icon:not(.close-search)) { display: none; }
-  .notes:not(.search-open) .compact-search,
-  .notes.search-open .close-search { display: grid; }
-  .compact-search { margin-inline-start: auto; }
-  .archive-toggle { width: 44px; justify-content: center; }
-  .archive-toggle svg { display: block; }
-  .archive-toggle span { position: absolute; width: 1px; height: 1px; overflow: clip; clip-path: inset(50%); }
-}
-@media (max-width: 359px) {
-  .notes .suggestions-btn { display: none; }
-  .compact-suggestions { display: inline-flex; min-height: 44px; }
 }
 </style>

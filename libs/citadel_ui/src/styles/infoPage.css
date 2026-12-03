@@ -15,8 +15,18 @@
   list-style: none;
 }
 .record-card-grid > li { min-width: 0; }
+.brain-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.info-content .brain-filters .chip[aria-pressed="true"],
+.brain-filter-button[aria-expanded="true"], .brain-filter-button.has-filters {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+}
 @media (max-width: 767px) {
   .record-card-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 192px), 1fr)); }
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .brain-filters button { min-height: 44px; }
 }
 
 .info-page {

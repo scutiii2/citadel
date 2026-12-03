@@ -42,7 +42,8 @@ async function setup(skills: Skill[]) {
 const button = (text: string) => wrapper.findAll("button").find(b => b.text() === text)!;
 const card = (title: string) => wrapper.get(`button[aria-label="Open ${title}"]`);
 const editor = () => wrapper.get('form[aria-label="Skill editor"]');
-const filter = () => wrapper.get('select[aria-label="Filter by status"]');
+const filter = () => wrapper.get('button[aria-label="Skill filters"]');
+const state = (label: string) => wrapper.get("#skill-filters").findAll("button").find(b => b.text().startsWith(label + " ("))!;
 const field = (label: string) => {
   const caption = editor().findAll("label").find(item => item.text().startsWith(label))!;
   const id = caption.attributes("for");
@@ -65,22 +66,27 @@ describe("SkillsView", () => {
     expect(client.remove).toHaveBeenCalledWith(2);
   });
 
-  it("groups the current board, filters retired skills and searches titles and when-to-use text", async () => {
+  it("selects all states by default, filters with pills, and resets states independently of search", async () => {
     await setup([skill(1, "proposed"), skill(2, "active", { successes: 2, when_to_use: "a service is offline" }), skill(3, "retired")]);
     expect(wrapper.get('section[aria-label="Waiting for approval"]').text()).toContain("Skill 1");
     expect(wrapper.get('section[aria-label="Active"]').text()).toContain("2 worked");
-    expect(wrapper.find('section[aria-label="Retired"]').exists()).toBe(false);
-
-    await filter().setValue("retired");
     expect(wrapper.get('section[aria-label="Retired"]').text()).toContain("Skill 3");
-    await filter().setValue("current");
+    expect(filter().attributes("aria-expanded")).toBe("false");
+
+    await filter().trigger("click");
+    await state("Waiting for approval").trigger("click");
+    await state("Active").trigger("click");
+    expect(wrapper.get('section[aria-label="Retired"]').text()).toContain("Skill 3");
+    expect(wrapper.findAll("article")).toHaveLength(1);
+    await button("Reset").trigger("click");
+    expect(wrapper.findAll("article")).toHaveLength(3);
     const search = wrapper.get('input[aria-label="Search skills"]');
     await search.setValue("offline");
     expect(wrapper.findAll("article").map(item => item.attributes("aria-label"))).toEqual(["Skill 2"]);
     await search.setValue("stop it");
     expect(wrapper.text()).toContain("No skills match your search");
     await button("Clear filters").trigger("click");
-    expect(wrapper.findAll("article")).toHaveLength(2);
+    expect(wrapper.findAll("article")).toHaveLength(3);
   });
 
   it("keeps approval explicit and moves a proposed skill into Active", async () => {
@@ -104,7 +110,6 @@ describe("SkillsView", () => {
     await card("Skill 2").trigger("click");
     await button("Retire skill").trigger("click");
     await flushPromises();
-    await filter().setValue("retired");
     await card("Skill 1").trigger("click");
     await button("Send back for review").trigger("click");
     await flushPromises();

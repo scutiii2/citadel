@@ -25,12 +25,14 @@ async function selectSection(name: Section): Promise<void> {
 
 <template>
   <div class="brain">
-    <div ref="control" class="sections page-column page-column-wide">
+    <header ref="control" class="brain-header page-column page-column-wide">
+      <h2 class="sr-only">Brain</h2>
       <SegmentedControl
         :model-value="active" :options="sections" mode="tabs" id-prefix="brain" aria-label="Brain sections"
         @update:model-value="selectSection"
       />
-    </div>
+      <div id="brain-actions" class="brain-actions" />
+    </header>
     <div :id="'brain-panel-' + inactive" role="tabpanel" :aria-labelledby="'brain-tab-' + inactive" hidden />
     <RouterView v-slot="{ Component }">
       <component :is="Component" in-brain />
@@ -40,10 +42,20 @@ async function selectSection(name: Section): Promise<void> {
 
 <style scoped>
 .brain { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
-.sections { flex-shrink: 0; padding-block: 16px 0; }
-.sections :deep(button[role="tab"]) { min-width: 44px; min-height: 36px; }
-@media (max-width: 767px) { .sections { padding: 12px 12px 0; } }
+.brain-header { display: flex; flex-shrink: 0; align-items: center; gap: 12px; padding-block: 16px 12px; border-bottom: 1px solid var(--border); }
+.brain-header :deep(.segmented-control) { flex: none; }
+.brain-actions { display: flex; flex: 1; min-width: 0; align-items: center; justify-content: flex-end; gap: 8px; }
+.brain-header :deep(button[role="tab"]) { min-width: 44px; min-height: 36px; }
+@media (max-width: 767px) {
+  .brain-header { gap: 6px; padding: 12px; }
+  .brain-actions { gap: 4px; }
+  .brain-actions :deep(.admin-icon) { flex: 0 0 44px; min-height: 44px; }
+  .brain-actions :deep(.search-field) { flex: 1 1 280px; padding-inline: 6px; }
+}
+@media (max-width: 420px) {
+  .brain-actions :deep(.search-field svg) { display: none; }
+}
 @media (max-width: 767px), (pointer: coarse) {
-  .sections :deep(button[role="tab"]) { min-height: 44px; }
+  .brain-header :deep(button[role="tab"]) { min-height: 44px; }
 }
 </style>

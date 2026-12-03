@@ -49,7 +49,7 @@ export const useBrainStore = defineStore("brain", () => {
     }
   }
 
-  async function search(query: string, scope?: { archived: boolean; tag: string }): Promise<void> {
+  async function search(query: string, scope?: { archived: boolean; tags: readonly string[] }): Promise<void> {
     const text = query.trim();
     const run = ++searches;
     searchError.value = "";
@@ -60,8 +60,19 @@ export const useBrainStore = defineStore("brain", () => {
     }
     searching.value = true;
     try {
-      const found = await (scope ? brainClient.search(text, scope) : brainClient.search(text));
-      if (run === searches) hits.value = found.results;
+      const requests = scope
+        ? (scope.tags.length ? scope.tags : [""]).map(tag => brainClient.search(text, { archived: scope.archived, tag }))
+        : [brainClient.search(text)];
+      const found = await Promise.all(requests);
+      if (run === searches) {
+        const ranked = found.flatMap(result => result.results).sort((a, b) => b.score - a.score);
+        const seen = new Set<string>();
+        hits.value = ranked.filter(hit => {
+          if (seen.has(hit.id)) return false;
+          seen.add(hit.id);
+          return true;
+        });
+      }
     } catch (err) {
       if (run === searches) {
         hits.value = null;
