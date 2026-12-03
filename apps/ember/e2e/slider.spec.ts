@@ -4,7 +4,10 @@ import { installFakeApi, newState } from "./fakeApi.ts";
 test("the generator's split-track slider follows the keyboard and the pointer", async ({ page }) => {
   await installFakeApi(page, newState());
   await page.goto("/generator");
-  const slider = page.getByRole("slider").first();
+  await page.getByRole("button", { name: "Open Password", exact: true }).click();
+  const drawer = page.getByRole("dialog", { name: "Password", exact: true });
+  await expect(drawer.getByRole("button", { name: "Generate password" })).toBeFocused();
+  const slider = drawer.getByRole("slider");
   await expect(slider).toBeVisible();
   const root = slider.locator("xpath=..");
   const handle = root.locator(".handle");
@@ -26,4 +29,34 @@ test("the generator's split-track slider follows the keyboard and the pointer", 
   await page.keyboard.press("Tab"); await page.keyboard.press("Shift+Tab");
   await expect(root).toHaveCSS("outline-style", "solid");
   await root.screenshot({ path: process.env.PROBE_SLIDER ?? "test-results/slider.png" });
+});
+
+test("generator cards and drawer fit narrow and wide Ember layouts", async ({ page }) => {
+  await installFakeApi(page, newState());
+  await page.goto("/generator");
+  const search = page.getByRole("searchbox", { name: "Search generators" });
+  const open = page.getByRole("button", { name: "Open TOTP code", exact: true });
+
+  await search.fill("unmatched");
+  await expect(open).toBeHidden();
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(search).toBeFocused();
+
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    for (const width of [1370, 768, 767, 375, 320]) {
+      await page.setViewportSize({ width, height: 760 });
+      await expect(open).toBeVisible();
+      expect(await page.locator(".generator .board").evaluate(board => board.scrollWidth <= board.clientWidth)).toBe(true);
+    }
+  }
+  await open.click();
+  const drawer = page.getByRole("dialog", { name: "TOTP code" });
+  const secret = drawer.getByLabel("Secret", { exact: true });
+  await expect(secret).toBeFocused();
+  await expect(drawer.getByRole("button", { name: "Generate code" })).toBeDisabled();
+  await secret.fill("JBSWY3DPEHPK3PXP");
+  await expect(drawer.getByRole("button", { name: "Generate code" })).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(open).toBeFocused();
 });

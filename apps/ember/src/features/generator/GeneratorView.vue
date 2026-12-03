@@ -1,39 +1,36 @@
 <script setup lang="ts">
-import { PanelHelp } from "@citadel/ui";
-import WorkspaceLayout from "../../components/layout/WorkspaceLayout.vue";
-import { PageLayout } from "@citadel/ui";
-import "@citadel/ui/infoPage.css";
-import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
-import { McpServerClient } from "../../api/tools/McpServerClient";
+import { computed, onBeforeUnmount, reactive, ref, useId } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
-import { ConfirmModal } from "@citadel/ui";
-import { CopyButton } from "@citadel/ui";
-import SegmentedControl from "../../components/ui/forms/SegmentedControl.vue";
-import { ToggleSwitch } from "@citadel/ui";
-import { RangeSlider } from "@citadel/ui";
+import { ConfirmModal, CopyButton, PageLayout, PanelHelp, RangeSlider, RecordDrawer, SelectableCard, ToggleSwitch } from "@citadel/ui";
+import "@citadel/ui/infoPage.css";
+import { McpServerClient } from "../../api/tools/McpServerClient";
+import SearchField from "../../components/ui/lists/SearchField.vue";
+import StateMessage from "../../components/ui/status/StateMessage.vue";
 import { checked } from "../../utils/browser/dom";
 import { errorMessage } from "../../utils/errors";
+import { matchesWords } from "../../utils/search";
 
-/** Random passwords, passphrases, PINs and TOTP secrets and codes, made by
- * mcp_server's generator tools. Nothing is stored; a value is shown once. */
+const groups = [
+  { title: "Passwords & PINs", tools: [
+    { id: "password", label: "Password", description: "Create a random string for a sign-in or account.", icon: "M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4", tone: "warm" },
+    { id: "passphrase", label: "Passphrase", description: "Use a string of words that’s easier to type.", icon: "M4 5h16M4 10h12M4 15h16M4 20h8", tone: "violet" },
+    { id: "pin", label: "PIN", description: "Create a numeric code for a device or keypad.", icon: "M5 6h.01M12 6h.01M19 6h.01M5 12h.01M12 12h.01M19 12h.01M5 18h.01M12 18h.01M19 18h.01", tone: "blue" },
+  ] },
+  { title: "One-time codes", tools: [
+    { id: "totp-secret", label: "TOTP secret", description: "Create the setup key for an authenticator.", icon: "M12 22s7-3 7-9V5l-7-3-7 3v8c0 6 7 9 7 9zM9 12l2 2 4-4", tone: "blue" },
+    { id: "totp", label: "TOTP code", description: "Get a time-based code from an existing secret.", icon: "M12 7v5l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z", tone: "violet" },
+  ] },
+] as const;
+type Tool = (typeof groups)[number]["tools"][number];
+type Tab = Tool["id"];
 
-type Tab = "password" | "passphrase" | "pin" | "totp-secret" | "totp";
 interface Result {
   value: string;
   detail: string;
   bits: number | null;
-  /** Seconds until a TOTP code changes. */
   remaining: number | null;
 }
 
-const TABS = [
-  { value: "password", label: "Password" },
-  { value: "passphrase", label: "Passphrase" },
-  { value: "pin", label: "PIN" },
-  { value: "totp-secret", label: "TOTP secret" },
-  { value: "totp", label: "TOTP code" },
-] as const;
-/** The tool behind each tab and the field of its result that holds the value. */
 const TOOLS: Record<Tab, { tool: string; field: string }> = {
   password: { tool: "tool_gen_generatePassword", field: "password" },
   passphrase: { tool: "tool_gen_generatePassphrase", field: "passphrase" },
@@ -41,13 +38,9 @@ const TOOLS: Record<Tab, { tool: string; field: string }> = {
   "totp-secret": { tool: "tool_gen_generateTotpSecret", field: "secret" },
   totp: { tool: "tool_gen_getTotpCode", field: "code" },
 };
-/** Strength bar scale: 128 bits and above counts as full. */
 const FULL_BITS = 128;
-
-
 const server = new McpServerClient();
-const tab = ref<Tab>("password");
-
+const formId = useId();
 const options = reactive({
   password: { length: 20, use_upper: true, use_lower: true, use_digits: true, use_symbols: true, exclude_ambiguous: false },
   passphrase: { words: 6, separator: "-", capitalize: false, add_number: false },
@@ -55,56 +48,53 @@ const options = reactive({
   totpSecret: { issuer: "", account: "" },
   totp: { secret: "", digits: 6, period: 30 },
 });
-const results = reactive<Partial<Record<Tab, Result>>>({});
+const query = ref("");
+const search = ref<InstanceType<typeof SearchField>>();
+const shownGroups = computed(() => groups.map(group => ({
+  title: group.title,
+  tools: group.tools.filter(tool => matchesWords(query.value, tool.label, tool.description, group.title)),
+})).filter(group => group.tools.length));
+const selected = ref<Tool>();
+const tab = computed(() => selected.value?.id);
+const summary = computed(() => ({
+  password: `${options.password.length} characters`,
+  passphrase: `${options.passphrase.words} words`,
+  pin: `${options.pin.length} digits`,
+  "totp-secret": "Base32 setup key",
+  totp: `${options.totp.digits} digits · ${options.totp.period}-second period`,
+}));
+const result = ref<Result>();
 const busy = ref(false);
 const error = ref("");
 const revealed = ref(false);
-const optionsOpen = ref(false);
 let sequence = 0;
-let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
-const result = computed(() => results[tab.value]);
-const typeLabel = computed(() => TABS.find(item => item.value === tab.value)!.label);
-const generateLabel = computed(() => busy.value ? "Generating…" : tab.value === "totp" ? "Generate code" : `${result.value ? "Regenerate" : "Generate"} ${typeLabel.value.toLowerCase()}`);
-const optionSummary = computed(() => {
-  switch (tab.value) {
-    case "password": return `${options.password.length} characters · ${[options.password.use_upper, options.password.use_lower, options.password.use_digits, options.password.use_symbols].filter(Boolean).length} character types`;
-    case "passphrase": return `${options.passphrase.words} words`;
-    case "pin": return `${options.pin.length} digits`;
-    case "totp-secret": return "Issuer and account optional";
-    case "totp": return `${options.totp.digits} digits · ${options.totp.period}-second period`;
-  }
+const generateLabel = computed(() => {
+  if (!selected.value) return "Generate";
+  if (tab.value === "totp") return "Generate code";
+  const noun = tab.value === "pin" ? "PIN" : tab.value === "totp-secret" ? "TOTP secret" : selected.value.label.toLowerCase();
+  return (result.value ? "Regenerate " : "Generate ") + noun;
 });
-const resultMeta = computed(() => {
-  if (!result.value) return "";
-  if (tab.value === "password") return `${result.value.value.length} characters`;
-  if (tab.value === "pin" || tab.value === "totp") return `${result.value.value.length} digits`;
-  return tab.value === "totp-secret" ? "Base32 secret" : "Passphrase";
-});
-const strength = computed(() => Math.min(100, Math.round(((result.value?.bits ?? 0) / FULL_BITS) * 100)));
+const strength = computed(() => Math.min(FULL_BITS, Math.max(0, Math.round(result.value?.bits ?? 0))));
 const characterTypes = computed(() => {
-  const o = options.password;
-  return o.use_upper || o.use_lower || o.use_digits || o.use_symbols;
+  const settings = options.password;
+  return settings.use_upper || settings.use_lower || settings.use_digits || settings.use_symbols;
 });
-const canRun = computed(() => {
-  if (busy.value) return false;
-  if (tab.value === "password") return characterTypes.value;
-  if (tab.value === "totp") return options.totp.secret.trim() !== "";
-  return true;
+const blocked = computed(() => {
+  if (tab.value === "password" && !characterTypes.value) return "Choose at least one kind of character.";
+  if (tab.value === "totp" && !options.totp.secret.trim()) return "Enter the secret first.";
+  return "";
 });
-/** Every generated value stays masked until Reveal is pressed. A revealed TOTP code is
- * shown in groups of three, like an authenticator app. */
-const shown = computed(() => {
-  const r = result.value;
-  if (!r) return "";
-  if (!revealed.value) return "•".repeat(Math.min(r.value.length, 32));
-  return tab.value === "totp" ? r.value.replace(/(\d{3})(?=\d)/g, "$1 ") : r.value;
+const displayValue = computed(() => {
+  const value = result.value?.value ?? "";
+  if (!revealed.value) return "•".repeat(Math.min(value.length, 32));
+  return tab.value === "totp" ? value.replace(/(\d{3})(?=\d)/g, "$1 ") : value;
 });
 
-/** The form button: a fresh value starts hidden again. */
-function generate(): void {
-  revealed.value = false;
-  void run();
+function clearSearch(): void {
+  query.value = "";
+  search.value?.$el.querySelector("input")?.focus();
 }
 
 function argsFor(which: Tab): Record<string, unknown> {
@@ -117,35 +107,39 @@ function argsFor(which: Tab): Record<string, unknown> {
   }
 }
 
-function clearTimer(): void {
-  if (refreshTimer !== null) clearTimeout(refreshTimer);
-  refreshTimer = null;
+function generate(): void {
+  if (!tab.value || blocked.value || busy.value) return;
+  revealed.value = false;
+  void run(tab.value, argsFor(tab.value));
 }
 
-async function run(which: Tab = tab.value): Promise<void> {
-  const mine = ++sequence;
-  clearTimer();
+function stopPending(): void {
+  sequence++;
+  clearTimeout(refreshTimer);
+  refreshTimer = undefined;
+}
+
+async function run(which: Tab, args: Record<string, unknown>): Promise<void> {
+  stopPending();
+  const mine = sequence;
   busy.value = true;
   error.value = "";
   try {
-    const outcome = await server.runTool(TOOLS[which].tool, argsFor(which));
-    if (mine !== sequence) return; // a newer request replaced this one
+    const { tool, field } = TOOLS[which];
+    const outcome = await server.runTool(tool, args);
+    if (mine !== sequence) return;
     const data = outcome.structured;
-    if (outcome.isError || !data || typeof data[TOOLS[which].field] !== "string") {
+    const value = data?.[field];
+    if (outcome.isError || !data || typeof value !== "string") {
       error.value = outcome.text || "The generator returned no value.";
       return;
     }
     const bits = typeof data.entropy_bits === "number" ? data.entropy_bits : null;
     const remaining = typeof data.seconds_remaining === "number" ? data.seconds_remaining : null;
-    results[which] = {
-      value: data[TOOLS[which].field] as string,
-      detail: typeof data.message === "string" ? data.message : "",
-      bits,
-      remaining,
-    };
+    result.value = { value, detail: typeof data.message === "string" ? data.message : "", bits, remaining };
     if (which === "totp" && remaining !== null) {
-      // Ask for the next code the moment this one stops being valid.
-      refreshTimer = setTimeout(() => void run("totp"), remaining * 1000 + 250);
+      // Refresh with submitted options while edits remain a draft.
+      refreshTimer = setTimeout(() => void run(which, args), remaining * 1000 + 250);
     }
   } catch (err) {
     if (mine === sequence) error.value = errorMessage(err);
@@ -154,232 +148,210 @@ async function run(which: Tab = tab.value): Promise<void> {
   }
 }
 
-/** Throws away every generated value (and stops a TOTP refresh and a request in flight). */
-function discard(): void {
-  sequence++;
-  clearTimer();
+function closeDrawer(): void {
+  stopPending();
+  selected.value = undefined;
+  result.value = undefined;
+  revealed.value = false;
   busy.value = false;
-  for (const key of Object.keys(results) as Tab[]) delete results[key];
+  error.value = "";
+  options.totp.secret = "";
 }
 
-// Nothing is generated on its own: only the Generate button makes a value, and
-// a value does not outlive its tab or the page.
-watch(tab, () => {
-  revealed.value = false;
-  optionsOpen.value = tab.value === "totp";
-  error.value = "";
-  discard();
-});
+const leaving = ref<"drawer" | "page">();
+let resolveLeave: ((leave: boolean) => void) | undefined;
 
-/** The leave warning: asked before a tab change or a page change drops a generated value. */
-const leaving = ref<{ page: boolean; resolve: (leave: boolean) => void } | null>(null);
-
-function confirmLeave(page: boolean): Promise<boolean> {
-  return new Promise((resolve) => {
-    leaving.value = { page, resolve };
-  });
+function requestClose(): void {
+  if (leaving.value) return;
+  if (result.value) leaving.value = "drawer";
+  else closeDrawer();
 }
 
 function answerLeave(leave: boolean): void {
-  leaving.value?.resolve(leave);
-  leaving.value = null;
+  if (leave && leaving.value === "drawer") closeDrawer();
+  leaving.value = undefined;
+  resolveLeave?.(leave);
+  resolveLeave = undefined;
 }
 
-async function requestTab(next: Tab): Promise<void> {
-  if (next === tab.value) return;
-  if (!result.value || (await confirmLeave(false))) tab.value = next;
-}
-
-function selectType(event: Event): void {
-  const select = event.target as HTMLSelectElement;
-  const next = select.value as Tab;
-  select.value = tab.value; // Keep the current selection until discard is confirmed.
-  void requestTab(next);
-}
-
-onBeforeRouteLeave(() => (result.value ? confirmLeave(true) : true));
+onBeforeRouteLeave(() => {
+  if (!result.value) return true;
+  if (leaving.value === "page") resolveLeave?.(false);
+  leaving.value = "page";
+  return new Promise<boolean>(resolve => { resolveLeave = resolve; });
+});
 
 onBeforeUnmount(() => {
-  sequence++;
-  clearTimer();
+  stopPending();
+  resolveLeave?.(false);
 });
 </script>
 
-
 <template>
   <PageLayout title="Generator" class="generator info-content" wide fill>
-    <template #actions><PanelHelp title="Generator">Passwords, passphrases, PINs and one-time codes.</PanelHelp></template>
-    <WorkspaceLayout mobile="stack" as="form" class="generator-workspace" @submit.prevent="canRun && generate()">
-      <div class="type-picker">
-        <div class="desktop-types"><SegmentedControl :model-value="tab" aria-label="Generator type" :options="TABS" @update:model-value="requestTab" /></div>
-        <label class="mobile-type">Generator type
-          <select :value="tab" aria-label="Generator type" @change="selectType"><option v-for="item in TABS" :key="item.value" :value="item.value">{{ item.label }}</option></select>
-        </label>
-      </div>
-      <div class="work-scroll">
-        <section class="result-panel" aria-label="Generated value">
-          <h3>{{ typeLabel }}</h3>
-          <p class="intro">{{ tab === 'totp' ? 'Get a one-time code from your secret.' : tab === 'totp-secret' ? 'Create a secret for setting up one-time codes.' : 'A random value, ready to copy.' }}</p>
-          <p v-if="error" class="error" role="alert">{{ error }}</p>
-          <div v-if="result" class="result" aria-live="polite">
-            <div class="value-panel">
-              <p class="value-label">Generated {{ typeLabel.toLowerCase() }}</p>
-              <code class="value" :class="{ code: tab === 'totp' }" data-testid="generated-value">{{ shown }}</code>
-              <div class="result-actions">
-                <span class="result-meta">{{ resultMeta }}<template v-if="result.bits !== null"> · {{ Math.round(result.bits) }} bits</template></span>
-                <div class="result-buttons">
-                  <button type="button" class="reveal" :aria-pressed="revealed" @click="revealed = !revealed"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>{{ revealed ? "Hide" : "Reveal" }}</button>
-                  <CopyButton :key="result.value" :text="result.value" label="Copy value" />
-                </div>
-              </div>
-            </div>
-            <div v-if="result.bits !== null" class="strength" role="meter" aria-label="Strength" :aria-valuenow="Math.min(FULL_BITS, Math.max(0, Math.round(result.bits)))" aria-valuemin="0" :aria-valuemax="FULL_BITS" :aria-valuetext="Math.round(result.bits) + ' bits'">
-              <span class="bar"><span class="fill" :style="{ width: strength + '%' }" /></span><span class="muted">{{ Math.round(result.bits) }} bits</span>
-            </div>
-            <p v-if="result.remaining !== null" class="result-detail">Changes in about {{ result.remaining }} s.</p>
-            <p v-if="result.detail" class="result-detail">{{ result.detail }}</p>
-            <p class="result-note">Copy your value before switching types or leaving this page.</p>
-          </div>
-          <p v-else-if="busy" class="muted" role="status">Generating…</p>
-          <div v-else class="empty-result"><p class="hint">Nothing generated yet. Press {{ tab === 'totp' ? 'Generate code' : 'Generate' }}.</p><p v-if="tab === 'totp'" class="muted">Enter your secret in Options to generate a code.</p></div>
+    <template #actions>
+      <PanelHelp title="Generator">Create passwords, passphrases, PINs, and time-based one-time codes. Generated values clear when you close the tool.</PanelHelp>
+      <SearchField ref="search" v-model="query" class="board-search" label="Search generators" placeholder="Search generators…" />
+    </template>
+    <div class="board">
+      <div class="board-inner">
+        <section v-for="group in shownGroups" :key="group.title" class="tool-group" :aria-label="group.title">
+          <h2>{{ group.title }}</h2>
+          <ul class="tool-grid">
+            <li v-for="tool in group.tools" :key="tool.id" :data-tone="tool.tone">
+              <SelectableCard :aria-label="'Open ' + tool.label" @click="selected = tool">
+                <svg class="line-icon tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="tool.icon" /></svg>
+                <strong>{{ tool.label }}</strong>
+                <span class="tool-description">{{ tool.description }}</span>
+                <span class="tool-meta">{{ summary[tool.id] }}</span>
+              </SelectableCard>
+            </li>
+          </ul>
         </section>
-        <section :class="['options-panel', { expanded: optionsOpen }]" aria-label="Generator options">
-          <div class="desktop-options-heading"><h3>{{ typeLabel }} options</h3><p class="options-description">Adjust your next generated value.</p></div>
-          <button type="button" class="options-disclosure" :aria-expanded="optionsOpen" aria-controls="generator-options" @click="optionsOpen = !optionsOpen"><span>Options</span><span class="options-summary">{{ optionSummary }}<svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="optionsOpen ? 'm6 15 6-6 6 6' : 'm6 9 6 6 6-6'" /></svg></span></button>
-          <div id="generator-options" class="options-body">
-            <template v-if="tab === 'password'">
-            <label class="field">Length: {{ options.password.length }}
-              <RangeSlider v-model="options.password.length" :min="8" :max="128" />
-            </label>
-            <ToggleSwitch small :checked="options.password.use_upper" @change="options.password.use_upper = checked($event)">Uppercase A-Z</ToggleSwitch>
-            <ToggleSwitch small :checked="options.password.use_lower" @change="options.password.use_lower = checked($event)">Lowercase a-z</ToggleSwitch>
-            <ToggleSwitch small :checked="options.password.use_digits" @change="options.password.use_digits = checked($event)">Digits 0-9</ToggleSwitch>
-            <ToggleSwitch small :checked="options.password.use_symbols" @change="options.password.use_symbols = checked($event)">Symbols</ToggleSwitch>
-            <ToggleSwitch small :checked="options.password.exclude_ambiguous" @change="options.password.exclude_ambiguous = checked($event)">Leave out look-alikes (I l 1 O 0 o)</ToggleSwitch>
-            <p v-if="!characterTypes" class="error">Choose at least one kind of character.</p>
-          </template>
-          <template v-else-if="tab === 'passphrase'">
-            <label class="field">Words: {{ options.passphrase.words }}
-              <RangeSlider v-model="options.passphrase.words" :min="3" :max="12" />
-            </label>
-            <label class="field">Separator
-              <input v-model="options.passphrase.separator" type="text" maxlength="3" aria-label="Separator" />
-            </label>
-            <ToggleSwitch small :checked="options.passphrase.capitalize" @change="options.passphrase.capitalize = checked($event)">Capitalise each word</ToggleSwitch>
-            <ToggleSwitch small :checked="options.passphrase.add_number" @change="options.passphrase.add_number = checked($event)">Add a digit</ToggleSwitch>
-          </template>
-          <template v-else-if="tab === 'pin'">
-            <label class="field">Digits: {{ options.pin.length }}
-              <RangeSlider v-model="options.pin.length" :min="4" :max="12" />
-            </label>
-          </template>
-          <template v-else-if="tab === 'totp-secret'">
-            <label class="field">Issuer (optional)
-              <input v-model="options.totpSecret.issuer" type="text" placeholder="Ember" />
-            </label>
-            <label class="field">Account (optional)
-              <input v-model="options.totpSecret.account" type="text" placeholder="you@example.com" />
-            </label>
-          </template>
-          <template v-else>
-            <label class="field">Secret
-              <input v-model="options.totp.secret" type="password" autocomplete="off" placeholder="Base32 secret" />
-            </label>
-            <label class="field">Digits
-              <select v-model.number="options.totp.digits">
-                <option :value="6">6</option>
-                <option :value="7">7</option>
-                <option :value="8">8</option>
-              </select>
-            </label>
-            <label class="field">Period (seconds)
-              <input v-model.number="options.totp.period" type="number" min="15" max="120" />
-            </label>
-          </template>
-            <p class="options-note">Changes apply when you generate again.</p>
-          </div>
-        </section>
+        <StateMessage v-if="!shownGroups.length" kind="empty" title="No generators match your search">
+          Try a name such as Password or TOTP.
+          <template #action><button type="button" class="pill-btn" @click="clearSearch">Clear search</button></template>
+        </StateMessage>
       </div>
-      <footer class="generate-footer"><p>Generated values aren't saved.</p><p v-if="!busy && tab === 'password' && !characterTypes" class="disabled-reason" role="status">Choose at least one kind of character.</p><p v-else-if="!busy && tab === 'totp' && !options.totp.secret.trim()" class="disabled-reason" role="status">Enter the secret first.</p><button type="submit" class="primary" :disabled="!canRun" :aria-busy="busy"><svg class="line-icon" v-if="!busy" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5 7a8 8 0 0 1 13-2l2 7M4 12l2 7a8 8 0 0 0 13-2" /></svg>{{ generateLabel }}</button></footer>
-    </WorkspaceLayout>
-    <ConfirmModal :open="leaving !== null" title="Discard the generated value?" :message="`Generated values are not stored. Leaving this ${leaving?.page ? 'page' : 'tab'} removes the one you made, so copy it first if you still need it.`" confirm-label="Discard and leave" @confirm="answerLeave(true)" @close="answerLeave(false)" />
+    </div>
+
+    <RecordDrawer :open="!!selected" :title="selected?.label ?? 'Generator'" :note="blocked" @close="requestClose">
+      <p class="drawer-intro">{{ selected?.description }}</p>
+      <section class="output-card" aria-label="Generated value">
+        <h3>Generated value</h3>
+        <p v-if="error" class="error" role="alert">{{ error }}</p>
+        <template v-if="result">
+          <code class="output-value" :class="{ code: tab === 'totp' }" data-testid="generated-value">{{ displayValue }}</code>
+          <div class="output-actions">
+            <button type="button" class="pill-btn" :aria-pressed="revealed" aria-label="Reveal generated value" @click="revealed = !revealed">{{ revealed ? "Hide" : "Reveal" }}</button>
+            <CopyButton :key="result.value" :text="result.value" label="Copy value" />
+          </div>
+          <div v-if="result.bits !== null" class="strength" role="meter" aria-label="Strength" :aria-valuenow="strength" aria-valuemin="0" :aria-valuemax="FULL_BITS" :aria-valuetext="Math.round(result.bits) + ' bits'">
+            <span class="strength-track"><span :style="{ width: strength / FULL_BITS * 100 + '%' }" /></span>
+            <span>{{ Math.round(result.bits) }} bits</span>
+          </div>
+          <p v-if="result.remaining !== null" class="result-meta">Changes in about {{ result.remaining }} s.</p>
+          <p v-if="result.detail" class="result-meta">{{ result.detail }}</p>
+        </template>
+        <p v-else-if="!error" class="result-meta">{{ busy ? 'Generating…' : 'Your generated value will appear here.' }}</p>
+      </section>
+      <span class="sr-only" role="status">{{ busy ? 'Generating…' : result && !error ? 'Generated value ready.' : '' }}</span>
+      <form v-if="selected" :id="formId" class="options-body" @submit.prevent="generate">
+        <h3>Options</h3>
+        <template v-if="tab === 'password'">
+          <label class="field">Length: {{ options.password.length }}
+            <RangeSlider v-model="options.password.length" :min="8" :max="128" />
+          </label>
+          <ToggleSwitch small :checked="options.password.use_upper" @change="options.password.use_upper = checked($event)">Uppercase A-Z</ToggleSwitch>
+          <ToggleSwitch small :checked="options.password.use_lower" @change="options.password.use_lower = checked($event)">Lowercase a-z</ToggleSwitch>
+          <ToggleSwitch small :checked="options.password.use_digits" @change="options.password.use_digits = checked($event)">Digits 0-9</ToggleSwitch>
+          <ToggleSwitch small :checked="options.password.use_symbols" @change="options.password.use_symbols = checked($event)">Symbols</ToggleSwitch>
+          <ToggleSwitch small :checked="options.password.exclude_ambiguous" @change="options.password.exclude_ambiguous = checked($event)">Leave out look-alikes (I l 1 O 0 o)</ToggleSwitch>
+        </template>
+        <template v-else-if="tab === 'passphrase'">
+          <label class="field">Words: {{ options.passphrase.words }}
+            <RangeSlider v-model="options.passphrase.words" :min="3" :max="12" />
+          </label>
+          <label class="field">Separator
+            <input v-model="options.passphrase.separator" type="text" maxlength="3" aria-label="Separator" />
+          </label>
+          <ToggleSwitch small :checked="options.passphrase.capitalize" @change="options.passphrase.capitalize = checked($event)">Capitalise each word</ToggleSwitch>
+          <ToggleSwitch small :checked="options.passphrase.add_number" @change="options.passphrase.add_number = checked($event)">Add a digit</ToggleSwitch>
+        </template>
+        <template v-else-if="tab === 'pin'">
+          <label class="field">Digits: {{ options.pin.length }}
+            <RangeSlider v-model="options.pin.length" :min="4" :max="12" />
+          </label>
+        </template>
+        <template v-else-if="tab === 'totp-secret'">
+          <label class="field">Issuer (optional)
+            <input v-model="options.totpSecret.issuer" type="text" />
+          </label>
+          <label class="field">Account (optional)
+            <input v-model="options.totpSecret.account" type="text" />
+          </label>
+        </template>
+        <template v-else>
+          <label class="field">Secret
+            <input v-model="options.totp.secret" type="password" autocomplete="off" spellcheck="false" autofocus />
+          </label>
+          <label class="field">Digits
+            <select v-model.number="options.totp.digits">
+              <option :value="6">6</option>
+              <option :value="7">7</option>
+              <option :value="8">8</option>
+            </select>
+          </label>
+          <label class="field">Period (seconds)
+            <input v-model.number="options.totp.period" type="number" min="15" max="120" />
+          </label>
+        </template>
+      </form>
+      <p class="storage-note">Copy your value before closing. Generated values aren’t saved.</p>
+      <template #footer>
+        <button
+          type="submit" :form="formId" class="pill-btn primary generate" :autofocus="tab !== 'totp'"
+          :disabled="busy || !!blocked" :aria-busy="busy"
+        >{{ generateLabel }}</button>
+      </template>
+    </RecordDrawer>
+    <ConfirmModal
+      :open="!!leaving" title="Discard the generated value?"
+      :message="leaving === 'page' ? 'Leaving this page clears the generated value. Copy it first if you still need it.' : 'Closing this drawer clears the generated value. Copy it first if you still need it.'"
+      :confirm-label="leaving === 'page' ? 'Discard and leave' : 'Discard value'" danger
+      @confirm="answerLeave(true)" @close="answerLeave(false)"
+    />
   </PageLayout>
 </template>
 
 <style scoped>
-.generator-workspace { --workspace-columns: minmax(0, 1fr) 300px; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: 'type options' 'result options' 'footer options'; }
-.type-picker { grid-area: type; padding: 22px 24px 0; min-width: 0; }
-.work-scroll { display: contents; }
-.mobile-type { display: none; }
-.result-panel { grid-area: result; padding: 30px 24px 24px; min-width: 0; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
-h3 { margin: 0; font-size: 1em; font-weight: 600; }
-.intro { margin: 8px 0 24px; font-size: .85em; color: var(--muted); }
-.value-panel { padding: 22px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
-.value-label { margin: 0 0 14px; color: var(--muted); font-size: .75em; }
-.value { display: block; min-width: 0; min-height: 40px; font: 500 1.25em/1.7 var(--mono); letter-spacing: .025em; overflow-wrap: anywhere; white-space: pre-wrap; }
-.value.code { font-size: 1.6em; letter-spacing: .08em; }
-.result-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; flex-wrap: wrap; }
-.result-meta { font-size: .75em; color: var(--muted); }
-.result-buttons { display: flex; gap: 8px; }
-.reveal, .result-buttons :deep(button.copy) { display: inline-flex; align-items: center; justify-content: center; gap: 7px; font: inherit; font-size: .8em; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--bg); color: var(--text); cursor: pointer; }
-.result-buttons :deep(button.copy.idle)::after { content: 'Copy'; }
-svg { width: 18px; height: 18px; flex-shrink: 0; }
-.strength { display: flex; align-items: center; gap: 10px; margin-top: 18px; font-size: .75em; color: var(--muted); }
-.bar { flex: 1; height: 4px; border-radius: var(--radius-full); background: var(--border); overflow: hidden; }
-.fill { display: block; height: 100%; background: var(--accent); transition: width .2s ease; }
-.result-note, .result-detail { color: var(--muted); font-size: .8em; margin: 16px 0 0; overflow-wrap: anywhere; }
-.empty-result { padding: 24px 20px; border: 1px dashed var(--border); border-radius: var(--radius-lg); color: var(--muted); font-size: .85em; }
-.empty-result p { margin: 0; }
-.empty-result p + p { margin-top: 12px; }
-.options-panel { grid-area: options; min-width: 0; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; border-left: 1px solid var(--border); padding: 22px 18px; background: color-mix(in srgb, var(--surface) 45%, var(--bg)); }
-.options-description { color: var(--muted); font-size: .75em; margin: 8px 0 24px; }
-.options-disclosure { display: none; }
-.options-body { display: grid; gap: 16px; }
-.field { display: grid; gap: 8px; font-size: .85em; }
-.field input:not([type=range]), .field select, .mobile-type select { font: inherit; width: 100%; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 9px 11px; }
-.options-body :deep(.toggle) { min-height: 34px; flex-direction: row-reverse; justify-content: space-between; gap: 12px; }
-.options-body :deep(.toggle .text) { font-size: .85em; }
-.options-note { color: var(--muted); font-size: .75em; margin: 8px 0 0; }
-.generate-footer { grid-area: footer; margin: 0 24px 20px; padding-top: 18px; border-top: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.generate-footer p { color: var(--muted); font-size: .75em; margin: 0; }
-.generator .primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: .85em; padding: 10px 18px; min-height: 44px; }
-.error { font-size: .85em; overflow-wrap: anywhere; }
-:is(button,input,select):focus-visible, .result-buttons :deep(button.copy:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.generator :deep(.page-head) { align-items: center; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.generator :deep(.page-actions) { flex: 1; flex-wrap: nowrap; min-width: 0; }
+.generator :deep(.page-head-copy) { position: absolute; inline-size: 1px; block-size: 1px; clip-path: inset(50%); overflow: clip; white-space: nowrap; }
+.board-search { flex: 0 1 280px; margin-inline-start: auto; min-width: 0; }
+.board { flex: 1; min-height: 0; padding: 4px 7px 24px; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; }
+.board-inner { width: 100%; max-width: 1120px; margin-inline: auto; }
 
-@media (max-width: 1050px) and (min-width: 768px) {
-  .generator-workspace { --workspace-columns: minmax(0, 1fr) 250px; }
-  .type-picker { padding: 20px 18px 0; }
-  .desktop-types :deep(.segmented) { flex-wrap: wrap; border-radius: var(--radius-lg); overflow-x: visible; }
-  .result-panel { padding-inline: 18px; }
-  .options-panel { padding-inline: 14px; }
-  .generate-footer { margin-inline: 18px; flex-wrap: wrap; }
-}
+.tool-group + .tool-group { margin-top: 26px; }
+.tool-group h2 { margin: 0 0 10px; font-size: .92rem; font-weight: 650; }
+.tool-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 224px), 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.tool-grid li { min-width: 0; }
+.tool-grid :deep(.selectable-card) { height: 100%; }
+.tool-grid :deep(.card-body) { grid-template-rows: auto auto 1fr auto; gap: 7px; min-height: 144px; height: 100%; }
+[data-tone="warm"], .output-card { --card-background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+[data-tone="blue"] { --card-background: color-mix(in srgb, var(--context-builtin-tools) 9%, var(--surface)); }
+[data-tone="violet"] { --card-background: color-mix(in srgb, var(--context-agents) 10%, var(--surface)); }
+.tool-icon { width: 21px; height: 21px; margin-bottom: 2px; }
+.tool-description, .drawer-intro { font-size: .86rem; line-height: 1.45; }
+.tool-meta { justify-self: start; margin-top: 5px; padding: 3px 8px; border-radius: var(--radius-full); background: var(--bg); color: var(--text); font-size: .73rem; }
+.drawer-intro { margin: 0 0 12px; color: var(--muted); }
+.output-card { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card-background); }
+.output-card h3, .options-body h3 { margin: 0; font-size: .9rem; }
+.output-value { display: block; overflow-wrap: anywhere; white-space: pre-wrap; font: 500 1.05rem/1.6 var(--mono); }
+.output-value.code { font-size: 1.4rem; letter-spacing: .08em; }
+.result-meta, .storage-note { margin: 0; color: var(--muted); font-size: .82rem; overflow-wrap: anywhere; }
+.strength { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: .8rem; }
+.strength-track { flex: 1; height: 4px; border-radius: var(--radius-full); background: var(--border); overflow: hidden; }
+.strength-track span { display: block; height: 100%; background: var(--accent); }
+.output-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.output-actions :deep(button.copy) { gap: 6px; min-height: 36px; padding: 6px 10px; }
+.output-actions :deep(button.copy.idle)::after { content: "Copy"; }
+.options-body { display: grid; gap: 10px; margin-top: 20px; }
+.storage-note { margin-top: 12px; }
+.field { display: grid; gap: 7px; font-size: .85rem; }
+.field input:not([type=range]), .field select { width: 100%; min-width: 0; }
+.options-body :deep(.toggle) { display: flex; flex-direction: row-reverse; justify-content: space-between; gap: 10px; min-height: 34px; }
+.error { margin: 0; font-size: .85rem; overflow-wrap: anywhere; }
+.generate { min-height: 44px; }
 @media (max-width: 767px) {
-  .generator :deep(.page-column) { padding: 20px 16px 12px; }
-  .generator :deep(.page-head) { margin-bottom: 20px; }
-  .type-picker { flex-shrink: 0; padding: 0; }
-  .desktop-types { display: none; }
-  .mobile-type { display: grid; gap: 7px; color: var(--muted); font-size: .8em; }
-  .mobile-type select { color: var(--text); min-height: 44px; }
-  .work-scroll { display: block; flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding-top: 24px; }
-  .result-panel { padding: 0; overflow: visible; }
-  .intro { margin-bottom: 18px; }
-  .value-panel { padding: 18px 16px; }
-  .value { font-size: 1.15em; letter-spacing: 0; min-height: 36px; }
-  .result-actions { flex-direction: column; align-items: stretch; gap: 16px; }
-  .result-buttons { width: 100%; }
-  .reveal, .result-buttons :deep(button.copy) { flex: 1; min-height: 44px; }
-  .options-panel { padding: 0; border-left: 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--bg); margin-top: 24px; overflow: visible; }
-  .desktop-options-heading { display: none; }
-  .options-disclosure { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 56px; padding: 8px 0; border: 0; background: transparent; color: var(--text); font: inherit; font-size: .85em; text-align: left; cursor: pointer; }
-  .options-summary { display: flex; align-items: center; justify-content: flex-end; gap: 6px; color: var(--muted); font-size: .85em; text-align: right; }
-  .options-summary svg { width: 14px; height: 14px; }
-  .options-body { padding: 10px 0 20px; }
-  .options-panel:not(.expanded) .options-body { display: none; }
-  .field input:not([type=range]), .field select { min-height: 44px; }
-  .options-body :deep(.toggle) { min-height: 44px; }
-  .generate-footer { margin: 16px 0 0; padding-top: 14px; flex-shrink: 0; flex-direction: column; align-items: stretch; gap: 12px; }
-  .generate-footer p { text-align: center; font-size: .73em; }
-  .generate-footer .primary { order: -1; width: 100%; }
+  .generator :deep(.page-column) { padding-inline: 12px; }
+  .board { padding-inline: 3px; }
+  .board-search { flex: 1; }
+  .tool-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 144px), 1fr)); }
+  .field input:not([type=range]), .field select { font-size: max(1em, 16px); }
+}
+@media (pointer: coarse), (max-width: 767px) {
+  .options-body :deep(.toggle), .field input:not([type=range]), .field select, .output-actions :deep(button) { min-height: 44px; }
+  .output-actions :deep(button) { min-width: 44px; }
 }
 </style>
