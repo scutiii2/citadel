@@ -7,5 +7,6 @@ export function canonicalPagePath(path: string): string {
 
 export function canonicalNavPrefs(prefs: NavPrefs): NavPrefs {
   const paths = (values: string[]) => [...new Set(values.map(canonicalPagePath))]
-  return { order: paths(prefs.order), pinned: paths(prefs.pinned), hidden: paths(prefs.hidden) }
+  const footer = paths(prefs.footer ?? [])
+  return { order: paths(prefs.order), pinned: paths(prefs.pinned), hidden: paths(prefs.hidden), ...(footer.length ? { footer } : {}) }
 }

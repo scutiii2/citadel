@@ -1,5 +1,5 @@
 """/api/nav-preferences: how the logged-in account arranges its nav rail
-(order, pinned and hidden pages). Any logged-in account; private to it."""
+(order, header and footer pins, and hidden pages). Any logged-in account; private to it."""
 
 from __future__ import annotations
 
@@ -32,13 +32,14 @@ class NavPreferencesBody(BaseModel):
     order: list[PageId] = Field(default_factory=list, max_length=MAX_PAGES)
     pinned: list[PageId] = Field(default_factory=list, max_length=MAX_PAGES)
     hidden: list[PageId] = Field(default_factory=list, max_length=MAX_PAGES)
+    footer: list[PageId] | None = Field(default=None, max_length=MAX_PAGES)
 
     @classmethod
     def of(cls, layout: NavLayout) -> NavPreferencesBody:
-        return cls(order=layout.order, pinned=layout.pinned, hidden=layout.hidden)
+        return cls(order=layout.order, pinned=layout.pinned, hidden=layout.hidden, footer=layout.footer or None)
 
 
-@router.get("")
+@router.get("", response_model_exclude_none=True)
 async def read_nav_preferences(nav: NavPreferenceService = Depends(get_nav_service)) -> NavPreferencesBody:
     """The saved arrangement. While the gateway is down it answers the default one, so the
     nav rail still renders; saving then fails with 503."""
@@ -48,13 +49,15 @@ async def read_nav_preferences(nav: NavPreferenceService = Depends(get_nav_servi
         return NavPreferencesBody()
 
 
-@router.put("")
+@router.put("", response_model_exclude_none=True)
 async def save_nav_preferences(
     body: NavPreferencesBody, nav: NavPreferenceService = Depends(get_nav_service)
 ) -> NavPreferencesBody:
     """Replaces the whole arrangement; returns it as stored."""
     try:
-        layout = await nav.replace(NavLayout(order=body.order, pinned=body.pinned, hidden=body.hidden))
+        layout = await nav.replace(NavLayout(
+            order=body.order, pinned=body.pinned, hidden=body.hidden, footer=body.footer or [],
+        ))
     except DbGatewayError as error:
         raise _unavailable(error) from error
     return NavPreferencesBody.of(layout)

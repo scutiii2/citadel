@@ -17,7 +17,7 @@ Deferred items — not scheduled, revisit when the trigger condition below is me
 
 **UI revisions**: review the design of every page except Notes.
 
-**Sidebar rearrangement**: implemented. Hold a sidebar item for 3 seconds and drag it onto another item, or use Alt+Up and Alt+Down.
+**Sidebar rearrangement**: implemented. Hold a sidebar item for 1.5 seconds and drag it onto another item, or use Alt+Up and Alt+Down. Right-click to pin to the header or footer, unpin, or hide. Use the plus button above the footer to restore hidden pages. Each account saves its own layout.
 
 **Revisit when**: user picks one of these. Notes items need a design first; a prototype exists in `apps/ember/src/features/notes/NotesPrototype.vue` (untracked).
 

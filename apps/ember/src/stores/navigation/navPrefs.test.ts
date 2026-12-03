@@ -119,4 +119,14 @@ describe("navPrefs store", () => {
 
     expect(store.prefs.hidden).toEqual(["/z"]);
   });
+
+  it("discards a queued footer edit if the user switches accounts", async () => {
+    const { store, auth } = setup();
+    await flushPromises();
+    const queued = store.update({ ...STORED, footer: ["/a"] });
+    auth.account = { ...ACCOUNT, id: 2 };
+    await queued;
+    expect(navPreferencesClient.save).not.toHaveBeenCalled();
+    expect(store.prefs.footer).toBeUndefined();
+  });
 });

@@ -73,7 +73,7 @@ beforeEach(() => {
 });
 
 describe("NavRail", () => {
-  it("saves a drag only after a three-second hold and suppresses the release click", async () => {
+  it("saves a drag only after a 1.5-second hold and suppresses the release click", async () => {
     const { wrapper, router } = await setup(ACCOUNT);
     const links = pageLinks(wrapper);
     const [notes] = links;
@@ -84,12 +84,13 @@ describe("NavRail", () => {
     try {
       const pointer = { pointerId: 1, isPrimary: true, button: 0, clientX: 20, clientY: 30 };
       await notes!.trigger("pointerdown", pointer);
-      await vi.advanceTimersByTimeAsync(2999);
+      expect(notes!.classes()).toContain("pulling");
+      await vi.advanceTimersByTimeAsync(1499);
       window.dispatchEvent(new PointerEvent("pointerup", pointer));
       expect(navPreferencesClient.save).not.toHaveBeenCalled();
 
       await notes!.trigger("pointerdown", pointer);
-      await vi.advanceTimersByTimeAsync(3000);
+      await vi.advanceTimersByTimeAsync(1500);
       expect(notes!.classes()).toContain("grabbed");
       const target = { ...pointer, clientY: 60 };
       window.dispatchEvent(new PointerEvent("pointermove", target));

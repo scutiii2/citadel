@@ -37,8 +37,9 @@ function reset(): void {
 const pages = computed(() => visiblePages((p) => auth.hasPermission(p), pageVisibility.hidden));
 const groups = computed(() => arrange(pages.value, prefs.value));
 const rows = computed(() => [
-  ...groups.value.pinned.map((page) => ({ page, pinned: true })),
-  ...groups.value.rest.map((page) => ({ page, pinned: false })),
+  ...groups.value.pinned.map((page) => ({ page, placement: "pinned" as const })),
+  ...groups.value.rest.map((page) => ({ page, placement: "rest" as const })),
+  ...groups.value.footer.map((page) => ({ page, placement: "footer" as const })),
 ]);
 const hidden = computed(() => new Set(prefs.value.hidden));
 const modified = computed(() => !isDefault(prefs.value, NAV_PAGES));
@@ -77,7 +78,7 @@ function onListDragLeave(event: DragEvent): void {
 function neighbour(index: number, delta: -1 | 1): string | null {
   const row = rows.value[index];
   const other = rows.value[index + delta];
-  return row && other && row.pinned === other.pinned ? other.page.to : null;
+  return row && other && row.placement === other.placement ? other.page.to : null;
 }
 
 function move(index: number, delta: -1 | 1): void {
@@ -135,7 +136,7 @@ function onDragStart(event: DragEvent, id: string): void {
           <path v-for="d in row.page.icon" :key="d" :d="d" />
         </svg>
         <span class="name">{{ row.page.label }}</span>
-        <span v-if="row.pinned" class="tag">Pinned</span>
+        <span v-if="row.placement !== 'rest'" class="tag">{{ row.placement === 'footer' ? 'Footer' : 'Pinned' }}</span>
         <span class="actions">
           <button
             type="button"
@@ -157,11 +158,11 @@ function onDragStart(event: DragEvent, id: string): void {
           </button>
           <button
             type="button"
-            :class="['icon-btn', { on: row.pinned }]"
-            :aria-pressed="row.pinned"
-            :aria-label="`Pin ${row.page.label} to the top`"
-            :title="row.pinned ? 'Unpin' : 'Pin to the top'"
-            @click="update(setPinned(pages, prefs, row.page.to, !row.pinned))"
+            :class="['icon-btn', { on: row.placement !== 'rest' }]"
+            :aria-pressed="row.placement !== 'rest'"
+            :aria-label="row.placement === 'footer' ? `Unpin ${row.page.label} from footer` : `Pin ${row.page.label} to the top`"
+            :title="row.placement === 'rest' ? 'Pin to the top' : 'Unpin'"
+            @click="update(setPinned(pages, prefs, row.page.to, row.placement === 'rest'))"
           >
             <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="PIN_ICON" /></svg>
           </button>

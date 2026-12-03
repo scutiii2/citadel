@@ -54,6 +54,19 @@ def test_lists_are_cleaned(client: TestClient) -> None:
     assert result["pinned"] == ["/a"]  # not in the order, or hidden: dropped
 
 
+def test_footer_pins_are_validated_and_persisted(client: TestClient) -> None:
+    as_admin(client)
+    result = client.put(URL, json={
+        "order": ["/a", "/b", "/c"], "pinned": ["/a"], "hidden": ["/b"],
+        "footer": ["/a", "/b", "/c", "/c", "/ghost"],
+    })
+
+    assert result.status_code == 200
+    assert result.json()["footer"] == ["/c"]
+    assert client.get(URL).json() == result.json()
+    assert client.put(URL, json={"footer": [f"/p{i}" for i in range(51)]}).status_code == 422
+
+
 def test_limits(client: TestClient) -> None:
     as_admin(client)
 
@@ -77,7 +90,7 @@ def test_private_per_account(client_factory, email: FakeEmailSender) -> None:
     make_member(alice, email)
     make_member(alice, email, "bob")
     login(alice, "alice")
-    save(alice, ["/a", "/b"], pinned=["/b"])
+    alice.put(URL, json={"order": ["/a", "/b"], "footer": ["/b"]})
 
     bob = client_factory()
     login(bob, "bob")
@@ -86,6 +99,7 @@ def test_private_per_account(client_factory, email: FakeEmailSender) -> None:
     save(bob, ["/c"])
     bob.delete(URL)
     assert alice.get(URL).json()["order"] == ["/a", "/b"]
+    assert alice.get(URL).json()["footer"] == ["/b"]
 
 
 def test_gateway_down_reads_default_but_refuses_saves(client: TestClient, db_gateway, monkeypatch) -> None:
