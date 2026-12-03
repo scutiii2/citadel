@@ -1,10 +1,11 @@
-"""Password, passphrase, PIN and TOTP generation from `secrets` (OS CSPRNG), never `random`.
+"""Password, passphrase, PIN, color and TOTP generation from `secrets` (OS CSPRNG).
 Nothing is stored or logged; with `email_to` the value is emailed and left out of the result."""
 
 from __future__ import annotations
 
 import base64
 import binascii
+import colorsys
 import hashlib
 import hmac
 import math
@@ -15,6 +16,7 @@ import time
 from urllib.parse import quote, urlencode
 
 from src.capabilities.generator.contract import (
+    ColorResult,
     PassphraseResult,
     PasswordResult,
     PinResult,
@@ -65,7 +67,18 @@ def _email_instead(result, recipients: list[str], label: str, lines: list[str], 
 
 
 class GeneratorDesk:
-    """Random passwords, passphrases, PINs and TOTP secrets and codes."""
+    """Random passwords, passphrases, PINs, colors, and TOTP secrets and codes."""
+
+    def generate_color(self) -> ColorResult:
+        """Sample an sRGB color and describe its exact position on an HSV wheel."""
+        rgb = secrets.token_bytes(3)
+        red, green, blue = rgb
+        hue, saturation, brightness = colorsys.rgb_to_hsv(red / 255, green / 255, blue / 255)
+        color = "#" + rgb.hex().upper()
+        return ColorResult(
+            color=color, hue=hue * 360, saturation=saturation,
+            brightness=brightness, message=f"Generated color {color}.",
+        )
 
     def generate_password(self, 
         length: int = 20,

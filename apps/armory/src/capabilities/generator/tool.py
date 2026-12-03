@@ -10,6 +10,7 @@ from pydantic import Field
 
 from src.capabilities.generator import domain
 from src.capabilities.generator.contract import (
+    ColorResult,
     PassphraseResult,
     PasswordResult,
     PinResult,
@@ -86,6 +87,15 @@ def tool_gen_generatePin(
     returned, so it cannot be checked later by the caller.
     For authenticator-app codes use `tool_gen_getTotpCode`."""
     return domain.desk.generate_pin(length, email_to)
+
+
+@command(name="color", description="Generate a random color")
+@mcp.tool(meta={"keywords": ["generator", "color", "colour", "random", "hex"], "display_label": "Generating color"},
+          annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+@offload
+def tool_gen_generateColor() -> ColorResult:
+    """Generate a random sRGB color as a hex code with HSV wheel coordinates."""
+    return domain.desk.generate_color()
 
 
 @command(name="totp_secret", description="Generate a TOTP secret for an authenticator app")

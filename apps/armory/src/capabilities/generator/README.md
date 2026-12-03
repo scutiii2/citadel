@@ -1,6 +1,6 @@
 # capabilities/generator/
 
-Generate random passwords, passphrases, PINs and one-time codes, create TOTP secrets, and show the current TOTP code for a secret - five tools.
+Generate random passwords, passphrases, PINs, colors and one-time codes. Create TOTP secrets and show their current codes.
 
 ## Tools
 
@@ -9,6 +9,7 @@ Generate random passwords, passphrases, PINs and one-time codes, create TOTP sec
 | `tool_gen_generatePassword` | Random password with chosen character types. | Local |
 | `tool_gen_generatePassphrase` | Random-word passphrase. | Local |
 | `tool_gen_generatePin` | Random numeric PIN or one-time code. | Local |
+| `tool_gen_generateColor` | Random sRGB color as a hex code with HSV wheel coordinates. | Local |
 | `tool_gen_generateTotpSecret` | New TOTP secret and otpauth:// URI. | Local |
 | `tool_gen_getTotpCode` | Current TOTP code for a secret. | Local |
 
@@ -19,6 +20,7 @@ Generate random passwords, passphrases, PINs and one-time codes, create TOTP sec
 | `tool_gen_generatePassword` | `/gen password` | <ul><li>`length` - optional, default `20`. Password length (8 to 128).</li><li>`use_upper` - optional, default `true`. Include A-Z.</li><li>`use_lower` - optional, default `true`. Include a-z.</li><li>`use_digits` - optional, default `true`. Include 0-9.</li><li>`use_symbols` - optional, default `true`. Include symbols.</li><li>`exclude_ambiguous` - optional, default `false`. Leave out look-alike characters (I l 1 O 0 o).</li><li>`email_to` - optional. Email address(es), comma-separated, to send the value to instead of showing it.</li></ul> |
 | `tool_gen_generatePassphrase` | `/gen passphrase` | <ul><li>`words` - optional, default `6`. How many words (3 to 12).</li><li>`separator` - optional, default `-`. Text between words (up to 3 characters).</li><li>`capitalize` - optional, default `false`. Capitalise each word.</li><li>`add_number` - optional, default `false`. Append one random digit.</li><li>`email_to` - optional. Email address(es), comma-separated, to send the value to instead of showing it.</li></ul> |
 | `tool_gen_generatePin` | `/gen pin` | <ul><li>`length` - optional, default `6`. How many digits (4 to 12).</li><li>`email_to` - optional. Email address(es), comma-separated, to send the value to instead of showing it.</li></ul> |
+| `tool_gen_generateColor` | `/gen color` | None |
 | `tool_gen_generateTotpSecret` | `/gen totp_secret` | <ul><li>`issuer` - optional. Service name shown in the authenticator app.</li><li>`account` - optional. Account name shown in the authenticator app.</li><li>`email_to` - optional. Email address(es), comma-separated, to send the value to instead of showing it.</li></ul> |
 | `tool_gen_getTotpCode` | `/gen totp` | <ul><li>`secret` - required. Base32 TOTP secret.</li><li>`digits` - optional, default `6`. Code length (6 to 8).</li><li>`period` - optional, default `30`. Seconds each code stays valid (15 to 120).</li><li>`email_to` - optional. Email address(es), comma-separated, to send the value to instead of showing it.</li></ul> |
 
@@ -31,11 +33,11 @@ Generate random passwords, passphrases, PINs and one-time codes, create TOTP sec
 
 ## Emailing a value
 
-Every tool takes an optional `email_to` (comma-separated addresses). The tool generates the value, sends it through `services/email_delivery.deliver_email` (alias `generator`, so the Email capability must be online and configured) and returns the result with the value fields empty, `emailed_to` set and a message that only confirms the send. The value never reaches the model or the chat transcript. Addresses are checked before anything is generated; if delivery fails the tool raises and no value is returned. Because a tool can now send mail, none of the five declares `readOnlyHint`: ember's Auto approval mode asks before running them.
+Credential tools accept optional `email_to` (comma-separated addresses). They send the value through the Email capability and return empty value fields, `emailed_to` and a delivery confirmation. They validate addresses before generating a value and raise if delivery fails. Ember asks for approval before running these tools in Auto mode. Color generation returns its value directly and declares `readOnlyHint`.
 
 ## Page
 
-ember_web has a dedicated Generator page at `/generator` (`GeneratorView.vue`, needs `tools.execute`): one tabbed card (Password, Passphrase and PIN regenerate live as you change a control; TOTP secret and TOTP code run on request) with a strength bar from `entropy_bits`. The capability has no `gui/page.json`.
+Ember's Generator page at `/generator` requires `tools.execute`. Each generator opens in a drawer. Color animates a marker across the spectrum wheel and shows the hex code and a copy button after it lands. Credential generators show a strength bar when the result includes `entropy_bits`.
 
 ## Configuration
 

@@ -32,6 +32,14 @@ class PinResult(BaseModel):
     message: str = Field(description="Human-readable summary, safe to relay verbatim.")
 
 
+class ColorResult(BaseModel):
+    color: str = Field(description="The generated sRGB color in #RRGGBB notation.")
+    hue: float = Field(ge=0, lt=360, description="Hue angle in degrees, starting at red.")
+    saturation: float = Field(ge=0, le=1, description="HSV saturation, measured from the center of the wheel.")
+    brightness: float = Field(ge=0, le=1, description="HSV value, from black to full brightness.")
+    message: str = Field(description="Human-readable summary, safe to relay verbatim.")
+
+
 class TotpSecretResult(BaseModel):
     secret: str | None = Field(description="Base32 TOTP secret for an authenticator app. Shown once; not stored. Empty when emailed.")
     otpauth_uri: str | None = Field(description="otpauth:// URI an authenticator app or QR generator can import. Empty when emailed.")

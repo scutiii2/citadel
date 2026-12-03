@@ -1,9 +1,10 @@
 {
-  "summary": "Generate random passwords, passphrases, PINs and one-time codes, create TOTP secrets, and show the current TOTP code for a secret. Nothing generated is stored. Every tool can email its value straight to an inbox with email_to, so it never appears in the chat.",
+  "summary": "Generate random passwords, passphrases, PINs, colors and one-time codes, create TOTP secrets, and show the current TOTP code for a secret. Nothing generated is stored. Credential tools can email their values with email_to instead of returning them to chat.",
   "tools": [
     {"name": "tool_gen_generatePassword", "purpose": "Random password with chosen character types.", "connection": "Local", "commands": ["password"]},
     {"name": "tool_gen_generatePassphrase", "purpose": "Random-word passphrase.", "connection": "Local", "commands": ["passphrase"]},
     {"name": "tool_gen_generatePin", "purpose": "Random numeric PIN or one-time code.", "connection": "Local", "commands": ["pin"]},
+    {"name": "tool_gen_generateColor", "purpose": "Random sRGB color as a hex code with HSV wheel coordinates.", "connection": "Local", "commands": ["color"]},
     {"name": "tool_gen_generateTotpSecret", "purpose": "New TOTP secret and otpauth:// URI.", "connection": "Local", "commands": ["totp_secret"]},
     {"name": "tool_gen_getTotpCode", "purpose": "Current TOTP code for a secret.", "connection": "Local", "commands": ["totp"]}
   ],
@@ -28,6 +29,7 @@
       {"name": "length", "required": false, "default": "6", "description": "How many digits (4 to 12)."},
       {"name": "email_to", "required": false, "default": "", "description": "Email address(es), comma-separated, to send the value to instead of showing it. It is then not returned."}
     ]},
+    {"name": "color", "tool": "tool_gen_generateColor", "params": []},
     {"name": "totp_secret", "tool": "tool_gen_generateTotpSecret", "params": [
       {"name": "issuer", "required": false, "default": "", "description": "Service name shown in the authenticator app."},
       {"name": "account", "required": false, "default": "", "description": "Account name shown in the authenticator app."},

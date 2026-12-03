@@ -76,11 +76,11 @@ describe("GeneratorView", () => {
     await credentials.trigger("click");
     await filter.trigger("click");
     expect(filter.classes()).toContain("has-filters");
-    expect(w.findAll(".tool-grid li")).toHaveLength(2);
+    expect(w.findAll(".tool-grid li")).toHaveLength(3);
     await search.setValue("password");
     expect(w.text()).toContain("No generators match your filters");
     await tabButton(w, "Clear search and filters").trigger("click");
-    expect(w.findAll(".tool-grid li")).toHaveLength(5);
+    expect(w.findAll(".tool-grid li")).toHaveLength(6);
 
     await filter.trigger("click");
     await codes.trigger("click");
@@ -101,7 +101,7 @@ describe("GeneratorView", () => {
     await search.setValue("unmatched");
     expect(w.text()).toContain("No generators match your search");
     await tabButton(w, "Clear search").trigger("click");
-    expect(w.findAll(".tool-grid li")).toHaveLength(5);
+    expect(w.findAll(".tool-grid li")).toHaveLength(6);
     expect(mocks.runTool).not.toHaveBeenCalled();
   });
 
@@ -121,6 +121,17 @@ describe("GeneratorView", () => {
     expect(w.text()).toContain("Your generated value will appear here.");
     expect(mocks.runTool).not.toHaveBeenCalled();
     expect(w.find("[data-testid=generated-value]").exists()).toBe(false);
+  });
+
+  it("rejects a color result with invalid wheel coordinates", async () => {
+    mocks.runTool.mockResolvedValue(ok({ color: "#408080", hue: 360, saturation: 0.5, brightness: 128 / 255 }));
+    const w = await show("Color");
+    await generate(w);
+
+    expect(mocks.runTool).toHaveBeenCalledWith("tool_gen_generateColor", {});
+    expect(w.get("[role=alert]").text()).toBe("The generator returned an invalid color.");
+    expect(w.find("[data-testid=generated-value]").exists()).toBe(false);
+    w.unmount();
   });
 
   it("makes a password when Generate is pressed, hidden until Reveal, with its strength", async () => {
