@@ -38,7 +38,11 @@ export const NAV_PAGES: NavPage[] = [
   {
     to: "/brain",
     label: "Brain",
-    icon: ["M12 5v16", "M12 5C9 3 6 3 3 4v15c3-1 6-1 9 2 3-3 6-3 9-2V4c-3-1-6-1-9 1Z", "M6 8h3m-3 4h3m6-4h3m-3 4h3"],
+    icon: [
+      "M12 18V5",
+      "M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4",
+      "M17.6 6.5A3 3 0 1 0 12 5a3 3 0 1 0-5.6 1.5 4 4 0 0 0-2.8 5.6 4 4 0 0 0 .6 6.9A4 4 0 0 0 12 20a4 4 0 0 0 7.8-1 4 4 0 0 0 .6-6.9 4 4 0 0 0-2.8-5.6",
+    ],
     description: "Your personal notes and the skills Ember learns for you.",
     permission: "chat.use",
   },

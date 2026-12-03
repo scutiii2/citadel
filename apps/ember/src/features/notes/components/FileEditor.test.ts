@@ -10,8 +10,7 @@ function mountEditor(props: Record<string, unknown> = {}) {
   const wrapper = mount(FileEditor, {
     props: {
       title: "Tea", body: "Green", tags: [], tagText: "", agentEditable: false,
-      file: manual, knownTags: [], maxChars: 20_000, canRevert: false, revertHint: "", disabled: false,
-      canShare: true, shareHint: "",
+      file: manual, knownTags: [], maxChars: 20_000, disabled: false,
       ...handlers, ...props,
     },
     attachTo: document.body,
@@ -20,19 +19,13 @@ function mountEditor(props: Record<string, unknown> = {}) {
 }
 
 describe("FileEditor", () => {
-  it("offers Share for a saved file and asks the page to open the dialog", async () => {
-    const w = mountEditor();
-    const button = w.findAll("button").find((b) => b.text() === "Share a copy…")!;
-    expect(button.attributes("disabled")).toBeUndefined();
-    await button.trigger("click");
-    expect(w.emitted("share")).toHaveLength(1);
-  });
-
-  it("keeps Share off, with the reason, until the file is saved and unchanged", () => {
-    const w = mountEditor({ canShare: false, shareHint: "Save your changes first. A share sends the saved file." });
-    expect(w.findAll("button").find((b) => b.text() === "Share a copy…")!.attributes("disabled")).toBeDefined();
-    expect(w.text()).toContain("Save your changes first.");
-    expect(mountEditor({ file: null }).text()).not.toContain("Share a copy…");
+  it("renders saved Markdown, checklist states, and choices without edit controls", () => {
+    const w = mountEditor({ reading: true, tags: ["citadel"], body: "**Green**\n\n<!-- ember:note-items -->\n- [x] Make tea\n- ( ) Green\n- (x) Black" });
+    expect(w.get(".reader-text strong").text()).toBe("Green");
+    expect(w.get('[aria-label="Checklist"]').text()).toContain("Completed: Make tea");
+    expect(w.get('[aria-label="Choose one"]').text()).toContain("Selected: Black");
+    expect(w.get(".reader-meta").text()).toContain("citadel");
+    expect(w.find("textarea, input, button").exists()).toBe(false);
   });
 
   it("shows the title and the text with their limits", () => {
@@ -92,25 +85,6 @@ describe("FileEditor", () => {
     expect(w.props("body")).toContain("- [x] Make tea");
     expect(w.props("body")).toContain("- (x) Black");
     expect((w.get("textarea").element as HTMLTextAreaElement).value).toBe("New text");
-  });
-
-  it("restore original is only there for an edited file, and waits for a clean editor", async () => {
-    expect(mountEditor().text()).not.toContain("Restore original");
-    const edited = { ...manual, source: "automatic", edited: true, warning: "w" } as const;
-    const blocked = mountEditor({ file: edited, canRevert: false, revertHint: "Save or discard your changes first." });
-    const button = blocked.findAll("button").find((b) => b.text() === "Restore original")!;
-    expect(button.attributes("disabled")).toBeDefined();
-    expect(blocked.text()).toContain("Save or discard your changes first.");
-    const ready = mountEditor({ file: edited, canRevert: true });
-    await ready.findAll("button").find((b) => b.text() === "Restore original")!.trigger("click");
-    expect(ready.emitted("revert")).toHaveLength(1);
-  });
-
-  it("delete is offered for a saved file only", async () => {
-    const saved = mountEditor();
-    await saved.findAll("button").find((b) => b.text() === "Delete this file")!.trigger("click");
-    expect(saved.emitted("remove")).toHaveLength(1);
-    expect(mountEditor({ file: null }).text()).not.toContain("Delete this file");
   });
 
   it("offers agent editing after the file exists", () => {

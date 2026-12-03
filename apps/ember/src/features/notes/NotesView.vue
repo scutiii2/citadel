@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { ConfirmModal, PageLayout, PanelHelp, RecordDrawer } from "@citadel/ui";
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useId, watch } from "vue";
 import "@citadel/ui/infoPage.css";
 import SearchField from "../../components/ui/lists/SearchField.vue";
 import StateMessage from "../../components/ui/status/StateMessage.vue";
+import DangerZone from "../../components/ui/status/DangerZone.vue";
 import { ApiError } from "../../api/http";
 import { useAuthStore } from "../../stores/auth";
 import { useUnsavedGuard } from "../../composables/useUnsavedGuard";
+import { useOutsideClose } from "../../composables/useOutsideClose";
 import { readStored, writeStored } from "../../utils/browser/storage";
 import { errorMessage } from "../../utils/errors";
 import { serverBase } from "../../utils/server";
@@ -44,6 +46,10 @@ const form = reactive({ title: "", body: "", tags: [] as string[], agentEditable
 const saved = reactive({ title: "", body: "", tags: [] as string[], agentEditable: false });
 const tagText = ref("");
 const editor = ref<InstanceType<typeof FileEditor> | null>(null);
+const editing = ref(false);
+const writing = computed(() => selected.value === NEW || editing.value);
+const editButton = ref<HTMLButtonElement | null>(null);
+const confirmCancel = ref(false);
 const newFileButton = ref<HTMLButtonElement | null>(null);
 // The newer version the server holds, while a refused save waits for the user's choice.
 const conflict = ref<BrainFile | null>(null);
@@ -61,6 +67,12 @@ const historyOpen = ref(false);
 const historyBusy = ref(false);
 const historyError = ref("");
 const shareTarget = ref<ShareTarget | null>(null);
+const historySection = ref<HTMLElement | null>(null);
+const moreId = useId();
+const moreRoot = ref<HTMLElement | null>(null);
+const moreButton = ref<HTMLButtonElement | null>(null);
+const moreOpen = ref(false);
+useOutsideClose(moreRoot, moreOpen, () => { moreOpen.value = false; });
 const pinned = ref(new Set<string>());
 const pinKey = computed(() => auth.account ? `ember.notes.pins:${serverBase()}:${auth.account.id}` : "");
 
@@ -102,14 +114,7 @@ const dirty = computed(
 );
 const canSave = computed(() => (selected.value === NEW || opened.value !== null) && form.title.trim() !== "" && dirty.value && !busy.value && conflict.value === null);
 const canRevert = computed(() => opened.value?.edited === true && !dirty.value && !busy.value && conflict.value === null);
-const revertHint = computed(() => (opened.value?.edited && dirty.value ? "Save or discard your changes first." : ""));
 const canShare = computed(() => opened.value !== null && !dirty.value && !busy.value && conflict.value === null);
-const shareHint = computed(() => {
-  if (conflict.value) return "Resolve the file conflict before sharing.";
-  if (dirty.value) return "Save your changes first. A share sends the saved file.";
-  if (busy.value) return "Wait for the file change to finish before sharing.";
-  return "";
-});
 
 function share(): void {
   const file = opened.value;
@@ -172,7 +177,7 @@ const quotaText = computed(() => {
   const s = store.summary;
   return s ? `${s.files} of ${s.max_files} files · ${formatBytes(s.bytes)} of ${formatBytes(s.max_total_bytes)}` : "";
 });
-const drawerTitle = computed(() => selected.value === NEW ? "New note" : opened.value?.title || "Note editor");
+const drawerTitle = computed(() => selected.value === NEW ? "New note" : editing.value ? "Edit note" : "Note");
 
 // Search waits for a pause in typing; an empty box shows the list again.
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -211,6 +216,7 @@ async function show(target: string | null): Promise<void> {
   shareTarget.value = null;
   const run = ++openRun;
   selected.value = target;
+  editing.value = moreOpen.value = confirmCancel.value = false;
   formError.value = "";
   notice.value = "";
   openError.value = "";
@@ -230,7 +236,58 @@ async function show(target: string | null): Promise<void> {
   }
   await nextTick();
   await nextTick();
-  if (run === openRun && target !== null) editor.value?.focusTitle();
+  if (run === openRun && target === NEW) editor.value?.focusTitle();
+  else if (run === openRun && opened.value) editButton.value?.focus({ preventScroll: true });
+}
+
+async function startEditing(): Promise<void> {
+  if (!opened.value || busy.value || conflict.value) return;
+  moreOpen.value = historyOpen.value = false;
+  formError.value = notice.value = "";
+  editing.value = true;
+  await nextTick();
+  editor.value?.focusTitle();
+}
+
+function cancelEditing(): void {
+  if (dirty.value) confirmCancel.value = true;
+  else void endEditing();
+}
+
+async function endEditing(): Promise<void> {
+  confirmCancel.value = false;
+  if (selected.value === NEW) {
+    await show(null);
+    return;
+  }
+  editing.value = false;
+  fillEditor(opened.value);
+  formError.value = notice.value = "";
+  // The native confirmation must close before it can release drawer focus.
+  await nextTick();
+  await nextTick();
+  editButton.value?.focus({ preventScroll: true });
+}
+
+function dismissMore(): void {
+  moreOpen.value = false;
+  moreButton.value?.focus({ preventScroll: true });
+}
+
+function escapeMore(event: KeyboardEvent): void {
+  if (!moreOpen.value) return;
+  event.preventDefault();
+  event.stopPropagation();
+  dismissMore();
+}
+
+function chooseNoteAction(action: "share" | "history" | "archive" | "revert" | "delete"): void {
+  dismissMore();
+  if (action === "share") share();
+  else if (action === "history") void toggleHistory();
+  else if (action === "archive") void moveNote();
+  else if (action === "revert") confirmRevert.value = true;
+  else confirmDelete.value = true;
 }
 
 function go(target: string | null): void {
@@ -294,18 +351,21 @@ async function loadHistory(): Promise<void> {
   }
 }
 
-function toggleHistory(): void {
+async function toggleHistory(): Promise<void> {
   historyOpen.value = !historyOpen.value;
   if (historyOpen.value && history.value === null) void loadHistory();
+  if (historyOpen.value) {
+    await nextTick();
+    historySection.value?.focus();
+  }
 }
 
 function restoreVersion(version: NoteVersion): void {
-  if (dirty.value || busy.value || conflict.value) return;
+  if (!opened.value || dirty.value || busy.value || conflict.value) return;
   form.title = version.title;
   form.body = version.body;
   form.tags = [...version.tags];
-  historyOpen.value = false;
-  editor.value?.focusTitle();
+  void startEditing();
 }
 
 async function moveNote(): Promise<void> {
@@ -473,6 +533,7 @@ function resetPage(): void {
   archive.value = false;
   filtersOpen.value = false;
   resetHistory();
+  editing.value = moreOpen.value = confirmCancel.value = false;
   fillEditor(null);
 }
 
@@ -551,6 +612,11 @@ watch(() => auth.account?.id, () => {
     <RecordDrawer :open="selected !== null" :title="drawerTitle" :confirm-close="dirty"
       :busy="saving || removing || reverting" :note="dirty ? 'Unsaved changes' : notice || undefined"
       :fallback-focus="focusBoard" @close="show(null)">
+      <template #help>
+        <PanelHelp title="Note drawer">
+          <p>Read a saved note or choose Edit note to change its text, lists, tags and agent access. More contains sharing, history and file actions.</p>
+        </PanelHelp>
+      </template>
       <template v-if="selected !== null">
         <StateMessage v-if="opening" kind="loading">Opening …</StateMessage>
         <StateMessage v-else-if="openError" kind="error" @retry="selected !== null && show(selected)">Could not open this file: {{ openError }}</StateMessage>
@@ -564,22 +630,14 @@ watch(() => auth.account?.id, () => {
             v-model:tagText="tagText"
             v-model:agentEditable="form.agentEditable"
             :file="opened"
+            :updated-at="opened?.updated_at"
+            :reading="!writing"
             :known-tags="knownTags"
             :max-chars="maxChars"
-            :can-revert="canRevert"
-            :revert-hint="revertHint"
-            :can-share="canShare"
-            :share-hint="shareHint"
             :disabled="busy"
-            @share="share"
-            @revert="confirmRevert = true"
-            @remove="confirmDelete = true"
           />
-          <div v-if="opened" class="note-tools">
-            <button type="button" class="chip" :aria-expanded="historyOpen" @click="toggleHistory">Version history</button>
-            <button type="button" class="chip" :disabled="!canShare" @click="moveNote">{{ opened.archived ? "Move to Notes" : "Archive note" }}</button>
-          </div>
-          <section v-if="historyOpen" class="history" aria-label="Version history">
+          <section v-if="historyOpen" ref="historySection" class="history" aria-label="Version history" tabindex="-1">
+            <h3>Version history</h3>
             <StateMessage v-if="historyBusy" kind="loading">Loading history …</StateMessage>
             <StateMessage v-else-if="historyError" kind="error" @retry="loadHistory">Could not load history: {{ historyError }}</StateMessage>
             <StateMessage v-else-if="!history?.length" kind="empty" title="No earlier versions">Earlier versions appear after you save edits.</StateMessage>
@@ -590,7 +648,6 @@ watch(() => auth.account?.id, () => {
               <p class="version-text">{{ version.body.replace("<!-- ember:note-items -->", "") }}</p>
               <button type="button" class="chip" :disabled="dirty || busy || !!conflict" @click="restoreVersion(version)">Use version</button>
             </details>
-            <p v-if="dirty && history?.length" class="muted">Save your changes before using another version.</p>
           </section>
           <p v-if="formError" class="error form-error" role="alert">{{ formError }}</p>
           <div v-if="conflict" class="conflict" role="alert">
@@ -603,12 +660,47 @@ watch(() => auth.account?.id, () => {
         </template>
       </template>
       <template #footer>
-        <button type="button" class="primary" :aria-busy="saving" :disabled="!canSave" @click="save">Save</button>
+        <div v-if="writing || opened" class="drawer-actions">
+          <template v-if="writing">
+            <button type="button" class="chip" :disabled="busy" @click="cancelEditing">Cancel</button>
+            <button type="button" class="primary" :aria-busy="saving" :disabled="!canSave" @click="save">
+              {{ selected === NEW ? "Save note" : "Save changes" }}
+            </button>
+          </template>
+          <template v-else-if="opened">
+            <div ref="moreRoot" class="more-actions" @keydown.esc="escapeMore">
+              <button ref="moreButton" type="button" class="chip more-button"
+                :aria-expanded="moreOpen" :aria-controls="moreOpen ? moreId : undefined" :disabled="busy || !!conflict"
+                @click="moreOpen = !moreOpen">
+                More <svg class="line-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+              </button>
+              <div v-if="moreOpen" :id="moreId" class="more-panel">
+                <button type="button" class="chip" :disabled="!canShare" @click="chooseNoteAction('share')">Share a copy…</button>
+                <button type="button" class="chip" :aria-pressed="historyOpen" @click="chooseNoteAction('history')">Version history</button>
+                <button type="button" class="chip" :disabled="!canShare" @click="chooseNoteAction('archive')">{{ opened.archived ? "Move to Notes" : "Archive note" }}</button>
+                <button v-if="opened.edited" type="button" class="chip" :disabled="!canRevert" @click="chooseNoteAction('revert')">Restore original</button>
+                <DangerZone label="Danger zone">
+                  <button type="button" class="danger" @click="chooseNoteAction('delete')">Delete this file</button>
+                </DangerZone>
+              </div>
+            </div>
+            <button ref="editButton" type="button" class="primary" :disabled="busy || !!conflict" @click="startEditing">Edit note</button>
+          </template>
+        </div>
       </template>
     </RecordDrawer>
 
     <ProposalsDialog v-if="suggesting" :open="suggesting" @close="suggesting = false" @done="suggested" />
     <ShareDialog v-if="shareTarget" :open="true" :target="shareTarget" @close="shareTarget = null" />
+    <ConfirmModal
+      :open="confirmCancel"
+      title="Discard changes?"
+      message="Your unsaved changes will be lost."
+      confirm-label="Discard changes"
+      danger
+      @confirm="endEditing"
+      @close="confirmCancel = false"
+    />
     <ConfirmModal
       :open="confirmDelete"
       title="Delete this file?"
@@ -670,13 +762,20 @@ watch(() => auth.account?.id, () => {
 .conflict-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .conflict-actions button { overflow-wrap: anywhere; }
 .form-error { margin: 12px 20px; }
-.note-tools { display: flex; flex-wrap: wrap; gap: 6px; padding-block: 12px; }
-.history { border-top: 1px solid var(--border); }
+.drawer-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: 1 0 auto; }
+.drawer-actions:has(.more-actions) { justify-content: space-between; }
+.drawer-actions > button, .more-button { min-height: 44px; }
+.more-actions { position: relative; }
+.more-button { display: inline-flex; align-items: center; gap: 6px; }
+.more-button svg { width: 14px; height: 14px; }
+.more-panel { position: absolute; inset: auto auto calc(100% + 8px) 0; z-index: 1; display: grid; gap: 4px; width: min(240px, calc(100vw - 56px)); max-height: 55dvh; overflow: auto; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); }
+.more-panel > .chip { min-height: 44px; text-align: start; border-color: transparent; background: transparent; }
+.more-panel > .chip:is(:hover, [aria-pressed="true"]) { background: var(--surface); }
+.history { margin-block-start: 20px; padding-block-start: 12px; border-top: 1px solid var(--border); }
+.history h3 { margin: 0; }
 .history-version { padding-block: 8px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .history-version summary { cursor: pointer; color: var(--muted); }
 .version-text { white-space: pre-wrap; }
-.notes :deep(.record-drawer .writing) { padding-inline: 0; }
-.notes :deep(.record-drawer .tools) { padding-inline: 0; }
 @media (max-width: 767px) {
   .notes :deep(.page-column) { padding: 12px 12px 0; }
   .notes :deep(.page-head) { flex-direction: row; gap: 0; }

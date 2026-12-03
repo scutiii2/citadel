@@ -89,6 +89,16 @@ async function open(w: VueWrapper, id: string) {
   await flushPromises();
 }
 
+async function edit(w: VueWrapper) {
+  await buttonByText(w, "Edit note")!.trigger("click");
+  await flushPromises();
+}
+
+async function more(w: VueWrapper, action: string) {
+  await buttonByText(w, "More")!.trigger("click");
+  await buttonByText(w, action)!.trigger("click");
+}
+
 describe("NotesView", () => {
   it("guides users to the existing create action only when there are no files or search query", async () => {
     const w = await setup();
@@ -107,17 +117,25 @@ describe("NotesView", () => {
     client.get.mockResolvedValue(full("a", "Tea", "# Brewing\nSteep.\n## Storage\nDry."));
     const w = await setup([row("a", "Tea")]);
     await open(w, "a");
-    await buttonByText(w, "Share a copy…")!.trigger("click");
+    await more(w, "Share a copy…");
     expect(w.get('[data-test="share-dialog"]').text()).toBe("file a Brewing|Storage");
   });
 
-  it("does not offer to share while there are unsaved changes", async () => {
+  it("hides file actions while editing and returns to the saved note after discarding", async () => {
     client.get.mockResolvedValue(full("a", "Tea", "Body"));
     const w = await setup([row("a", "Tea")]);
     await open(w, "a");
+    await edit(w);
     await text(w).setValue("Edited");
-    expect(buttonByText(w, "Share a copy…")!.attributes("disabled")).toBeDefined();
-    expect(w.text()).toContain("Save your changes first.");
+    expect(buttonByText(w, "More")).toBeUndefined();
+    await buttonByText(w, "Cancel")!.trigger("click");
+    await flushPromises();
+    expect(confirm()).not.toBeNull();
+    confirm()!.click();
+    await flushPromises();
+    expect(w.get(".reader-text").text()).toBe("Body");
+    expect(client.update).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(buttonByText(w, "Edit note")!.element);
   });
 
   it("lists the server's files and shows the quota", async () => {
@@ -189,7 +207,11 @@ describe("NotesView", () => {
     const w = await setup([row("a", "Tea")]);
     await open(w, "a");
     expect(client.get).toHaveBeenCalledExactlyOnceWith("a");
-    expect((title(w).element as HTMLInputElement).value).toBe("Tea");
+    expect(w.get(".reader-heading h2").text()).toBe("Tea");
+    expect(w.get(".reader-text").text()).toBe("Green tea");
+    expect(w.find("textarea").exists()).toBe(false);
+    await edit(w);
+    expect(document.activeElement).toBe(title(w).element);
     expect((text(w).element as HTMLTextAreaElement).value).toBe("Green tea");
   });
 
@@ -201,7 +223,7 @@ describe("NotesView", () => {
     client.get.mockResolvedValueOnce(full("a", "Tea", "Back"));
     await w.get('[role="alert"] button').trigger("click");
     await flushPromises();
-    expect((text(w).element as HTMLTextAreaElement).value).toBe("Back");
+    expect(w.get(".reader-text").text()).toBe("Back");
   });
 
   it("creates a top-level note using the selected tag", async () => {
@@ -215,7 +237,7 @@ describe("NotesView", () => {
     await text(w).setValue("Boil it");
     client.create.mockResolvedValue(full("n", "Rice", "Boil it", { tags: ["food"] }));
     client.list.mockResolvedValue({ files: [row("n", "Rice", { tags: ["food"] })], folders: [] });
-    await buttonByText(w, "Save")!.trigger("click");
+    await buttonByText(w, "Save note")!.trigger("click");
     await flushPromises();
     expect(client.create).toHaveBeenCalledExactlyOnceWith({ title: "Rice", body: "Boil it", tags: ["food"], folder: "" });
     expect(w.text()).toContain("Saved.");
@@ -226,9 +248,10 @@ describe("NotesView", () => {
     client.get.mockResolvedValue({ ...full("a", "Tea", "Green"), revision: 4 });
     const w = await setup([row("a", "Tea", { revision: 4 })]);
     await open(w, "a");
+    await edit(w);
     await text(w).setValue("Green and black");
     client.update.mockResolvedValue({ ...full("a", "Tea", "Green and black"), revision: 5 });
-    await buttonByText(w, "Save")!.trigger("click");
+    await buttonByText(w, "Save changes")!.trigger("click");
     await flushPromises();
     expect(client.update).toHaveBeenCalledExactlyOnceWith("a", { body: "Green and black" }, 4);
     expect(w.text()).toContain("Saved.");
@@ -239,9 +262,10 @@ describe("NotesView", () => {
     client.get.mockResolvedValue(full("a", "Tea"));
     const w = await setup([row("a", "Tea")]);
     await open(w, "a");
+    await edit(w);
     await w.get('input[type="checkbox"]').setValue(true);
     client.update.mockResolvedValue({ ...full("a", "Tea"), agent_editable: true, revision: 2 });
-    await buttonByText(w, "Save")!.trigger("click");
+    await buttonByText(w, "Save changes")!.trigger("click");
     await flushPromises();
     expect(client.update).toHaveBeenCalledExactlyOnceWith("a", { agent_editable: true }, 1);
   });
@@ -250,10 +274,11 @@ describe("NotesView", () => {
     client.get.mockResolvedValueOnce(full("a", "Tea", "Mine v1"));
     const w = await setup([row("a", "Tea")]);
     await open(w, "a");
+    await edit(w);
     await text(w).setValue("Mine v2");
     client.update.mockRejectedValueOnce(new ApiError(412, "This file changed since you opened it."));
     client.get.mockResolvedValueOnce({ ...full("a", "Tea", "Theirs", { last_editor: "agent" }), revision: 7 });
-    await buttonByText(w, "Save")!.trigger("click");
+    await buttonByText(w, "Save changes")!.trigger("click");
     await flushPromises();
     expect(w.get(".conflict").text()).toContain("An agent changed this file after you opened it.");
     client.update.mockResolvedValueOnce({ ...full("a", "Tea", "Mine v2"), revision: 8 });
@@ -267,10 +292,11 @@ describe("NotesView", () => {
     client.get.mockResolvedValueOnce(full("a", "Tea", "Mine v1"));
     const w = await setup([row("a", "Tea")]);
     await open(w, "a");
+    await edit(w);
     await text(w).setValue("Mine v2");
     client.update.mockRejectedValueOnce(new ApiError(412, "This file changed since you opened it."));
     client.get.mockResolvedValueOnce({ ...full("a", "Tea", "Theirs"), revision: 3 });
-    await buttonByText(w, "Save")!.trigger("click");
+    await buttonByText(w, "Save changes")!.trigger("click");
     await flushPromises();
     await buttonByText(w, "Show their version (drops my changes)")!.trigger("click");
     expect((text(w).element as HTMLTextAreaElement).value).toBe("Theirs");
@@ -281,9 +307,10 @@ describe("NotesView", () => {
     client.get.mockResolvedValue(full("a", "Tea"));
     const w = await setup([row("a", "Tea")]);
     await open(w, "a");
+    await edit(w);
     await text(w).setValue("More");
     client.update.mockRejectedValue(new ApiError(422, "Invalid note."));
-    await buttonByText(w, "Save")!.trigger("click");
+    await buttonByText(w, "Save changes")!.trigger("click");
     await flushPromises();
     expect(w.get(".form-error").text()).toBe("Invalid note.");
     expect((text(w).element as HTMLTextAreaElement).value).toBe("More");
@@ -297,7 +324,7 @@ describe("NotesView", () => {
     const archived = { ...note, revision: 2, archived: true };
     client.update.mockResolvedValueOnce(archived);
     client.list.mockResolvedValueOnce({ files: [row("a", "Tea", { archived: true })], folders: [] });
-    await buttonByText(w, "Archive note")!.trigger("click");
+    await more(w, "Archive note");
     await flushPromises();
     expect(client.update).toHaveBeenLastCalledWith("a", { archived: true }, 1);
     expect(rows(w)).toHaveLength(0);
@@ -306,7 +333,7 @@ describe("NotesView", () => {
     await open(w, "a");
     client.update.mockResolvedValueOnce({ ...note, revision: 3 });
     client.list.mockResolvedValueOnce({ files: [row("a", "Tea")], folders: [] });
-    await buttonByText(w, "Move to Notes")!.trigger("click");
+    await more(w, "Move to Notes");
     await flushPromises();
     expect(client.update).toHaveBeenLastCalledWith("a", { archived: false }, 2);
     expect(rows(w)).toHaveLength(0);
@@ -320,14 +347,14 @@ describe("NotesView", () => {
     client.history.mockResolvedValueOnce({ ...note, history: [
       { revision: 1, updated_at: note.updated_at, title: "First title", body: "First body", tags: ["tea"] },
     ] });
-    await buttonByText(w, "Version history")!.trigger("click");
+    await more(w, "Version history");
     await flushPromises();
     expect(client.history).toHaveBeenCalledExactlyOnceWith("a");
     await buttonByText(w, "Use version")!.trigger("click");
     expect((text(w).element as HTMLTextAreaElement).value).toBe("First body");
     expect(client.update).not.toHaveBeenCalled();
     client.update.mockResolvedValueOnce({ ...note, title: "First title", body: "First body", tags: ["tea"], revision: 3 });
-    await buttonByText(w, "Save")!.trigger("click");
+    await buttonByText(w, "Save changes")!.trigger("click");
     await flushPromises();
     expect(client.update).toHaveBeenCalledExactlyOnceWith("a", { title: "First title", body: "First body", tags: ["tea"] }, 2);
   });
@@ -338,17 +365,13 @@ describe("NotesView", () => {
     const w = await setup([row("a", "Plan", { ...agent, revision: 3 })]);
     await open(w, "a");
     expect(w.get('[data-test="agent-warning"]').text()).toContain("may break the agent that uses it");
-    await text(w).setValue("Changed");
-    expect(buttonByText(w, "Restore original")!.attributes("disabled")).toBeDefined();
-    await text(w).setValue("Steps");
-    expect(buttonByText(w, "Restore original")!.attributes("disabled")).toBeUndefined();
-    await buttonByText(w, "Restore original")!.trigger("click");
+    await more(w, "Restore original");
     await flushPromises();
     client.revert.mockResolvedValue({ ...full("a", "Plan", "Original steps", { ...agent, edited: false }), revision: 4 });
     confirm()!.click();
     await flushPromises();
     expect(client.revert).toHaveBeenCalledExactlyOnceWith("a", 3);
-    expect((text(w).element as HTMLTextAreaElement).value).toBe("Original steps");
+    expect(w.get(".reader-text").text()).toBe("Original steps");
     expect(w.text()).toContain("Original text restored.");
   });
 
@@ -356,7 +379,7 @@ describe("NotesView", () => {
     client.get.mockResolvedValue(full("a", "Tea"));
     const w = await setup([row("a", "Tea"), row("b", "Plan")]);
     await open(w, "a");
-    await buttonByText(w, "Delete this file")!.trigger("click");
+    await more(w, "Delete this file");
     await flushPromises();
     expect(client.remove).not.toHaveBeenCalled();
     client.remove.mockResolvedValue(undefined);
@@ -373,6 +396,7 @@ describe("NotesView", () => {
     client.get.mockImplementation(async (id: string) => full(id, id === "a" ? "Tea" : "Plan", "Body"));
     const w = await setup([row("a", "Tea"), row("b", "Plan")]);
     await open(w, "a");
+    await edit(w);
     await text(w).setValue("Edited");
     await w.get('dialog.record-drawer[open] button.close').trigger("click");
     await flushPromises();
@@ -387,7 +411,7 @@ describe("NotesView", () => {
     await flushPromises();
     expect(w.find('dialog.record-drawer[open]').exists()).toBe(false);
     await open(w, "b");
-    expect((title(w).element as HTMLInputElement).value).toBe("Plan");
+    expect(w.get(".reader-heading h2").text()).toBe("Plan");
   });
 
   it("pins files on this device and scopes them to the account", async () => {
@@ -441,8 +465,9 @@ describe("NotesView", () => {
     client.update.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
     const w = await setup([row("a", "Tea")]);
     await open(w, "a");
+    await edit(w);
     await text(w).setValue("Private draft");
-    await buttonByText(w, "Save")!.trigger("click");
+    await buttonByText(w, "Save changes")!.trigger("click");
     expect(client.update).toHaveBeenCalledTimes(1);
     useAuthStore().account = null;
     client.list.mockResolvedValue({ files: [], folders: [] });

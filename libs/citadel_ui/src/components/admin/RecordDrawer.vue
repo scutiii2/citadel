@@ -72,8 +72,10 @@ defineExpose({ requestSave, requestCancel: () => requestClose(false) });
 </script>
 
 <template>
-  <BaseModal :open="open" :title="title" side class="record-drawer" :class="{ expanded, 'can-edit': editable }" @close="requestClose(true)">
+  <BaseModal :open="open" :title="title" side class="record-drawer"
+    :class="{ expanded, 'can-edit': editable, 'has-help': $slots.help }" @close="requestClose(true)">
     <div class="drawer-tools">
+      <slot name="help" />
       <button v-if="editable && !editing" ref="editButton" type="button" class="admin-icon" aria-label="Edit" title="Edit" data-test="edit" @click="emit('edit')">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5 5 5m-15 9 1-5L16 3l5 5L10 19l-6 1z" /></svg>
       </button>
@@ -89,6 +91,7 @@ defineExpose({ requestSave, requestCancel: () => requestClose(false) });
     :title="confirmation === 'save' ? 'Save changes?' : 'Discard changes?'"
     :message="confirmation === 'save' ? 'Apply these changes?' : 'Your changes will be lost.'"
     :confirm-label="confirmation === 'save' ? saveLabel || 'Save changes' : 'Discard changes'"
+    :danger="confirmation !== 'save'"
     @confirm="confirm"
     @close="confirmation = undefined"
   />
@@ -99,11 +102,12 @@ dialog.record-drawer.side-modal:modal { display: flex; flex-direction: column; i
 dialog.record-drawer.expanded:modal { width: 90vw; }
 .record-drawer > :deep(header) { min-height: 68px; margin: 0; padding: 12px 16px 12px 24px; }
 .record-drawer > :deep(header h3) { min-width: 0; padding-inline-end: 46px; overflow-wrap: anywhere; }
-.can-edit > :deep(header h3) { padding-inline-end: 90px; }
+.record-drawer:is(.can-edit, .has-help) > :deep(header h3) { padding-inline-end: 90px; }
+.record-drawer.can-edit.has-help > :deep(header h3) { padding-inline-end: 134px; }
 .record-drawer > :deep(header .close) { flex: none; width: 44px; height: 44px; padding: 0; border-radius: var(--radius-md); }
 .record-drawer > :deep(header .close:hover) { background: var(--surface); color: var(--text); }
 .drawer-tools { position: absolute; inset: 12px 60px auto auto; display: flex; }
-.drawer-tools .admin-icon { width: 44px; height: 44px; }
+.drawer-tools :deep(.admin-icon) { width: 44px; height: 44px; }
 .drawer-body { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; overscroll-behavior: contain; padding: 0 24px 24px; }
 .drawer-note { flex: 1 1 12rem; min-width: 0; margin: 0; color: var(--muted); font-size: 0.85em; overflow-wrap: anywhere; }
 .drawer-footer { display: flex; flex-shrink: 0; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--border); padding: 12px 24px calc(12px + env(safe-area-inset-bottom, 0px)); }
