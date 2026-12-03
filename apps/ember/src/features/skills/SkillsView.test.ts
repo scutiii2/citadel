@@ -51,7 +51,9 @@ const field = (label: string) => {
 };
 async function edit(title = "Skill 1") {
   await card(title).trigger("click");
-  await wrapper.get('button[aria-label="Edit"]').trigger("click");
+  expect(wrapper.get('dialog[aria-label="Skill"] h2').text()).toBe(title);
+  await button("Edit skill").trigger("click");
+  expect(wrapper.get('dialog[aria-label="Edit skill"]').attributes("open")).toBeDefined();
 }
 
 describe("SkillsView", () => {
@@ -108,6 +110,7 @@ describe("SkillsView", () => {
     await button("Reject").trigger("click");
     await flushPromises();
     await card("Skill 2").trigger("click");
+    await wrapper.get(".manage summary").trigger("click");
     await button("Retire skill").trigger("click");
     await flushPromises();
     await card("Skill 1").trigger("click");
@@ -119,6 +122,7 @@ describe("SkillsView", () => {
   it("shares saved text from the drawer", async () => {
     await setup([skill(1, "active")]);
     await card("Skill 1").trigger("click");
+    await wrapper.get(".manage summary").trigger("click");
     await button("Share a copy…").trigger("click");
     expect(wrapper.get('[data-test="share-dialog"]').text()).toBe("skill 1");
   });
@@ -127,6 +131,7 @@ describe("SkillsView", () => {
     await setup([skill(1, "active")]);
     client.remove.mockRejectedValueOnce(new Error("Skill storage is unavailable")).mockResolvedValueOnce(undefined);
     await card("Skill 1").trigger("click");
+    await wrapper.get(".manage summary").trigger("click");
     await wrapper.get('button[aria-label="Delete skill Skill 1"]').trigger("click");
     const confirm = () => wrapper.get('dialog[aria-label="Delete this skill?"]');
     expect(client.remove).not.toHaveBeenCalled();

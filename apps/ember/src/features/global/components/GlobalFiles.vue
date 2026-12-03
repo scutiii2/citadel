@@ -11,7 +11,7 @@ import type { BrainFileRow, SearchHit } from "../../notes/api/BrainClient";
 import { globalClient } from "../api/GlobalClient";
 import GlobalFileDialog from "./GlobalFileDialog.vue";
 
-defineProps<{ canWrite: boolean }>();
+defineProps<{ canWrite: boolean; inHeader?: boolean }>();
 const auth = useAuthStore();
 const fallbackLimit = 20_000;
 const maxChars = ref(fallbackLimit);
@@ -20,6 +20,7 @@ const error = ref("");
 const files = ref<BrainFileRow[]>([]);
 const folders = ref<string[]>([]);
 const folder = ref<string | null>(null);
+const filtersOpen = ref(false);
 const query = ref("");
 const hits = ref<SearchHit[] | null>(null);
 const searchError = ref("");
@@ -76,6 +77,7 @@ watch(query, (text) => {
 function clear(): void {
   active = false;
   folder.value = null;
+  filtersOpen.value = false;
   query.value = "";
   listings++;
   cancelSearch();
@@ -106,15 +108,21 @@ function finished(message: string): void {
 
 <template>
   <div class="global-files">
-    <div class="toolbar">
-      <SearchField v-model="query" class="search" label="Search global files" placeholder="Search…" maxlength="200" />
+    <div class="toolbar" :class="{ 'in-header': inHeader }">
+      <Teleport defer to="#global-actions" :disabled="!inHeader">
       <button v-if="canWrite" type="button" class="admin-icon accent" aria-label="New file" title="New file" @click="opened = { id: null }">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
       </button>
+      <button v-if="!query.trim() && (folders.length || folder)" type="button" class="admin-icon brain-filter-button" :class="{ 'has-filters': folder !== null }"
+        aria-label="Global file filters" title="Global file filters" :aria-expanded="filtersOpen" aria-controls="global-file-filters" @click="filtersOpen = !filtersOpen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10m-7 6h4" /></svg>
+      </button>
+      <SearchField v-model="query" class="search" label="Search global files" placeholder="Search…" maxlength="200" />
+      </Teleport>
     </div>
-    <div v-if="!query.trim() && folders.length" class="toolbar" role="group" aria-label="Folders">
-      <button type="button" class="chip" :aria-pressed="folder === null" @click="folder = null">All files</button>
-      <button v-for="entry in folders" :key="entry" type="button" class="chip" :aria-pressed="entry === folder" @click="folder = entry">{{ entry }}</button>
+    <div v-show="filtersOpen && !query.trim()" id="global-file-filters" class="brain-filters" role="group" aria-label="Folders">
+      <button v-for="entry in folders" :key="entry" type="button" class="chip" :aria-pressed="entry === folder" @click="folder = folder === entry ? null : entry">{{ entry }}</button>
+      <button type="button" class="pill-btn ghost" :disabled="folder === null" @click="folder = null">Clear</button>
     </div>
     <p v-if="note" role="status" class="feedback"><span aria-hidden="true">✓</span> {{ note }}</p>
     <template v-if="query.trim()">
@@ -144,8 +152,9 @@ function finished(message: string): void {
 <style scoped>
 .global-files { display: grid; gap: 12px; min-width: 0; }
 .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.toolbar.in-header { display: none; }
 .toolbar button, .search, .load-state :deep(button) { min-height: 44px; }
-.search { flex: 0 1 280px; margin-inline-start: auto; }
+.search { flex: 0 1 280px; min-width: 0; }
 .chip { overflow-wrap: anywhere; max-width: 100%; }
 .chip[aria-pressed="true"] { border-color: var(--accent); }
 .record-card-grid { --card-background: color-mix(in srgb, var(--context-builtin-tools) 8%, var(--surface)); }
