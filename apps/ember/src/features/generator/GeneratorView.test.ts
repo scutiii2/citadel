@@ -62,6 +62,37 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("GeneratorView", () => {
+  it("combines category filters with search and resets the selected categories", async () => {
+    const w = await show("");
+    const filter = w.get('button[aria-controls="generator-filters"]');
+    const search = w.get<HTMLInputElement>('input[type="search"]');
+    expect(filter.attributes("aria-expanded")).toBe("false");
+    await filter.trigger("click");
+    const credentials = tabButton(w, "Passwords & PINs");
+    const codes = tabButton(w, "One-time codes");
+    expect(credentials.attributes("aria-pressed")).toBe("true");
+    expect(codes.attributes("aria-pressed")).toBe("true");
+
+    await credentials.trigger("click");
+    await filter.trigger("click");
+    expect(filter.classes()).toContain("has-filters");
+    expect(w.findAll(".tool-grid li")).toHaveLength(2);
+    await search.setValue("password");
+    expect(w.text()).toContain("No generators match your filters");
+    await tabButton(w, "Clear search and filters").trigger("click");
+    expect(w.findAll(".tool-grid li")).toHaveLength(5);
+
+    await filter.trigger("click");
+    await codes.trigger("click");
+    await search.setValue("pin");
+    await tabButton(w, "Reset").trigger("click");
+    expect(search.element.value).toBe("pin");
+    expect(codes.attributes("aria-pressed")).toBe("true");
+    expect(w.find('button[aria-label="Open PIN"]').exists()).toBe(true);
+    expect(mocks.runTool).not.toHaveBeenCalled();
+    w.unmount();
+  });
+
   it("filters generator cards by name and clears an unmatched query", async () => {
     const w = await show("");
     const search = w.get('input[type="search"]');
