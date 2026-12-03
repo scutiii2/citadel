@@ -2,6 +2,42 @@
 
 Deferred items — not scheduled, revisit when the trigger condition below is met.
 
+## Generator capability: picker, grouper and random tools (added 2026-12-03)
+
+**Context**: Extend the `generator` capability (`apps/armory/src/capabilities/generator`, `tool_gen_*`) and the Ember Generator page (`apps/ember/src/features/generator/GeneratorView.vue`). Today it covers only passwords, passphrases, PINs and TOTP. This is one task covering all the items below.
+
+**Picker**:
+- Tool parameters: `pool` (list of strings), `rounds` (integer, number of times to choose an item), `eliminations` (boolean, default `true`: remove the chosen item from the pool for the next round).
+- Returns the list of chosen items, one per round.
+- Input: a CSV file, or strings pasted or typed on the input screen, one per line. Enter only moves to a new line.
+- Settings: number of items to show (say in the UI that each item is chosen in its own round) and eliminate chosen item (true/false).
+- Animation styles for a single output: wheel picker, card shuffle, animated racing game with different animals.
+- Animation style for multiple outputs: gacha, like the Genshin Impact pull animation.
+- Weights for each item.
+- Presets, for example alphabet and countries.
+
+**Grouper**:
+- Tool parameters: `pool` (list of strings), `groups` (integer, number of groups), `max_item_per_group` (integer, default `-1`, meaning no limit).
+- Returns the list of groups and the list of ungrouped items.
+- Input: same as Picker.
+- Settings: number of groups and maximum items per group.
+- Animation styles shown one by one: picker wheel; names pulled from side A to side B onto their group.
+- Animation style shown all at once: cards shuffled, then dealt into groups.
+
+**Two Sides**: a coin toss. Accepts two values; each round selects one of them.
+
+**Number**: random number from a minimum to a maximum.
+
+**Color**: random colors.
+
+**Palette**: color palettes from a catalog taken from popular color palette websites (check each source's terms before copying).
+
+**Date**: random date between a start date and an end date.
+
+**Not specified yet**: parameters, settings, UI and animations not listed above are decided at implementation.
+
+**Revisit when**: user wants it built. Brainstorm the design first.
+
 ## Ember web and app: context menus, Notes rework, page revisions, sidebar rearrangement (added 2026-12-02)
 
 **Context menu**: Notes and Skills have card action menus. Add page-specific context menus to other Ember pages later.
