@@ -143,6 +143,8 @@ Titles, when-to-use text, steps and tool lists allow up to 80, 300, 1,200 and 20
 
 A skill stops appearing in search after at least three failures when failures outnumber successes. Editing resets both counts.
 
+Skill learning can search personal active skills with `for_update=true`, including skills flagged as failing, and propose revised text against a returned skill ID and base revision. The current text remains in use while an update waits for review. Applying a fresh update replaces the text on the same skill and resets its counts. Edits made in the meantime make the proposal stale. Retiring or deleting a skill removes its pending update.
+
 ## Global brain and sharing
 
 The global brain stores Markdown files and skills under `<brain root>/_global/`, beside `accounts/`. Back up both directories. Signed-in chat users can read global files and active skills. `brain.global.write` controls file changes, skill management and share review. Administrators receive it at startup.

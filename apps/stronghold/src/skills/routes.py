@@ -45,6 +45,13 @@ SkillId = Annotated[int, Path(gt=0)]
 _GONE = "This skill no longer exists"
 
 
+class SkillUpdateOut(BaseModel):
+    id: str
+    reason: str
+    text: dict[str, str]
+    stale: bool
+
+
 class SkillOut(BaseModel):
     id: int
     title: str
@@ -58,6 +65,7 @@ class SkillOut(BaseModel):
     # It failed often and more often than it worked, so agents are no longer offered it.
     failing: bool = False
     shared_from: str = ""
+    pending_update: SkillUpdateOut | None = None
 
 
 class StatusBody(BaseModel):
@@ -79,6 +87,11 @@ class EditBody(BaseModel):
         return clean
 
 
+class ReviewUpdateBody(BaseModel):
+    update_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    decision: Literal["apply", "dismiss"]
+
+
 def get_skills(request: Request) -> SkillFiles:
     return request.app.state.skill_files
 
@@ -88,7 +101,11 @@ def get_platform(request: Request) -> PortcullisClient:
 
 
 def _out(skill: Skill) -> SkillOut:
-    return SkillOut(**asdict(skill), failing=skill.failing)
+    data = asdict(skill)
+    if update := skill.pending_update:
+        data["pending_update"] = SkillUpdateOut(id=update.id, reason=update.reason, text=update.text,
+                                               stale=skill.revision != update.base_revision)
+    return SkillOut(**data, failing=skill.failing)
 
 
 @router.get("", response_model=list[SkillOut])
@@ -113,6 +130,16 @@ async def edit_skill(skill_id: SkillId, body: EditBody, requester: Requester = D
     if skill is None:
         raise HTTPException(404, _GONE)
     await platform.log_action(requester.uid, "skills.edit", "Edited a skill")
+    return _out(skill)
+
+
+@router.put("/{skill_id}/pending-update", response_model=SkillOut)
+async def review_skill_update(skill_id: SkillId, body: ReviewUpdateBody, requester: Requester = Depends(current_requester),
+                              skills: SkillFiles = Depends(get_skills), platform: PortcullisClient = Depends(get_platform)):
+    skill = await skills.review_update(requester.uid, skill_id, body.update_id, apply=body.decision == "apply")
+    if skill is None:
+        raise HTTPException(404, "This skill update no longer exists.")
+    await platform.log_action(requester.uid, f"skills.update.{body.decision}", f"Reviewed pending update for skill {skill_id}")
     return _out(skill)
 
 

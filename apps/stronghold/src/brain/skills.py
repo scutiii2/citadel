@@ -18,8 +18,10 @@ import os
 import re
 import shutil
 import stat
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
+from hashlib import sha256
 from pathlib import Path
+from uuid import uuid4
 
 from src.brain.files import BrainError, BrainFiles, _Account, _confine, _create_record, _has_home, _remove, _write
 from src.brain.records import RecordError, header_line
@@ -38,6 +40,17 @@ _FILE = re.compile(r"[1-9][0-9]{0,8}\.md")
 _MAX_ID = 999_999_999
 _MAX_FILE_BYTES = 16_384
 _FENCE = "---"
+MAX_UPDATE_REASON = 240
+_UPDATE_ID = re.compile(r"[0-9a-f]{32}")
+_REVISION = re.compile(r"[0-9a-f]{64}")
+
+
+@dataclass(frozen=True)
+class SkillUpdate:
+    id: str
+    base_revision: str
+    reason: str
+    text: dict[str, str]
 
 
 @dataclass(frozen=True)
@@ -52,10 +65,19 @@ class Skill:
     failures: int
     created_at: str
     shared_from: str = ""
+    pending_update: SkillUpdate | None = None
 
     @property
     def failing(self) -> bool:
         return self.failures >= FAILING_MIN and self.failures > self.successes
+
+    def text(self) -> dict[str, str]:
+        return {"title": self.title, "when_to_use": self.when_to_use, "steps": self.steps, "tools": self.tools}
+
+    @property
+    def revision(self) -> str:
+        data = json.dumps([self.id, self.created_at, self.text()], ensure_ascii=False)
+        return sha256(data.encode("utf-8")).hexdigest()
 
 
 def _now() -> str:
@@ -79,6 +101,29 @@ def _norm(title: str) -> str:
     return title.lower()
 
 
+def _clean_text(title: str, when_to_use: str, steps: str, tools: str) -> dict[str, str]:
+    return {
+        "title": _clean("title", title, MAX_TITLE),
+        "when_to_use": _clean("when_to_use text", when_to_use, MAX_WHEN),
+        "steps": _clean("steps", steps, MAX_STEPS),
+        "tools": _clean("tools list", tools, MAX_TOOLS, required=False),
+    }
+
+
+def _parse_update(value: object) -> SkillUpdate | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict) or not all(isinstance(value.get(key), str) for key in ("id", "base_revision", "reason")):
+        raise RecordError("Invalid skill update.")
+    if not _UPDATE_ID.fullmatch(value["id"]) or not _REVISION.fullmatch(value["base_revision"]):
+        raise RecordError("Invalid skill update identity.")
+    raw = value.get("text")
+    if not isinstance(raw, dict) or not all(isinstance(raw.get(key), str) for key in ("title", "when_to_use", "steps", "tools")):
+        raise RecordError("Invalid skill update text.")
+    return SkillUpdate(value["id"], value["base_revision"], _clean("reason", value["reason"], MAX_UPDATE_REASON),
+                       _clean_text(raw["title"], raw["when_to_use"], raw["steps"], raw["tools"]))
+
+
 def render(skill: Skill) -> str:
     header = {
         "id": skill.id, "title": skill.title, "when_to_use": skill.when_to_use, "tools": skill.tools,
@@ -86,6 +131,8 @@ def render(skill: Skill) -> str:
     }
     if skill.shared_from:
         header["shared_from"] = skill.shared_from
+    if skill.pending_update is not None:
+        header["pending_update"] = asdict(skill.pending_update)
     lines = [_FENCE, *(f"{key}: {json.dumps(value, ensure_ascii=False)}" for key, value in header.items()), _FENCE, "", skill.steps]
     return "\n".join(lines) + "\n"
 
@@ -123,13 +170,14 @@ def parse(text: str, expected_id: int) -> Skill:
         when = _clean("when_to_use text", text_of("when_to_use"), MAX_WHEN)
         steps = _clean("steps", steps, MAX_STEPS)
         tools = _clean("tools list", text_of("tools"), MAX_TOOLS, required=False)
+        pending_update = _parse_update(values.get("pending_update"))
     except BrainError as error:
         raise RecordError(str(error)) from None
     shared_from = values.get("shared_from", "")
     if not isinstance(shared_from, str) or len(shared_from) > 80:
         raise RecordError("shared_from is not valid.")
     return Skill(expected_id, title, when, steps, tools, status, count_of("successes"), count_of("failures"),
-                 text_of("created_at"), shared_from)
+                 text_of("created_at"), shared_from, pending_update)
 
 
 def _linked_folder(home: Path) -> bool:
@@ -240,6 +288,11 @@ class SkillFiles:
         usable = [s for s in skills.values() if s.status == ACTIVE and not s.failing]
         return await asyncio.to_thread(_rank, usable, query, max(1, limit))
 
+    async def update_candidates(self, uid: str, query: str) -> list[Skill]:
+        async with self._brain.locked(uid) as (home, _):
+            skills = await self._load(home)
+        return await asyncio.to_thread(_rank, [s for s in skills.values() if s.status == ACTIVE], query, DEFAULT_LIMIT)
+
     async def list(self, uid: str) -> list[Skill]:
         async with self._brain.locked(uid) as (home, _):
             skills = await self._load(home)
@@ -247,7 +300,7 @@ class SkillFiles:
 
     @staticmethod
     def _check_proposal_room(skills: dict[int, Skill]) -> None:
-        if sum(1 for s in skills.values() if s.status == PROPOSED) >= MAX_PROPOSED:
+        if sum(1 for s in skills.values() if s.status == PROPOSED or s.pending_update is not None) >= MAX_PROPOSED:
             raise BrainError(409, f"You already have {MAX_PROPOSED} skills waiting for approval. Ask the user to review them first.")
 
     async def set_status(self, uid: str, skill_id: int, status: str) -> Skill | None:
@@ -262,23 +315,61 @@ class SkillFiles:
                 raise BrainError(409, f"You already have {MAX_ACTIVE} active skills. Retire one first.")
             if status == PROPOSED and skill.status != PROPOSED:
                 self._check_proposal_room(skills)
-            changed = replace(skill, status=status)
+            changed = replace(skill, status=status, pending_update=skill.pending_update if status == ACTIVE else None)
             await self._save(account, home, changed)
             return changed
 
     async def update(self, uid: str, skill_id: int, title: str, when_to_use: str, steps: str, tools: str = "") -> Skill | None:
-        title = _clean("title", title, MAX_TITLE)
-        when_to_use = _clean("when_to_use text", when_to_use, MAX_WHEN)
-        steps = _clean("steps", steps, MAX_STEPS)
-        tools = _clean("tools list", tools, MAX_TOOLS, required=False)
+        text = _clean_text(title, when_to_use, steps, tools)
         async with self._brain.locked(uid) as (home, account):
             skills = await self._load(home)
             skill = skills.get(skill_id)
             if skill is None:
                 return None
-            if self._same_title(skills, title, except_id=skill_id) is not None:
+            if self._same_title(skills, text["title"], except_id=skill_id) is not None:
                 raise BrainError(409, "Another skill already has that title.")
-            changed = replace(skill, title=title, when_to_use=when_to_use, steps=steps, tools=tools, successes=0, failures=0)
+            changed = replace(skill, **text, successes=0, failures=0)
+            await self._save(account, home, changed)
+            return changed
+
+    async def propose_update(self, uid: str, skill_id: int, base_revision: str, reason: str, *,
+                             title: str, when_to_use: str, steps: str, tools: str = "") -> bool:
+        text = _clean_text(title, when_to_use, steps, tools)
+        reason = _clean("reason", reason, MAX_UPDATE_REASON)
+        async with self._brain.locked(uid) as (home, account):
+            skills = await self._load(home)
+            skill = skills.get(skill_id)
+            if skill is None or skill.status != ACTIVE:
+                raise BrainError(404, "This active skill no longer exists.")
+            if skill.revision != base_revision:
+                raise BrainError(409, "This skill changed before the update could be proposed.")
+            if text == skill.text():
+                return False
+            if skill.pending_update is not None:
+                if skill.pending_update.base_revision == base_revision and skill.pending_update.text == text:
+                    return False
+                raise BrainError(409, "This skill already has an update waiting for review.")
+            if self._same_title(skills, text["title"], except_id=skill_id) is not None:
+                raise BrainError(409, "Another skill already has that title.")
+            self._check_proposal_room(skills)
+            update = SkillUpdate(uuid4().hex, base_revision, reason, text)
+            await self._save(account, home, replace(skill, pending_update=update))
+            return True
+
+    async def review_update(self, uid: str, skill_id: int, update_id: str, *, apply: bool) -> Skill | None:
+        async with self._brain.locked(uid) as (home, account):
+            skills = await self._load(home)
+            skill = skills.get(skill_id)
+            update = skill.pending_update if skill is not None and skill.status == ACTIVE else None
+            if skill is None or update is None or update.id != update_id:
+                return None
+            if apply:
+                if skill.revision != update.base_revision:
+                    raise BrainError(409, "This skill changed after the update was proposed. Dismiss the stale update.")
+                if self._same_title(skills, update.text["title"], except_id=skill_id) is not None:
+                    raise BrainError(409, "Another skill already has that title.")
+                skill = replace(skill, **update.text, successes=0, failures=0)
+            changed = replace(skill, pending_update=None)
             await self._save(account, home, changed)
             return changed
 

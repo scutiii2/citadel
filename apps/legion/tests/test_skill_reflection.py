@@ -98,6 +98,7 @@ def test_tools_may_be_empty():
 
 @pytest.fixture
 def helper(monkeypatch):
+    monkeypatch.setattr(skill_reflection, "_candidates", lambda question: [])
     monkeypatch.setattr(agent_registry, "reload", lambda: None)
     monkeypatch.setattr(agent_registry, "_AGENTS_BY_ID", {"context-summarizer": {"role": "specialist", "id": "context-summarizer", "url": "http://helper/mcp"}})
     ask = AsyncMock(return_value={"response": json.dumps(DRAFT)})
@@ -124,6 +125,20 @@ def test_a_decline_proposes_nothing(helper):
     helper.return_value = {"response": '{"save": false}'}
     assert asyncio.run(skill_reflection.reflect("q", CALLS, "r")) is False
     assert helper.sent == []
+
+
+def test_reflection_proposes_a_revision_against_a_returned_skill(helper, monkeypatch):
+    saved = {"id": 8, "base_revision": "a" * 64, **{key: DRAFT[key] for key in skill_reflection.LIMITS}}
+    monkeypatch.setattr(skill_reflection, "_candidates", lambda question: [saved])
+    reply = {**DRAFT, "steps": "Check the status, restart the app, then confirm it is responsive.", "skill_id": 8,
+             "reason": "Add a verification step.", "base_revision": "ignore a model-supplied revision"}
+    helper.return_value = {"response": json.dumps(reply)}
+    assert asyncio.run(skill_reflection.reflect("restart my app", CALLS, "r"))
+    assert helper.sent == [{key: reply[key] for key in (*skill_reflection.LIMITS, "skill_id", "reason")}
+                           | {"base_revision": saved["base_revision"]}]
+    prompt = helper.call_args.args[2]["text"]
+    assert "do not create a duplicate" in prompt and saved["steps"] in prompt and saved["base_revision"] not in prompt
+    assert skill_reflection.parse_draft(json.dumps({**reply, "skill_id": 9}), [saved]) is None
 
 
 def test_no_summarizer_proposes_nothing(helper, monkeypatch):

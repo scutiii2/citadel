@@ -14,6 +14,7 @@ from tests.test_registration import as_admin
 
 URL = "/api/skills"
 EDIT = {"title": "Reboot an app", "when_to_use": "an app freezes", "steps": "kill it, then launch it", "tools": "tool_srv_restartApp"}
+REVIEW = {"update_id": "0" * 32, "decision": "apply"}
 
 
 def stronghold(request: httpx.Request) -> httpx.Response:
@@ -26,6 +27,7 @@ def test_skills_require_login(client):
     assert client.get(URL).status_code == 401
     assert client.put(f"{URL}/1/status", json={"status": "active"}).status_code == 401
     assert client.put(f"{URL}/1", json=EDIT).status_code == 401
+    assert client.put(f"{URL}/1/pending-update", json=REVIEW).status_code == 401
     assert client.delete(f"{URL}/1").status_code == 401
 
 
@@ -46,6 +48,7 @@ def test_skills_require_chat_permission_on_every_action(client, email, upstream)
     assert client.get(URL).status_code == 403
     assert client.put(f"{URL}/1/status", json={"status": "active"}).status_code == 403
     assert client.put(f"{URL}/1", json=EDIT).status_code == 403
+    assert client.put(f"{URL}/1/pending-update", json=REVIEW).status_code == 403
     assert client.delete(f"{URL}/1").status_code == 403
     assert not upstream.requests
 
@@ -59,11 +62,13 @@ def test_every_skills_route_goes_to_stronghold_as_the_signed_in_account(client, 
     assert client.get(URL).json() == {"path": "/skills"}
     assert client.put(f"{URL}/1/status", json={"status": "active"}).json() == {"path": "/skills/1/status"}
     assert client.put(f"{URL}/1", json=EDIT).json() == {"path": "/skills/1"}
+    assert client.put(f"{URL}/1/pending-update", json=REVIEW).json() == {"path": "/skills/1/pending-update"}
     assert client.delete(f"{URL}/1").status_code == 204
 
     assert all(requester(request)["sub"] == uid for request in upstream.requests)
     assert json.loads(upstream.requests[2].content) == EDIT
-    assert len(upstream.requests) == 4
+    assert json.loads(upstream.requests[3].content) == REVIEW
+    assert len(upstream.requests) == 5
 
 
 def test_a_refusal_from_stronghold_passes_through(client, upstream):

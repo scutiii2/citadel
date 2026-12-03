@@ -1,253 +1,361 @@
 <script setup lang="ts">
-import { PanelHelp } from "@citadel/ui";
-import { computed, nextTick, ref, watch } from "vue";
-import { matchesWords } from "../../utils/search";
-import { PageLayout } from "@citadel/ui";
-import ListEditorLayout from "../../components/layout/ListEditorLayout.vue";
-import ListRow from "../../components/ui/lists/ListRow.vue";
+import { ConfirmModal, PageLayout, PanelHelp, RecordDrawer, SelectableCard } from "@citadel/ui";
+import { computed, nextTick, ref } from "vue";
+import { isApiStatus } from "../../api/http";
 import SearchField from "../../components/ui/lists/SearchField.vue";
-import StateMessage from "../../components/ui/status/StateMessage.vue";
-import DangerZone from "../../components/ui/status/DangerZone.vue";
 import CharacterCount from "../../components/ui/status/CharacterCount.vue";
-import { ConfirmModal } from "@citadel/ui";
-import ShareDialog, { type ShareTarget } from "../sharing/components/ShareDialog.vue";
+import DangerZone from "../../components/ui/status/DangerZone.vue";
+import StateMessage from "../../components/ui/status/StateMessage.vue";
 import { useDeleteConfirm } from "../../composables/useDeleteConfirm";
 import { useListLoad } from "../../composables/useListLoad";
 import { useUnsavedGuard } from "../../composables/useUnsavedGuard";
-import { growOnResize, growToContent } from "../../utils/browser/autoGrow";
-import "@citadel/ui/infoPage.css";
+import { NAV_PAGES } from "../../router/pages";
 import { errorMessage } from "../../utils/errors";
+import { matchesWords } from "../../utils/search";
+import ShareDialog, { type ShareTarget } from "../sharing/components/ShareDialog.vue";
 import { SKILL_LIMITS, skillsClient, type Skill, type SkillStatus, type SkillText } from "./api/SkillsClient";
+import "@citadel/ui/infoPage.css";
 
-const { items: skills, loading, loadError, load } = useListLoad(() => skillsClient.list());
+type Scope = "current" | SkillStatus;
+const labels = { proposed: "Waiting for approval", active: "Active", retired: "Retired" };
+const fields = { title: "Title", when_to_use: "When to use", steps: "Steps", tools: "Tools" } satisfies Record<keyof SkillText, string>;
+const fieldKeys = Object.keys(fields) as (keyof SkillText)[];
+const icon = NAV_PAGES.find(page => page.to === "/skills")?.icon;
+const { items: skills, loading, loadError, load } = useListLoad(skillsClient.list);
+
+const query = ref("");
+const scope = ref<Scope>("current");
+const filter = ref<HTMLSelectElement>();
+const selectedId = ref<number>();
+const reviewingId = ref<string>();
+const draft = ref<SkillText>();
+const shareTarget = ref<ShareTarget | null>(null);
+const confirmDiscard = ref(false);
 const notice = ref("");
 const actionError = ref("");
-const busyId = ref<number | null>(null);
-const query = ref("");
-const matches = computed(() => skills.value.filter((skill) => matchesWords(query.value, skill.title, skill.when_to_use)));
-const groups = computed(() => [
-  { status: "proposed" as const, title: "Waiting for approval", hint: "Ember proposed these. Nothing here is used until you approve it.", items: matches.value.filter((s) => s.status === "proposed") },
-  { status: "active" as const, title: "Active", hint: "Ember may follow these when a task matches.", items: matches.value.filter((s) => s.status === "active") },
-  { status: "retired" as const, title: "Retired", hint: "Never used. Delete them or send them back for review.", items: matches.value.filter((s) => s.status === "retired") },
-]);
+const pending = ref(false);
+const selected = computed(() => skills.value.find(skill => skill.id === selectedId.value));
+const proposal = computed(() => {
+  const update = selected.value?.pending_update;
+  return reviewingId.value && update?.id === reviewingId.value ? update : undefined;
+});
+const changedFields = computed(() => {
+  const skill = selected.value;
+  const update = proposal.value;
+  return skill && update ? fieldKeys.filter(field => skill[field] !== update.text[field]) : [];
+});
+const filled = computed(() => !!(draft.value?.title.trim() && draft.value.when_to_use.trim() && draft.value.steps.trim()));
+const dirty = computed(() => {
+  const text = draft.value;
+  const skill = selected.value;
+  return !!(text && skill && fieldKeys.some(field => text[field] !== skill[field]));
+});
 
-async function move(skill: Skill, status: SkillStatus, done: string): Promise<void> {
-  if (busy.value) return;
-  busyId.value = skill.id;
+const counts = computed(() => ({
+  proposed: skills.value.filter(skill => skill.status === "proposed" || skill.pending_update).length,
+  active: skills.value.filter(skill => skill.status === "active").length,
+  retired: skills.value.filter(skill => skill.status === "retired").length,
+}));
+const groups = computed(() =>
+  (scope.value === "current" ? (["proposed", "active"] as const) : [scope.value]).map(status => ({
+    status,
+    updates: status === "proposed" ? skills.value.filter(skill =>
+      skill.pending_update && matchesWords(query.value, skill.title, skill.pending_update.reason, skill.pending_update.text.when_to_use)) : [],
+    cards: skills.value.filter(skill => skill.status === status && matchesWords(query.value, skill.title, skill.when_to_use)),
+  })).filter(group => group.cards.length || group.updates.length),
+);
+
+function close(): void {
+  selectedId.value = undefined;
+  reviewingId.value = undefined;
+  draft.value = undefined;
+  shareTarget.value = null;
   actionError.value = "";
-  notice.value = "";
-  try {
-    const updated = await skillsClient.setStatus(skill.id, status);
-    skills.value = skills.value.map((s) => (s.id === updated.id ? updated : s));
-    // A status change does not replace an in-progress text draft.
-    if (editing.value?.id === updated.id) editing.value = updated;
-    notice.value = done;
-  } catch (error) { actionError.value = errorMessage(error); }
-  finally { busyId.value = null; }
+  confirmDiscard.value = false;
+}
+
+function open(skill: Skill, updateId?: string): void {
+  selectedId.value = skill.id;
+  reviewingId.value = updateId;
+  actionError.value = "";
+}
+
+function requestClose(): void {
+  if (busy.value) return;
+  if (dirty.value) confirmDiscard.value = true;
+  else close();
+}
+
+async function startEdit(skill: Skill): Promise<void> {
+  const { title, when_to_use, steps, tools } = skill;
+  draft.value = { title, when_to_use, steps, tools };
+  actionError.value = "";
+  await nextTick();
+  titleField.value?.focus();
+}
+const titleField = ref<HTMLInputElement>();
+const guard = useUnsavedGuard({ dirty: () => dirty.value, busy: () => busy.value });
+const routeDiscard = guard.open;
+function answerLeave(discard: boolean): void {
+  if (discard) close();
+  guard.answer(discard);
 }
 
 const { deleting, removing, removeError, ask: askDelete, confirm: remove } = useDeleteConfirm<Skill>(
-  (skill) => skillsClient.remove(skill.id),
-  (skill) => {
-    skills.value = skills.value.filter((s) => s.id !== skill.id);
-    if (editing.value?.id === skill.id) showEditor(null);
+  skill => skillsClient.remove(skill.id),
+  skill => {
+    skills.value = skills.value.filter(item => item.id !== skill.id);
+    close();
     notice.value = "Skill deleted.";
   },
-  () => busy.value,
+  () => pending.value,
 );
-
-const editing = ref<Skill | null>(null);
-const shareTarget = ref<ShareTarget | null>(null);
-const listScroll = ref<HTMLElement | null>(null);
-const searchField = ref<InstanceType<typeof SearchField> | null>(null);
-const draft = ref<SkillText>({ title: "", when_to_use: "", steps: "", tools: "" });
-const saving = ref(false);
-const editError = ref("");
-const busy = computed((): boolean => saving.value || removing.value || busyId.value !== null);
-const filled = computed(() => draft.value.title.trim() !== "" && draft.value.when_to_use.trim() !== "" && draft.value.steps.trim() !== "");
-const dirty = computed(() => editing.value !== null && (Object.keys(draft.value) as (keyof SkillText)[]).some((key) => draft.value[key] !== editing.value![key]));
-const discardTarget = ref<Skill | null>(null);
-const guard = useUnsavedGuard({
-  dirty: () => dirty.value,
-  busy: () => busy.value,
-  onAsk: () => { discardTarget.value = null; },
-});
-const discardOpen = guard.open;
-function showEditor(skill: Skill | null): void {
-  const previousId = editing.value?.id;
-  shareTarget.value = null;
-  editing.value = skill;
-  if (skill) draft.value = { title: skill.title, when_to_use: skill.when_to_use, steps: skill.steps, tools: skill.tools };
-  editError.value = "";
-  void nextTick(async () => {
-    // Let any discard/delete dialog finish closing before moving focus.
-    await nextTick();
-    if (editing.value?.id !== skill?.id) return;
-    if (skill) titleField.value?.focus();
-    else {
-      const row = listScroll.value?.querySelector<HTMLButtonElement>(`button[data-skill-id="${previousId}"]`);
-      if (row) row.focus();
-      else searchField.value?.$el.querySelector("input")?.focus();
-    }
-  });
-}
-function askEdit(skill: Skill | null): void {
-  if (busy.value || (skill !== null && skill.id === editing.value?.id)) return;
-  if (dirty.value) { discardTarget.value = skill; discardOpen.value = true; }
-  else showEditor(skill);
-}
-function answerDiscard(discard: boolean): void {
-  if (discard) showEditor(discardTarget.value);
-  discardTarget.value = null;
-  guard.answer(discard);
-}
-const titleField = ref<HTMLTextAreaElement | null>(null);
-growOnResize(titleField);
-watch([() => draft.value.title, () => editing.value?.id], async () => {
-  await nextTick();
-  if (titleField.value) growToContent(titleField.value);
-});
-async function saveEdit(): Promise<void> {
-  if (!editing.value || busy.value || !filled.value) return;
-  saving.value = true;
-  editError.value = "";
+const busy = computed(() => pending.value || removing.value);
+const activeBusy = ref("");
+async function commit(action: string, change: () => Promise<Skill>, message: string): Promise<void> {
+  if (busy.value) return;
+  pending.value = true;
+  activeBusy.value = action;
+  actionError.value = "";
   try {
-    const updated = await skillsClient.update(editing.value.id, draft.value);
-    skills.value = skills.value.map((s) => (s.id === updated.id ? updated : s));
-    showEditor(null);
-    notice.value = "Skill saved. Its worked and failed counts started over.";
-  } catch (error) { editError.value = errorMessage(error); }
-  finally { saving.value = false; }
+    const updated = await change();
+    skills.value = skills.value.map(skill => skill.id === updated.id ? updated : skill);
+    close();
+    notice.value = message;
+  } catch (error) {
+    // Refresh the reviewed version after a concurrent edit or review. Keep the server's explanation visible.
+    if (reviewingId.value && isApiStatus(error, 404, 409)) {
+      try {
+        skills.value = await skillsClient.list();
+        if (!proposal.value) {
+          close();
+          notice.value = errorMessage(error);
+          return;
+        }
+      } catch { /* Keep the current comparison when refreshing fails. */ }
+    }
+    actionError.value = errorMessage(error);
+  } finally {
+    pending.value = false;
+    activeBusy.value = "";
+  }
+}
+
+function save(skill: Skill): void {
+  const text = draft.value;
+  if (text && filled.value) {
+    void commit("save", () => skillsClient.update(skill.id, text), "Skill saved. Its worked and failed counts started over.");
+  }
+}
+
+function move(skill: Skill, status: SkillStatus, message: string): void {
+  void commit(status, () => skillsClient.setStatus(skill.id, status), message);
+}
+
+function review(skill: Skill, decision: "apply" | "dismiss"): void {
+  const update = proposal.value;
+  if (!update || (decision === "apply" && update.stale)) return;
+  void commit(decision, () => skillsClient.reviewUpdate(skill.id, update.id, decision),
+    decision === "apply" ? "Update applied to the existing skill." : "Update dismissed.");
 }
 </script>
 
 <template>
-  <PageLayout title="Skills" class="skills info-content" :class="{ 'skill-open': editing !== null }" wide fill>
-    <template #actions><PanelHelp title="Skills">How-tos Ember proposed after solving a task. Nothing is used until you approve it.</PanelHelp></template>
-    <p v-if="notice" class="notice" role="status">{{ notice }}</p>
-    <p v-if="actionError" class="error action-error" role="alert">{{ actionError }}</p>
-    <StateMessage v-if="loading" kind="loading">Loading skills…</StateMessage>
-    <StateMessage v-else-if="loadError" kind="error" @retry="load">Could not load skills: {{ loadError }}</StateMessage>
-    <StateMessage v-else-if="skills.length === 0" kind="empty" title="No skills yet.">When Ember solves a multi-step task it may propose a skill here for you to approve.</StateMessage>
-    <ListEditorLayout v-else class="skills-layout" :editing="editing !== null" list-label="Skill list" editor-label="Skill editor" back-label="All skills" :busy="busy" :saving="saving" :dirty="dirty" :can-save="!busy && filled" visible-scrollbars @back="askEdit(null)" @submit="saveEdit">
-      <template #list>
-        <div class="list-heading"><span>All skills</span><span>{{ skills.length }}</span></div>
-        <SearchField ref="searchField" v-model="query" class="skills-search" label="Search skills" placeholder="Search skills…" />
-        <div ref="listScroll" class="list-scroll pane-scroll">
-          <section v-for="group in groups" v-show="group.items.length" :key="group.status" class="skill-group" :aria-label="group.title">
-            <header class="group-heading">
-              <h3>{{ group.title }} <span class="group-count">{{ group.items.length }}</span></h3>
-              <p v-if="group.status === 'proposed'">{{ group.hint }}</p>
-              <span v-else class="sr-only">{{ group.hint }}</span>
-            </header>
-            <article v-for="skill in group.items" :key="skill.id" class="skill-item" :aria-label="skill.title">
-              <ListRow class="skill-row" :active="editing?.id === skill.id" :data-skill-id="skill.id" :aria-label="'Edit skill ' + skill.title" :disabled="busy" @click="askEdit(skill)">
-                <span class="row-title">{{ skill.title }}<span v-if="skill.failing" class="status-badge">⚠ Often fails</span></span>
-                <span class="row-description">{{ skill.when_to_use }}</span>
-                <span v-if="skill.status === 'active'" class="row-meta">Worked {{ skill.successes }}×, failed {{ skill.failures }}×</span>
-                <template v-if="skill.status === 'proposed'" #actions>
-                  <button type="button" class="pill-btn primary" :disabled="busy" :aria-busy="busyId === skill.id" @click="move(skill, 'active', 'Skill approved.')">Approve</button>
-                </template>
-              </ListRow>
-            </article>
-          </section>
-          <StateMessage v-if="matches.length === 0" kind="empty" title="No skills match your search.">Try a different word or clear your search.</StateMessage>
+  <PageLayout class="skills info-content" title="Skills" wide fill>
+    <template #actions>
+      <select ref="filter" v-model="scope" class="status-filter" aria-label="Filter by status">
+        <option value="current">Current skills</option>
+        <option value="proposed">Waiting for approval ({{ counts.proposed }})</option>
+        <option value="active">Active ({{ counts.active }})</option>
+        <option value="retired">Retired ({{ counts.retired }})</option>
+      </select>
+      <SearchField v-model="query" class="board-search" label="Search skills" placeholder="Search…" />
+      <PanelHelp title="Skills">Review how-tos Ember proposes after solving a task. New skills and updates need your approval before Ember uses them.</PanelHelp>
+    </template>
+
+    <div class="board pane-scroll">
+      <div v-if="notice" class="board-inner notice" role="status">{{ notice }}</div>
+      <StateMessage v-if="loading" kind="loading">Loading skills…</StateMessage>
+      <StateMessage v-else-if="loadError" kind="error" @retry="load">Could not load skills: {{ loadError }}</StateMessage>
+      <div v-else-if="groups.length" class="board-inner">
+        <section v-for="group in groups" :key="group.status" class="skill-group" :aria-label="labels[group.status]">
+          <header class="group-heading">
+            <h2>{{ labels[group.status] }} <span class="count">{{ group.cards.length + group.updates.length }}</span></h2>
+            <p v-if="group.status === 'proposed'">Review proposed updates and new skills before Ember can use them.</p>
+          </header>
+          <ul class="skill-grid">
+            <li v-for="skill in group.updates" :key="'update-' + skill.id" data-status="proposed">
+              <SelectableCard v-if="skill.pending_update" :aria-label="'Review update to ' + skill.title" @click="open(skill, skill.pending_update.id)">
+                <strong class="card-title">{{ skill.title }}</strong>
+                <span class="excerpt">{{ skill.pending_update.reason }}</span>
+                <span class="card-tag proposal-kind">Update to existing skill</span>
+              </SelectableCard>
+            </li>
+            <li v-for="skill in group.cards" :key="skill.id" :data-status="group.status">
+              <article :aria-label="skill.title">
+                <SelectableCard :aria-label="'Open ' + skill.title" @click="open(skill)">
+                  <strong class="card-title">{{ skill.title }}</strong>
+                  <span class="excerpt">{{ skill.when_to_use }}</span>
+                  <span v-if="skill.status === 'active'" class="outcomes">
+                    <span><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>{{ skill.successes }} worked</span>
+                    <span>{{ skill.failures }} failed</span>
+                    <span v-if="skill.failing" class="warning"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20L12 3zm0 6v5m0 3v.5" /></svg>Often fails</span>
+                  </span>
+                  <span v-if="skill.status === 'proposed' || skill.tools" class="card-tag">{{ skill.status === 'proposed' ? "New skill" : skill.tools }}</span>
+                </SelectableCard>
+              </article>
+            </li>
+          </ul>
+        </section>
+      </div>
+      <div v-else class="board-message">
+        <div v-if="!query.trim()" class="skill-illustration" aria-hidden="true">
+          <svg class="line-icon" viewBox="0 0 24 24"><path v-for="path in icon" :key="path" :d="path" /></svg>
         </div>
-        <p class="list-help">Only approved skills are offered to Ember.</p>
-      </template>
-      <template #head>
-        <span class="editor-context">Edit skill</span>
-        <span class="status-badge">{{ editing?.status === 'proposed' ? 'Waiting for approval' : editing?.status === 'active' ? 'Active' : 'Retired' }}</span>
-      </template>
-      <template #editor>
-        <div v-if="editing" :key="editing.id" class="writing">
-          <label class="title-field" for="skill-title"><span class="sr-only">Title</span><textarea id="skill-title" ref="titleField" v-model="draft.title" rows="1" aria-label="Title" aria-describedby="skill-title-count" :maxlength="SKILL_LIMITS.title" :disabled="busy" /><CharacterCount id="skill-title-count" :length="draft.title.length" :max="SKILL_LIMITS.title" /></label>
-          <label class="document-field" for="skill-when"><span id="skill-when-label" class="field-label">When to use</span><textarea id="skill-when" aria-labelledby="skill-when-label" v-model="draft.when_to_use" rows="2" aria-describedby="skill-when-count" :maxlength="SKILL_LIMITS.when_to_use" :disabled="busy" /><CharacterCount id="skill-when-count" :length="draft.when_to_use.length" :max="SKILL_LIMITS.when_to_use" /></label>
-          <label class="document-field steps-field" for="skill-steps"><span id="skill-steps-label" class="field-label">Steps</span><textarea id="skill-steps" aria-labelledby="skill-steps-label" v-model="draft.steps" rows="5" aria-describedby="skill-steps-count" :maxlength="SKILL_LIMITS.steps" :disabled="busy" /><CharacterCount id="skill-steps-count" :length="draft.steps.length" :max="SKILL_LIMITS.steps" /></label>
-          <p class="writing-note">Saving starts the worked and failed counts over. Keep the steps generic: no names, secrets or personal details.</p>
-          <p v-if="editing.failing" class="failing-note">Ember is no longer offered this skill. Edit it to try again, or retire it.</p>
-          <div class="secondary-tools">
-            <details>
-              <summary>Tools <span>{{ draft.tools || 'None' }} <span aria-hidden="true">›</span></span></summary>
-              <label class="tools-field" for="skill-tools"><span id="skill-tools-label" class="field-label">Tools (optional, comma-separated)</span><input id="skill-tools" aria-labelledby="skill-tools-label" v-model="draft.tools" type="text" aria-describedby="skill-tools-count" :maxlength="SKILL_LIMITS.tools" :disabled="busy" /><CharacterCount id="skill-tools-count" :length="draft.tools.length" :max="SKILL_LIMITS.tools" /></label>
-            </details>
-            <details>
-              <summary>Manage skill <span aria-hidden="true">›</span></summary>
-              <div class="manage-actions">
-                <button type="button" class="link-btn share-action" :disabled="busy || dirty" @click="shareTarget = { kind: 'skill', skillId: editing.id, label: editing.title }">Share a copy…</button>
-                <p v-if="dirty" class="muted">Save your changes first. A share sends the saved skill.</p>
-                <p v-else-if="busy" class="muted">Wait for the skill change to finish before sharing.</p>
-                <button v-if="editing.status === 'proposed'" type="button" class="link-btn danger" :disabled="busy" :aria-busy="busyId === editing.id" @click="move(editing, 'retired', 'Skill rejected.')">Reject</button>
-                <button v-if="editing.status === 'active'" type="button" class="link-btn" :disabled="busy" :aria-busy="busyId === editing.id" @click="move(editing, 'retired', 'Skill retired.')">Retire</button>
-                <button v-if="editing.status === 'retired'" type="button" class="link-btn" :disabled="busy" :aria-busy="busyId === editing.id" @click="move(editing, 'proposed', 'Skill sent back for review.')">Send back for review</button>
-              </div>
-              <DangerZone label="Danger zone"><button type="button" class="danger" :aria-label="'Delete skill ' + editing.title" :disabled="busy" @click="askDelete(editing)">Delete skill</button></DangerZone>
-            </details>
+        <StateMessage v-if="query.trim()" kind="empty" title="No skills match your search">
+          Try a different search or status.
+          <template #action><button type="button" class="pill-btn" @click="query = ''; scope = 'current'; filter?.focus()">Clear filters</button></template>
+        </StateMessage>
+        <StateMessage v-else kind="empty" :title="scope === 'current' ? 'No skills yet' : scope === 'proposed' ? 'No skills waiting for approval' : 'No ' + labels[scope].toLowerCase() + ' skills'">
+          {{ scope === "retired" ? "Retired skills appear here when you stop using them." : scope === "active" ? "Approve a proposal to add it to your active skills." : "When Ember learns a reusable procedure, it may propose a new skill or an update for you to review." }}
+        </StateMessage>
+      </div>
+    </div>
+
+    <RecordDrawer :open="!!selected" :title="proposal ? 'Review skill update' : selected?.title ?? 'Skill'"
+      :editable="!proposal && !draft" :busy="busy" :fallback-focus="() => filter?.focus()"
+      @edit="selected && startEdit(selected)" @close="requestClose">
+      <div v-if="selected && proposal" class="skill-detail">
+        <div class="proposal-summary"><h3>{{ selected.title }}</h3><p>{{ proposal.reason }}</p></div>
+        <p v-if="proposal.stale" class="warning" role="status">This skill changed after Ember proposed the update. Dismiss the update to keep your latest changes.</p>
+        <section v-for="field in changedFields" :key="field" class="comparison">
+          <h3>{{ fields[field] }}</h3>
+          <div class="comparison-version"><h4>Current</h4><p>{{ selected[field] || "None" }}</p></div>
+          <div class="comparison-version proposed-version"><h4>Proposed</h4><p>{{ proposal.text[field] || "None" }}</p></div>
+        </section>
+      </div>
+      <div v-else-if="selected" class="skill-detail">
+        <p class="detail-status">
+          <span class="card-tag">{{ labels[selected.status] }}</span>
+          <span v-if="selected.status === 'active'">{{ selected.successes }} worked · {{ selected.failures }} failed</span>
+        </p>
+        <p v-if="selected.failing" class="warning">Often fails. Ember is no longer offered this skill. Edit it to try again, or retire it.</p>
+        <form v-if="draft" id="skill-editor" class="editor" aria-label="Skill editor" @submit.prevent="save(selected)">
+          <label>Title<input ref="titleField" v-model="draft.title" :maxlength="SKILL_LIMITS.title" required :disabled="busy" /></label>
+          <div class="editor-field">
+            <label for="skill-when">When to use</label>
+            <textarea id="skill-when" v-model="draft.when_to_use" aria-describedby="skill-when-count" :maxlength="SKILL_LIMITS.when_to_use" rows="3" required :disabled="busy" />
+            <CharacterCount id="skill-when-count" :length="draft.when_to_use.length" :max="SKILL_LIMITS.when_to_use" />
           </div>
-          <p v-if="editError" class="error" role="alert">{{ editError }}</p>
-        </div>
+          <div class="editor-field">
+            <label for="skill-steps">Steps</label>
+            <textarea id="skill-steps" v-model="draft.steps" aria-describedby="skill-steps-count" :maxlength="SKILL_LIMITS.steps" rows="6" required :disabled="busy" />
+            <CharacterCount id="skill-steps-count" :length="draft.steps.length" :max="SKILL_LIMITS.steps" />
+          </div>
+          <label>Tools (optional, comma-separated)<input v-model="draft.tools" :maxlength="SKILL_LIMITS.tools" :disabled="busy" /></label>
+          <p>Saving resets worked and failed counts. Keep steps generic and leave out personal details.</p>
+        </form>
+        <template v-else>
+          <section><h3>When to use</h3><p>{{ selected.when_to_use }}</p></section>
+          <section><h3>Steps</h3><p class="steps">{{ selected.steps }}</p></section>
+          <section><h3>Tools</h3><p>{{ selected.tools || "None" }}</p></section>
+          <details class="manage">
+            <summary>Manage skill</summary>
+            <button type="button" class="link-btn" :disabled="busy" @click="shareTarget = { kind: 'skill', skillId: selected.id, label: selected.title }">Share a copy…</button>
+            <DangerZone label="Danger zone">
+              <button type="button" class="pill-btn danger" :aria-label="'Delete skill ' + selected.title" :disabled="busy" @click="askDelete(selected)">Delete skill</button>
+            </DangerZone>
+          </details>
+        </template>
+      </div>
+      <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
+      <template #footer>
+        <template v-if="selected && proposal">
+          <p v-if="!proposal.stale" class="update-note">Updates this skill and restarts its worked and failed counts.</p>
+          <button type="button" class="pill-btn" :disabled="busy" :aria-busy="activeBusy === 'dismiss'" @click="review(selected, 'dismiss')">Dismiss update</button>
+          <button type="button" class="pill-btn primary" :disabled="busy || proposal.stale" :aria-busy="activeBusy === 'apply'" @click="review(selected, 'apply')">Apply update</button>
+        </template>
+        <template v-else-if="draft">
+          <button type="button" class="pill-btn" :disabled="busy" @click="requestClose">Cancel</button>
+          <button type="submit" form="skill-editor" class="pill-btn primary" :disabled="busy || !filled" :aria-busy="activeBusy === 'save'">Save changes</button>
+        </template>
+        <template v-else-if="selected?.status === 'proposed'">
+          <button type="button" class="pill-btn" :disabled="busy" :aria-busy="activeBusy === 'retired'" @click="move(selected, 'retired', 'Skill rejected.')">Reject</button>
+          <button type="button" class="pill-btn primary" :disabled="busy" :aria-busy="activeBusy === 'active'" @click="move(selected, 'active', 'Skill approved.')">Approve skill</button>
+        </template>
+        <button v-else-if="selected?.status === 'active'" type="button" class="pill-btn" :disabled="busy" :aria-busy="activeBusy === 'retired'" @click="move(selected, 'retired', 'Skill retired.')">Retire skill</button>
+        <button v-else-if="selected" type="button" class="pill-btn primary" :disabled="busy" :aria-busy="activeBusy === 'proposed'" @click="move(selected, 'proposed', 'Skill sent back for review.')">Send back for review</button>
       </template>
-      <template #actions><button type="button" class="pill-btn ghost" :disabled="busy" @click="askEdit(null)">Cancel</button></template>
-      <template #placeholder><StateMessage kind="empty" title="Review a skill">Choose a skill to read its steps or edit it. Approve the ones you want Ember to use.</StateMessage></template>
-    </ListEditorLayout>
+    </RecordDrawer>
     <ShareDialog v-if="shareTarget" :open="true" :target="shareTarget" @close="shareTarget = null" />
     <ConfirmModal :open="deleting !== null" title="Delete this skill?" :message="removeError || 'Ember will no longer know it. This cannot be undone.'" confirm-label="Delete skill" danger :busy="removing" @confirm="remove" @close="!removing && (deleting = null)" />
-    <ConfirmModal :open="discardOpen" title="Discard your changes?" message="This skill has changes you have not saved." confirm-label="Discard" danger @confirm="answerDiscard(true)" @close="answerDiscard(false)" />
+    <ConfirmModal :open="confirmDiscard" title="Discard your changes?" message="This skill has changes you have not saved." confirm-label="Discard" danger @confirm="close" @close="confirmDiscard = false" />
+    <ConfirmModal :open="routeDiscard" title="Discard changes and leave?" message="This skill has changes you have not saved." confirm-label="Leave page" danger @confirm="answerLeave(true)" @close="answerLeave(false)" />
   </PageLayout>
 </template>
 
 <style scoped>
-.skills-layout { --workspace-columns: 360px minmax(0, 1fr); }
-.skills-search { margin-bottom: 12px; flex-shrink: 0; }
-.list-scroll { flex: 1; min-height: 0; }
-.skill-group { margin-bottom: 24px; }
-.group-heading { padding: 0 10px 12px; }
-.group-heading h3 { font-size: .9em; font-weight: 600; }
-.group-heading p { margin: 4px 0 0; color: var(--muted); font-size: .8em; }
-.group-count { color: var(--muted); margin-left: 6px; font-weight: 400; }
-.skill-item { margin-bottom: 6px; border-bottom: 1px solid var(--border); }
-.row-title { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-weight: 500; line-height: 1.6; overflow-wrap: anywhere; }
-.row-description { color: var(--muted); line-height: 1.6; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.row-meta { color: var(--muted); font-size: .85em; }
-.editor-context { font-size: .8em; color: var(--muted); margin-right: auto; }
-.writing { display: flex; flex-direction: column; flex: 1 0 auto; gap: 18px; padding: 30px 36px 20px; }
-.title-field, .document-field, .tools-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.field-label { font-size: .8em; color: var(--muted); font-weight: 500; }
-.writing textarea { width: 100%; min-width: 0; padding: 0; border: 0; border-radius: var(--radius-sm); color: var(--text); background: transparent; font: inherit; line-height: 1.9; resize: vertical; }
-.writing .title-field textarea { font-size: 1.6em; font-weight: 600; letter-spacing: -.025em; line-height: 1.4; resize: none; overflow-y: hidden; }
-.writing :deep(.character-count) { align-self: flex-end; }
-.steps-field textarea { min-height: 180px; }
-.writing-note { font-size: .8em; color: var(--muted); margin: 0; line-height: 1.6; }
-.failing-note { color: var(--danger); font-size: .85em; margin: 0; }
-.secondary-tools { margin-top: 6px; }
-.secondary-tools details { border-top: 1px solid var(--border); }
-summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 13px 0; font-size: .85em; cursor: pointer; list-style: none; overflow-wrap: anywhere; }
-summary::-webkit-details-marker { display: none; }
-summary > span { color: var(--muted); font-size: .9em; min-width: 0; text-align: right; }
-summary > span > span { margin-left: 12px; }
-.secondary-tools details[open] > summary { color: var(--accent); }
-.tools-field { margin-bottom: 16px; }
-.manage-actions { padding-bottom: 12px; }
-.manage-actions p { margin: 4px 0 8px; font-size: .85em; }
+.skills :deep(.page-head) { align-items: center; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.skills :deep(.page-actions) { flex: 1; flex-wrap: nowrap; min-width: 0; }
+.skills :deep(.page-head-copy) { position: absolute; inline-size: 1px; block-size: 1px; clip-path: inset(50%); overflow: clip; white-space: nowrap; }
+.status-filter { width: auto; max-width: 206px; min-height: 38px; margin-inline-end: auto; text-overflow: ellipsis; }
+.board-search { flex: 0 1 280px; min-width: 0; }
+.board { display: flex; flex: 1; flex-direction: column; min-height: 0; padding: 5px 7px 24px; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; }
+.board-inner { width: 100%; max-width: 1120px; margin-inline: auto; }
+.skill-group + .skill-group { margin-top: 28px; }
+.group-heading { margin-bottom: 12px; }
+.group-heading h2 { margin: 0; font-size: .9rem; font-weight: 650; }
+.group-heading p { margin: 4px 0 0; color: var(--muted); font-size: .86em; }
+.count { margin-inline-start: 5px; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.skill-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr)); align-items: start; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.skill-grid li { min-width: 0; }
+[data-status="proposed"] { --card-background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+[data-status="active"] { --card-background: color-mix(in srgb, var(--context-builtin-tools) 7%, var(--surface)); }
+.card-title { font-size: 1em; line-height: 1.35; }
+.excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: clip; font-size: .9em; line-height: 1.55; }
+.outcomes { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 10px; color: var(--muted); font-size: .8em; font-variant-numeric: tabular-nums; }
+.outcomes span { display: inline-flex; align-items: center; gap: 3px; }
+.outcomes svg { width: 13px; height: 13px; }
+.board .notice { padding-bottom: 12px; }
+.manage .link-btn { margin-bottom: 12px; }
+.warning { color: var(--warning); }
+.card-tag { justify-self: start; align-self: end; border: 1px solid var(--border); border-radius: var(--radius-full); padding: 2px 8px; background: var(--bg); color: var(--muted); font-size: .78em; }
+.proposal-kind { color: var(--accent); }
+.board-message { display: grid; flex: 1; align-content: center; justify-items: center; gap: 16px; padding: 24px 12px; text-align: center; }
+.board-message :deep(.state) { max-width: 38ch; padding: 0; }
+.skill-illustration { position: relative; isolation: isolate; display: grid; place-items: center; width: 82px; height: 88px; color: var(--accent); }
+.skill-illustration::before, .skill-illustration::after { content: ""; position: absolute; z-index: -1; width: 56px; height: 70px; border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.skill-illustration::before { transform: translateX(-10px) rotate(-12deg); background: var(--surface); }
+.skill-illustration::after { transform: translateX(5px) rotate(8deg); background: color-mix(in srgb, var(--accent) 12%, var(--bg)); }
+.skill-illustration svg { width: 28px; height: 28px; transform: translateX(5px) rotate(8deg); }
+.skill-detail, .editor { display: grid; gap: 18px; overflow-wrap: anywhere; }
+.skill-detail section { display: grid; gap: 6px; }
+.skill-detail h3, .skill-detail p { margin: 0; }
+.skill-detail p { line-height: 1.6; }
+.proposal-summary { display: grid; gap: 8px; }
+.proposal-summary h3 { font-size: 1.15em; }
+.comparison { border-top: 1px solid var(--border); padding-top: 14px; }
+.comparison-version { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 10px 12px; }
+.comparison-version h4 { margin: 0 0 4px; font-size: .84em; }
+.comparison-version p { white-space: pre-line; font-size: .88em; }
+.proposed-version { background: color-mix(in srgb, var(--accent) 6%, var(--bg)); }
+.update-note { width: 100%; margin: 0; color: var(--muted); font-size: .85em; }
+.detail-status { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: .9em; color: var(--muted); }
+.steps { white-space: pre-line; }
+.manage { border-top: 1px solid var(--border); }
+.manage summary { padding-block: 12px; cursor: pointer; }
+.editor label, .editor-field { display: grid; gap: 6px; }
+.editor textarea { resize: vertical; scrollbar-gutter: stable; }
+.editor input, .editor textarea { width: 100%; min-width: 0; }
+.editor p { color: var(--muted); font-size: .9em; }
 @media (max-width: 767px) {
-  .share-action { min-width: 44px; min-height: 44px; }
-}
-.secondary-tools :deep(.danger-panel) { margin-bottom: 16px; }
-.action-error { margin: 0 0 12px; font-size: .85em; }
-@media (min-width: 1200px) { .writing { padding-inline: max(36px, calc((100% - 760px) / 2)); } }
-@media (max-width: 900px) and (min-width: 768px) {
-  .skills .skills-layout { --workspace-columns: 280px minmax(0, 1fr); }
-  .writing { padding-inline: 22px; }
-}
-@media (max-width: 767px) {
-  .skills :deep(.page-column) { padding: 18px 16px 12px; }
-  .skills :deep(.page-head) { margin-bottom: 16px; }
-  .skills :deep(.page-title) { margin: 0; }
-  .skills :deep(.page-description) { display: none; }
-  .skills.skill-open :deep(.page-head) { display: none; }
-  .writing { padding: 24px 20px 18px; }
-  .writing .title-field textarea { font-size: 1.45em; }
-  .steps-field textarea { min-height: 230px; }
-  .skill-item button, .secondary-tools button, summary { min-width: 44px; min-height: 44px; }
+  .skills :deep(.page-column) { padding: 12px 12px 0; }
+  .skills :deep(.page-head) { flex-direction: row; gap: 0; }
+  .skills :deep(.page-actions) { gap: 6px; }
+  .skills :deep(.admin-icon), .status-filter, .skills .pill-btn, .skill-detail button, .manage summary { min-height: 44px; }
+  .skills :deep(.admin-icon) { min-width: 44px; }
+  .status-filter { max-width: 45%; padding-inline: 8px; }
+  .board-search { flex: 1; padding-inline: 8px; }
+  .skill-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 192px), 1fr)); }
 }
 </style>
