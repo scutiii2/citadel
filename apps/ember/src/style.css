@@ -24,6 +24,16 @@
   --context-messages: light-dark(#d9a400, #f0b429);
   /* Failed red. Paired with an icon and a label, so colour is never the only cue. */
   --status-failed: #d03b3b;
+  --picker-ink: #281c19;
+  --picker-coal: #241b1b;
+  --picker-color-0: #f4a271;
+  --picker-color-1: #79bfc6;
+  --picker-color-2: #bca3e9;
+  --picker-color-3: #e7c77a;
+  --picker-color-4: #91c39b;
+  --picker-color-5: #e9a1b9;
+  --picker-color-6: #92afe4;
+  --picker-color-7: #d4be9a;
 
   --sans: system-ui, "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, Consolas, monospace;
