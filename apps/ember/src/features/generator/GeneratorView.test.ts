@@ -46,6 +46,12 @@ async function closeTool(w: ReturnType<typeof mount>) {
   await flushPromises();
 }
 
+async function applyPickerEntries(w: Awaited<ReturnType<typeof show>>, entries: string) {
+  await tabButton(w, "Edit list").trigger("click");
+  await w.get("textarea").setValue(entries);
+  await tabButton(w, "Apply list").trigger("click");
+}
+
 async function generate(w: { get(selector: string): { trigger(event: string): Promise<void> } }) {
   await w.get("form").trigger("submit");
   await flushPromises();
@@ -67,7 +73,7 @@ describe("GeneratorView", () => {
     vi.useFakeTimers();
     mocks.runTool.mockResolvedValue(ok({ chosen: ["C", "A"], indices: [2, 0] }));
     const w = await show("Picker");
-    await w.get("textarea").setValue("A\nB\nC");
+    await applyPickerEntries(w, "A\nB\nC");
     await w.get('label.picker-field input[type="number"]').setValue("2");
     await w.get(".picker-weight:last-child input").setValue("5");
     await generate(w);
@@ -85,6 +91,7 @@ describe("GeneratorView", () => {
     await closeTool(w);
     await tabButton(w, "Discard draw").trigger("click");
     await openTool(w, "Picker");
+    await tabButton(w, "Edit list").trigger("click");
     expect(w.get("textarea").element.value).toBe("");
     expect(w.findAll(".picker-result li")).toHaveLength(0);
     w.unmount();
@@ -94,11 +101,11 @@ describe("GeneratorView", () => {
     vi.useFakeTimers();
     mocks.runTool.mockResolvedValue(ok({ chosen: ["A", "A"], indices: [0, 0] }));
     const w = await show("Picker");
-    await w.get("textarea").setValue("A");
+    await applyPickerEntries(w, "A");
     await w.get('label.picker-field input[type="number"]').setValue("2");
     await generate(w);
     expect(mocks.runTool).not.toHaveBeenCalled();
-    await w.get("textarea").setValue("A\nB");
+    await applyPickerEntries(w, "A\nB");
     await generate(w);
     await vi.advanceTimersByTimeAsync(450);
     expect(w.get('[role="alert"]').text()).toBe("The picker returned invalid results.");
