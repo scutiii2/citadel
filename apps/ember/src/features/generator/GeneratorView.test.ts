@@ -74,7 +74,7 @@ describe("GeneratorView", () => {
     expect(mocks.runTool).toHaveBeenCalledWith("tool_gen_pickItems", {
       pool: ["A", "B", "C"], rounds: 2, eliminations: true, weights: [1, 1, 5],
     });
-    expect(w.get(".picker-visual").classes()).toEqual(expect.arrayContaining(["gacha", "preview"]));
+    expect(w.get(".picker-visual").classes()).toEqual(expect.arrayContaining(["cards", "preview"]));
     expect(w.findAll(".picker-result li")).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(450);
     expect(w.findAll(".picker-result li").map(item => item.text())).toEqual(["C", "A"]);
