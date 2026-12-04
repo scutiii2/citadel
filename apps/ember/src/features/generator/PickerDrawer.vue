@@ -13,6 +13,7 @@ const emit = defineEmits<{ close: [] }>();
 const server = new McpServerClient();
 const formId = useId();
 const fileId = useId();
+const resultsId = useId();
 const list = ref("");
 const draftList = ref<string>();
 const listEditor = ref<HTMLTextAreaElement>();
@@ -389,18 +390,20 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </div>
-        <p v-if="importing" class="picker-note picker-message" role="status">Reading CSV…</p>
-        <p v-if="error" class="picker-error picker-message" role="alert">{{ error }}</p>
         <div class="picker-result">
+          <div v-if="chosen.length && !phase" class="picker-result-heading">
+            <h4 :id="resultsId">{{ chosen.length === 1 ? 'Chosen entry' : 'Chosen entries' }}</h4>
+            <CopyButton :text="chosen.join('\n')" label="Copy chosen entries" />
+          </div>
+          <p v-if="importing" class="picker-note" role="status">Reading CSV…</p>
+          <p v-if="error" class="picker-error" role="alert">{{ error }}</p>
           <div class="picker-result-values" role="status">
             <p v-if="phase" class="picker-note">{{ progress || 'Picking…' }}</p>
-            <template v-else-if="chosen.length">
-              <h4>{{ chosen.length === 1 ? 'Chosen entry' : 'Chosen entries' }}</h4>
-              <ol role="list"><li v-for="(value, index) in chosen" :key="index">{{ value }}</li></ol>
-            </template>
+            <ol v-else-if="chosen.length" role="list" tabindex="0" :aria-labelledby="resultsId">
+              <li v-for="(value, index) in chosen" :key="index"><span>{{ value }}</span></li>
+            </ol>
             <p v-else-if="!error" class="picker-note">Results appear here after the draw.</p>
           </div>
-          <CopyButton v-if="chosen.length && !phase" :text="chosen.join('\n')" label="Copy chosen entries" />
         </div>
       </section>
       </div>
@@ -466,7 +469,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .picker-layout { display: grid; gap: 24px; max-width: 1120px; margin-inline: auto; }
-.picker-draw { display: grid; gap: 10px; min-width: 0; }
+.picker-draw { container-type: inline-size; display: grid; gap: 10px; min-width: 0; }
 .picker-layout fieldset { min-width: 0; padding: 0; margin: 0; border: 0; }
 .picker-settings fieldset { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 24px 34px; align-items: start; }
 .picker-config, .picker-entries { display: grid; gap: 10px; min-width: 0; }
@@ -502,8 +505,8 @@ button.picker-control, select.picker-control { cursor: pointer; }
 .picker-weight-head span:last-child { text-align: center; }
 .picker-weight input { width: 64px; justify-self: center; text-align: center; font-variant-numeric: tabular-nums; background: var(--surface); }
 .picker-weight i { width: 9px; aspect-ratio: 1; border-radius: var(--radius-full); }
-.picker-stage { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
-.picker-layout .picker-modes { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; border-block-end: 1px solid var(--border); border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--bg); }
+.picker-stage { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.picker-layout .picker-modes { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; border-block-end: 1px solid var(--border); border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--bg); }
 .picker-modes button { min-height: 44px; border: 1px solid transparent; border-radius: var(--radius-md); background: transparent; font-weight: 610; }
 .picker-modes button:hover:not(:disabled) { background: var(--surface); }
 .picker-modes [aria-pressed=true] { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--bg)); }
@@ -539,16 +542,22 @@ button.picker-control, select.picker-control { cursor: pointer; }
 .picker-table.single .picker-dealt { z-index: 6; }
 .deal-slot { display: grid; align-items: center; aspect-ratio: 5 / 7; min-width: 0; perspective: 650px; }
 .picker-table:not(.single) .deal-slot:empty { border: 1px dashed var(--border); border-radius: var(--radius-md); }
-.picker-message { padding: 8px 16px 0; }
-.picker-result { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; min-height: 70px; padding: 12px 16px; border-block-start: 1px solid var(--border); border-radius: 0 0 var(--radius-lg) var(--radius-lg); background: var(--bg); overflow-wrap: anywhere; }
-.picker-result-values { align-self: center; display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 14px; min-width: 0; }
+.picker-result { display: grid; align-content: start; gap: 8px; min-height: 70px; min-width: 0; padding: 12px 16px; border-block-start: 1px solid var(--border); border-radius: 0 0 var(--radius-lg) var(--radius-lg); background: var(--bg); overflow-wrap: anywhere; }
+.picker-result-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.picker-result-values { min-width: 0; }
 .picker-result h4 { margin: 0; color: var(--muted); font-size: .84rem; font-weight: 650; }
-.picker-result ol { display: flex; flex-wrap: wrap; gap: 5px 7px; padding: 0; margin: 0; list-style: none; counter-reset: picker-rank; }
+.picker-result ol { display: flex; flex-wrap: wrap; gap: 5px 7px; max-block-size: 116px; padding: 1px 5px 1px 1px; margin: 0; overflow-y: auto; scrollbar-gutter: stable; list-style: none; counter-reset: picker-rank; }
 .picker-result li { counter-increment: picker-rank; display: flex; align-items: baseline; gap: 5px; min-width: 0; padding: 3px 8px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); font-size: .88rem; font-weight: 620; }
-.picker-result li::before { content: counter(picker-rank) "."; color: var(--muted); font-size: .78rem; }
+.picker-result li span { min-width: 0; }
+.picker-result li::before { content: counter(picker-rank) "."; flex: none; color: var(--muted); font-size: .78rem; }
 .picker-result :deep(.copy) { flex: none; }
 .picker-result :deep(.copy.idle::after) { content: "Copy"; }
 .picker-result :deep(.copy.failed) { color: var(--danger); }
+@container (min-width: 700px) {
+  .picker-stage { grid-template-columns: minmax(0, 1fr) minmax(220px, 26%); }
+  .picker-result { border-block-start: 0; border-inline-start: 1px solid var(--border); border-radius: 0 0 var(--radius-lg) 0; }
+  .picker-result ol { display: grid; max-block-size: 240px; }
+}
 @media (max-width: 640px) {
   .picker-settings fieldset { grid-template-columns: minmax(0, 1fr); }
   .picker-visual { min-height: 270px; padding: 18px 8px; }

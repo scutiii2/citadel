@@ -80,6 +80,28 @@ test("Picker imports a CSV and animates the selected entries", async ({ page, co
   expect(await result.locator(".deal-slot .face").evaluateAll(cards => cards.map(card => card.ownerDocument.defaultView!.getComputedStyle(card).backgroundColor)))
     .toEqual(["rgb(121, 191, 198)", "rgb(244, 162, 113)"]);
 
+  const visual = result.locator(".picker-visual");
+  const resultPanel = result.locator(".picker-result");
+  expect((await resultPanel.boundingBox())!.y).toBeGreaterThan((await visual.boundingBox())!.y);
+  await page.setViewportSize({ width: 1280, height: 820 });
+  expect((await resultPanel.boundingBox())!.x).toBeGreaterThan((await visual.boundingBox())!.x);
+  const list = result.getByRole("list", { name: "Chosen entries" });
+  const copy = result.getByRole("button", { name: "Copy chosen entries" });
+  const copyY = (await copy.boundingBox())!.y;
+  expect(await list.evaluate(el => {
+    const sample = el.firstElementChild!;
+    const extras = Array.from({ length: 30 }, () => sample.cloneNode(true));
+    try {
+      el.append(...extras);
+      el.scrollTop = el.scrollHeight;
+      return el.scrollTop;
+    } finally {
+      extras.forEach(extra => extra.parentNode?.removeChild(extra));
+    }
+  })).toBeGreaterThan(0);
+  expect((await copy.boundingBox())!.y).toBe(copyY);
+  await page.setViewportSize({ width: 375, height: 680 });
+
   await drawer.getByRole("button", { name: "Animal race", exact: true }).click();
   const runners = result.locator(".picker-runner");
   await expect(runners).toHaveCount(3);
