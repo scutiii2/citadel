@@ -31,18 +31,29 @@ test("Picker imports a CSV and animates the selected entries", async ({ page, co
   const opener = page.getByRole("button", { name: "Open Picker", exact: true });
   await opener.click();
   const drawer = page.getByRole("dialog", { name: "Picker", exact: true });
-  const entries = drawer.getByRole("textbox", { name: "Entries", exact: true });
+  const entries = drawer.getByRole("textbox", { name: "One entry per line" });
+  const editList = drawer.getByRole("button", { name: "Edit list", exact: true });
   await expect(drawer.getByRole("button", { name: "Wheel", exact: true })).toBeFocused();
+  await editList.click();
+  await expect(entries).toBeFocused();
   await entries.fill("Old entry");
   await entries.press("Enter");
   await expect(entries).toHaveValue("Old entry\n");
   expect(picks).toBe(0);
-  await drawer.getByLabel("Import CSV").setInputFiles({
+  await drawer.getByRole("button", { name: "Apply list", exact: true }).click();
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"), drawer.getByRole("button", { name: "Import CSV", exact: true }).click(),
+  ]);
+  await chooser.setFiles({
     name: "entries.csv", mimeType: "text/csv", buffer: Buffer.from('"Ada, Jr.",Bo\r\nCora'),
   });
+  await expect(drawer.locator(".picker-weights .picker-weight > span")).toHaveText(["Ada, Jr.", "Bo", "Cora"]);
+  await editList.click();
   await expect(entries).toHaveValue("Ada, Jr.\nBo\nCora");
-  await drawer.getByText("Entry weights", { exact: true }).click();
-  await drawer.getByRole("spinbutton", { name: "2. Bo", exact: true }).fill("3");
+  await entries.fill("Unapplied edit");
+  await drawer.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(drawer.locator(".picker-weights .picker-weight > span")).toHaveText(["Ada, Jr.", "Bo", "Cora"]);
+  await drawer.getByRole("spinbutton", { name: "Weight for Bo, entry 2", exact: true }).fill("3");
   const result = drawer.getByRole("region", { name: "Picker results" });
   const configuration = drawer.getByRole("region", { name: "Configuration" });
   expect((await result.boundingBox())!.y).toBeLessThan((await configuration.boundingBox())!.y);

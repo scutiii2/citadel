@@ -14,6 +14,10 @@ const server = new McpServerClient();
 const formId = useId();
 const fileId = useId();
 const list = ref("");
+const draftList = ref<string>();
+const listEditor = ref<HTMLTextAreaElement>();
+const editListButton = ref<HTMLButtonElement>();
+const csvInput = ref<HTMLInputElement>();
 const pool = computed(() => pickerLines(list.value));
 const rounds = ref<number | string>(1);
 const eliminations = ref(true);
@@ -85,6 +89,7 @@ watch([pool, weights], () => {
 }, { deep: true });
 
 const blocked = computed(() => {
+  if (draftList.value !== undefined) return "Apply or cancel your list edits first.";
   if (!pool.value.length) return "Add at least one entry.";
   if (pool.value.length > MAX_PICKER_ITEMS) return `Use at most ${MAX_PICKER_ITEMS} entries.`;
   if (pool.value.some(item => [...item].length > MAX_PICKER_ITEM_LENGTH)) return `Use at most ${MAX_PICKER_ITEM_LENGTH} characters per entry.`;
@@ -97,6 +102,22 @@ const blocked = computed(() => {
   }
   return "";
 });
+
+async function editList(): Promise<void> {
+  draftList.value = list.value;
+  await nextTick();
+  listEditor.value?.focus();
+}
+
+async function finishListEdit(apply: boolean): Promise<void> {
+  if (apply && draftList.value !== undefined) {
+    list.value = draftList.value;
+    error.value = "";
+  }
+  draftList.value = undefined;
+  await nextTick();
+  editListButton.value?.focus();
+}
 
 const segments = computed(() => {
   const values = visualRun.value?.weights ?? weights.value.map(value => Number(value) > 0 ? Number(value) : 1);
@@ -131,7 +152,7 @@ async function importCsv(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
   input.value = "";
-  if (!file || importing.value || phase.value) return;
+  if (!file || importing.value || phase.value || draftList.value !== undefined) return;
   importing.value = true;
   error.value = "";
   try {
@@ -327,6 +348,8 @@ onBeforeUnmount(() => {
       <PanelHelp title="Picker">Draw one entry per round. Higher weights make an entry more likely to be picked. Duplicate entries each get their own chance.</PanelHelp>
     </template>
     <div class="picker-layout">
+      <div class="picker-draw">
+      <h3 class="picker-heading">Draw</h3>
       <section ref="stage" class="picker-stage" aria-label="Picker results">
         <fieldset class="picker-modes" aria-label="Animation" :disabled="!!phase || importing">
           <button v-if="Number(rounds) <= 1" type="button" class="pill-btn" :aria-pressed="mode === 'wheel'" autofocus @click="style = 'wheel'">Wheel</button>
@@ -369,56 +392,66 @@ onBeforeUnmount(() => {
         <p v-if="importing" class="picker-note picker-message" role="status">Reading CSV…</p>
         <p v-if="error" class="picker-error picker-message" role="alert">{{ error }}</p>
         <div class="picker-result">
-          <div role="status">
+          <div class="picker-result-values" role="status">
             <p v-if="phase" class="picker-note">{{ progress || 'Picking…' }}</p>
             <template v-else-if="chosen.length">
-              <h3>{{ chosen.length === 1 ? 'Chosen entry' : 'Chosen entries' }}</h3>
-              <ol><li v-for="(value, index) in chosen" :key="index">{{ value }}</li></ol>
+              <h4>{{ chosen.length === 1 ? 'Chosen entry' : 'Chosen entries' }}</h4>
+              <ol role="list"><li v-for="(value, index) in chosen" :key="index">{{ value }}</li></ol>
             </template>
             <p v-else-if="!error" class="picker-note">Results appear here after the draw.</p>
           </div>
           <CopyButton v-if="chosen.length && !phase" :text="chosen.join('\n')" label="Copy chosen entries" />
         </div>
       </section>
+      </div>
       <form :id="formId" class="picker-settings" novalidate @submit.prevent="draw">
         <fieldset :disabled="!!phase || importing">
           <section class="picker-config" aria-label="Configuration">
-            <h3>Configuration</h3>
+            <h3 class="picker-heading">Configuration</h3>
             <label class="picker-field picker-rounds">Rounds
               <input v-model.number="rounds" type="number" min="1" :max="MAX_PICKER_ROUNDS" step="1" inputmode="numeric" />
             </label>
-            <ToggleSwitch :disabled="multiRace" :checked="removing" @change="eliminations = checked($event)">Remove chosen entries within this draw</ToggleSwitch>
+            <div class="picker-elimination"><ToggleSwitch small :disabled="multiRace" :checked="removing" @change="eliminations = checked($event)">Remove winners</ToggleSwitch></div>
             <p v-if="multiRace" class="picker-note">Each racer can finish once.</p>
           </section>
           <section class="picker-entries" aria-label="Entries">
-            <h3>Entries <span class="picker-note">{{ pool.length }}</span></h3>
-            <label class="picker-field">
-              <span class="sr-only">Entries</span>
-              <textarea v-model="list" rows="5" maxlength="200500" :aria-describedby="formId + '-input-help'" />
-            </label>
-            <p :id="formId + '-input-help'" class="picker-note">One entry per line. Each nonblank CSV cell becomes an entry.</p>
-            <div class="picker-options">
-              <label class="picker-field" :for="fileId">Import CSV
-                <input :id="fileId" type="file" accept=".csv,text/csv" @change="importCsv" />
-              </label>
-              <label class="picker-field">Replace entries with a preset
-                <select @change="loadPreset">
-                  <option value="">Choose preset</option>
-                  <option value="alphabet">Alphabet</option>
-                  <option value="countries">Countries and territories</option>
-                </select>
-              </label>
+            <div class="picker-entry-heading">
+              <h3>Entries <span class="picker-note">{{ pool.length }} {{ pool.length === 1 ? 'entry' : 'entries' }}</span></h3>
+              <button ref="editListButton" type="button" class="picker-control" :aria-expanded="draftList !== undefined" :aria-controls="draftList !== undefined ? formId + '-editor' : undefined" @click="draftList === undefined ? editList() : finishListEdit(false)">Edit list</button>
             </div>
-            <details v-if="pool.length && pool.length <= MAX_PICKER_ITEMS">
-              <summary>Entry weights</summary>
+            <div v-if="draftList === undefined" class="picker-options">
+              <input :id="fileId" ref="csvInput" type="file" accept=".csv,text/csv" aria-label="CSV file" hidden @change="importCsv" />
+              <button type="button" class="picker-control picker-upload" @click="csvInput?.click()">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4M5 16v4h14v-4" /></svg>
+                Import CSV
+              </button>
+              <select class="picker-control" aria-label="Replace entries with a preset" @change="loadPreset">
+                <option value="">Presets</option>
+                <option value="alphabet">Alphabet</option>
+                <option value="countries">Countries and territories</option>
+              </select>
+            </div>
+            <div v-if="draftList !== undefined" :id="formId + '-editor'" class="picker-editor">
+              <label class="picker-field">One entry per line
+                <textarea ref="listEditor" v-model="draftList" rows="6" maxlength="200500" :aria-describedby="formId + '-input-help'" />
+              </label>
+              <p :id="formId + '-input-help'" class="picker-note">Paste or type your entries.</p>
+              <div class="picker-editor-actions">
+                <button type="button" class="picker-control" @click="finishListEdit(false)">Cancel</button>
+                <button type="button" class="pill-btn primary" @click="finishListEdit(true)">Apply list</button>
+              </div>
+            </div>
+            <div v-if="draftList === undefined && pool.length && pool.length <= MAX_PICKER_ITEMS" class="picker-entry-list">
+              <div class="picker-weight picker-weight-head" aria-hidden="true"><span /><span>Entry</span><span>Weight</span></div>
               <div class="picker-weights">
                 <label v-for="(item, index) in pool" :key="index" class="picker-weight">
                   <i aria-hidden="true" :style="{ background: pickerColor(index, pool.length) }" />
-                  <span>{{ index + 1 }}. {{ item }}</span>
-                  <input v-model.number="weights[index]" type="number" min="1" :max="MAX_PICKER_WEIGHT" step="1" inputmode="numeric" />
+                  <span>{{ item }}</span>
+                  <input v-model.number="weights[index]" :aria-label="'Weight for ' + item + ', entry ' + (index + 1)" type="number" min="1" :max="MAX_PICKER_WEIGHT" step="1" inputmode="numeric" />
                 </label>
               </div>
-            </details>
+            </div>
+            <p v-else-if="!pool.length && draftList === undefined" class="picker-note picker-empty">Add entries to start a draw.</p>
           </section>
         </fieldset>
       </form>
@@ -432,27 +465,47 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.picker-layout { display: grid; gap: 24px; max-width: 1080px; margin-inline: auto; }
+.picker-layout { display: grid; gap: 24px; max-width: 1120px; margin-inline: auto; }
+.picker-draw { display: grid; gap: 10px; min-width: 0; }
 .picker-layout fieldset { min-width: 0; padding: 0; margin: 0; border: 0; }
-.picker-settings fieldset { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 24px; align-items: start; }
+.picker-settings fieldset { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 24px 34px; align-items: start; }
 .picker-config, .picker-entries { display: grid; gap: 10px; min-width: 0; }
-.picker-layout h3 { margin: 0; font-size: .95rem; }
+.picker-layout h3 { margin: 0; font-size: 1.12rem; font-weight: 680; }
+.picker-layout .picker-heading, .picker-entry-heading { min-height: 44px; align-content: center; }
+.picker-entry-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .picker-entries h3 span { margin-inline-start: 6px; font-weight: 400; }
 .picker-field { display: grid; gap: 6px; min-width: 0; font-size: .9rem; }
-.picker-rounds { grid-template-columns: minmax(0, 1fr) 5rem; align-items: center; }
+.picker-rounds { grid-template-columns: minmax(0, 1fr) 5rem; align-items: center; min-height: 52px; border-block-start: 1px solid var(--border); }
+.picker-elimination { border-block: 1px solid var(--border); padding-block: 8px; min-height: 49px; display: flex; align-items: center; }
+.picker-elimination :deep(.toggle.small) { --w: 39px; --h: 23px; width: 100%; min-height: 44px; flex-direction: row-reverse; justify-content: space-between; }
 .picker-field :is(input, textarea, select), .picker-weight input { width: 100%; min-width: 0; min-height: 44px; }
-.picker-field textarea { resize: vertical; }
-.picker-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); gap: 12px; }
+.picker-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.picker-options select { flex: 1 1 120px; min-width: min(100%, 120px); max-width: min(100%, 190px); }
+.picker-control, .picker-result :deep(.copy) { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding-inline: 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); color: var(--text); font: 600 .84rem/1.3 var(--sans); }
+button.picker-control, select.picker-control { cursor: pointer; }
+.picker-control:hover:not(:disabled), .picker-result :deep(.copy:hover) { background: var(--surface); border-color: var(--muted); }
+.picker-control:disabled { color: var(--muted); cursor: default; }
+.picker-upload svg { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+.picker-editor { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.picker-editor textarea { min-height: 132px; padding: 10px 12px; resize: vertical; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); color: var(--text); caret-color: var(--accent); font: .93rem/1.55 var(--sans); overflow-y: auto; scrollbar-gutter: stable; }
+.picker-editor textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.picker-editor-actions { display: flex; justify-content: end; flex-wrap: wrap; gap: 8px; }
+.picker-editor-actions .primary { min-height: 44px; }
 .picker-note, .picker-error { margin: 0; overflow-wrap: anywhere; font-size: .88rem; }
 .picker-note { color: var(--muted); }
 .picker-error { color: var(--danger); }
-.picker-layout summary { display: list-item; padding-block: 10px; cursor: pointer; }
-.picker-weights { display: grid; gap: 6px; }
-.picker-weight { display: grid; grid-template-columns: 9px minmax(0, 1fr) 5rem; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.picker-entry-list, .picker-empty { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); }
+.picker-empty { padding: 12px; }
+.picker-weight { display: grid; grid-template-columns: 9px minmax(0, 1fr) 76px; align-items: center; gap: 11px; min-height: 50px; padding: 3px 12px; overflow-wrap: anywhere; font-size: .9rem; }
+.picker-weights .picker-weight { border-block-start: 1px solid var(--border); }
+.picker-weight-head { min-height: 35px; border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--surface); color: var(--muted); font-size: .78rem; }
+.picker-weight-head span:last-child { text-align: center; }
+.picker-weight input { width: 64px; justify-self: center; text-align: center; font-variant-numeric: tabular-nums; background: var(--surface); }
 .picker-weight i { width: 9px; aspect-ratio: 1; border-radius: var(--radius-full); }
 .picker-stage { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
-.picker-layout .picker-modes { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; border-block-end: 1px solid var(--border); }
-.picker-modes button { min-height: 44px; }
+.picker-layout .picker-modes { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; border-block-end: 1px solid var(--border); border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--bg); }
+.picker-modes button { min-height: 44px; border: 1px solid transparent; border-radius: var(--radius-md); background: transparent; font-weight: 610; }
+.picker-modes button:hover:not(:disabled) { background: var(--surface); }
 .picker-modes [aria-pressed=true] { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--bg)); }
 .picker-visual { position: relative; display: grid; place-items: center; min-width: 0; min-height: 320px; padding: 24px 16px; overflow: clip; }
 .picker-wheel-box { position: relative; width: min(100%, 272px); aspect-ratio: 1; padding: 7px; border-radius: var(--radius-full); border: 1px solid var(--border); background: var(--bg); }
@@ -487,9 +540,15 @@ onBeforeUnmount(() => {
 .deal-slot { display: grid; align-items: center; aspect-ratio: 5 / 7; min-width: 0; perspective: 650px; }
 .picker-table:not(.single) .deal-slot:empty { border: 1px dashed var(--border); border-radius: var(--radius-md); }
 .picker-message { padding: 8px 16px 0; }
-.picker-result { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 70px; padding: 12px 16px; border-block-start: 1px solid var(--border); overflow-wrap: anywhere; }
-.picker-result h3 { margin-bottom: 6px; }
-.picker-result ol { display: grid; gap: 4px; padding-inline-start: 1.5rem; margin: 0; }
+.picker-result { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; min-height: 70px; padding: 12px 16px; border-block-start: 1px solid var(--border); border-radius: 0 0 var(--radius-lg) var(--radius-lg); background: var(--bg); overflow-wrap: anywhere; }
+.picker-result-values { align-self: center; display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 14px; min-width: 0; }
+.picker-result h4 { margin: 0; color: var(--muted); font-size: .84rem; font-weight: 650; }
+.picker-result ol { display: flex; flex-wrap: wrap; gap: 5px 7px; padding: 0; margin: 0; list-style: none; counter-reset: picker-rank; }
+.picker-result li { counter-increment: picker-rank; display: flex; align-items: baseline; gap: 5px; min-width: 0; padding: 3px 8px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); font-size: .88rem; font-weight: 620; }
+.picker-result li::before { content: counter(picker-rank) "."; color: var(--muted); font-size: .78rem; }
+.picker-result :deep(.copy) { flex: none; }
+.picker-result :deep(.copy.idle::after) { content: "Copy"; }
+.picker-result :deep(.copy.failed) { color: var(--danger); }
 @media (max-width: 640px) {
   .picker-settings fieldset { grid-template-columns: minmax(0, 1fr); }
   .picker-visual { min-height: 270px; padding: 18px 8px; }
