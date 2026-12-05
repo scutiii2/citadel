@@ -78,7 +78,7 @@ describe("WatchedView", () => {
     await wrapper.get("#watched-tab-foryou").trigger("click");
     await flushPromises();
     expect(wrapper.text()).toContain("Popular this week");
-    expect(wrapper.text()).toContain("Collateral");
+    expect(wrapper.get('section[aria-label="Popular this week"] .w-poster-grid').text()).toContain("Collateral");
     wrapper.unmount();
   });
 

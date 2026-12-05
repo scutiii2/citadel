@@ -11,9 +11,10 @@ import { useSidebar } from "../../composables/useSidebar";
 import { NAV_PAGES } from "../../router/pages";
 import { useAuthStore } from "../../stores/auth";
 
+const props = defineProps<{ compact?: boolean }>();
 const auth = useAuthStore();
 const route = useRoute();
-const { expanded, toggle } = useSidebar();
+const { expanded, toggle } = useSidebar(() => !!props.compact);
 
 // The header is on screen from 768px up (CSS hides it below); pages hand their help to its Help button then.
 const help = useHeaderHelp();
@@ -52,7 +53,7 @@ const title = computed(() => {
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M9 5v14" /></svg>
     </button>
     <span class="brand"><EmberLogo class="mark" aria-hidden="true" />Ember</span>
-    <p v-if="title" class="page-name">{{ title }}</p>
+    <p v-if="title && !compact" class="page-name">{{ title }}</p>
     <div v-if="auth.account" class="header-controls">
       <button
         v-if="help.count.value > 0"
