@@ -29,7 +29,7 @@ from src.watch.store import WatchStore
 from src.watch.cinemeta import Cinemeta, TitleSource
 from src.watch.tmdb import Tmdb, TmdbError
 from src.places import routes as places_routes
-from src.places.geo import GeoError, Nominatim, Overpass
+from src.places.geo import GeoError, Nominatim
 from src.places.photos import PhotoFiles
 from src.places.store import PlaceStore
 from src.places.rules import PlaceError
@@ -177,7 +177,6 @@ def create_app(
         geo_http = httpx.AsyncClient(timeout=6, trust_env=False)
         clients.append(geo_http)
         app.state.geo = Nominatim(geo_http)
-        app.state.landmarks = Overpass(geo_http)
         app.state.file_holds = ChatFileHolds(app.state.store)
         app.state.chats = ChatStore(app.state.store, app.state.shares, app.state.file_holds)
         app.state.stacks = StackStore(

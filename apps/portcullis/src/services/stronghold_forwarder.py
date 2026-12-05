@@ -24,6 +24,7 @@ from src.services.uid_log_filter import redact
 logger = logging.getLogger(__name__)
 
 _TIMEOUT = httpx.Timeout(30.0, connect=10.0)
+_OPENSTREETMAP_PATHS = frozenset({"/places/search", "/places/reverse", "/places/nearby"})
 _STACK_COMPACTION_TIMEOUT = httpx.Timeout(70.0, connect=10.0)
 _STREAM_TIMEOUT = httpx.Timeout(60.0, connect=10.0, read=60.0)
 # One upload is read, stored and perhaps parsed as a table or read by Reader before Stronghold answers.
@@ -116,7 +117,8 @@ class StrongholdForwarder:
             raise StrongholdUnavailable(type(error).__name__) from error
         # Routes whose 502 carries a detail that is safe and useful to show, such as a Treasury save refusal.
         tool_service = path in _CONNECTION_FEATURES or path in _UPLOAD_PATHS or path.startswith("/admin/tool-services/")
-        safe_error = (tool_service and response.status_code == 502) or ((stack or brain) and response.status_code in {502, 503})
+        lookup = path in _OPENSTREETMAP_PATHS and response.status_code == 503  # says what OpenStreetMap did
+        safe_error = (tool_service and response.status_code == 502) or ((stack or brain) and response.status_code in {502, 503}) or lookup
         if response.status_code >= 500 and not safe_error:
             raise StrongholdUnavailable(f"stronghold answered {response.status_code}")
         return ForwardedResponse(
