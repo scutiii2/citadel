@@ -27,6 +27,11 @@ from src.watch.settings import TmdbToken
 from src.watch.shares import WatchShares
 from src.watch.store import WatchStore
 from src.watch.tmdb import Tmdb, TmdbError
+from src.places import routes as places_routes
+from src.places.geo import GeoError, Nominatim
+from src.places.photos import PhotoFiles
+from src.places.store import PlaceStore
+from src.places.rules import PlaceError
 from src.usage import allowance_routes as usage_allowance_routes
 from src.attachments.services import ArmoryUploads
 from src.bard import routes as bard_routes
@@ -165,6 +170,10 @@ def create_app(
         tmdb_http = httpx.AsyncClient(timeout=6, trust_env=False)
         clients.append(tmdb_http)
         app.state.tmdb = Tmdb(tmdb_http, app.state.tmdb_token.get)
+        app.state.places = PlaceStore(app.state.store, PhotoFiles(settings.data_dir / "places"))
+        geo_http = httpx.AsyncClient(timeout=6, trust_env=False)
+        clients.append(geo_http)
+        app.state.geo = Nominatim(geo_http)
         app.state.file_holds = ChatFileHolds(app.state.store)
         app.state.chats = ChatStore(app.state.store, app.state.shares, app.state.file_holds)
         app.state.stacks = StackStore(
@@ -266,10 +275,19 @@ def create_app(
     app.include_router(tuning_routes.router)
     app.include_router(watch_routes.router)
     app.include_router(watch_routes.admin_router)
+    app.include_router(places_routes.router)
 
     @app.exception_handler(WatchError)
     async def watch_refused(_request: Request, error: WatchError):
         return JSONResponse({"detail": str(error)}, status_code=error.status)
+
+    @app.exception_handler(PlaceError)
+    async def place_refused(_request: Request, error: PlaceError):
+        return JSONResponse({"detail": str(error)}, status_code=error.status)
+
+    @app.exception_handler(GeoError)
+    async def geo_failed(_request: Request, error: GeoError):
+        return JSONResponse({"detail": Failure(error.code, "openstreetmap").text}, status_code=503)
 
     @app.exception_handler(TmdbError)
     async def tmdb_failed(_request: Request, error: TmdbError):

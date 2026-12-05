@@ -1,0 +1,29 @@
+/* Shared looks of the Places page; every class starts with places- so nothing leaks to other pages. */
+.places-panel { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.places-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.places-end { justify-content: flex-end; }
+.places-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.places-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.places-list > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.places-what { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.places-muted { margin: 0; color: var(--muted); font-size: .85em; overflow-wrap: anywhere; }
+.places-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9em; }
+.places-heading { margin: 0; font-size: 1em; }
+.places-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; color: var(--muted); font-size: .85em; }
+.places-field :is(input, select, textarea) { min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); color: var(--text); font: inherit; }
+.places-field textarea { resize: vertical; }
+.places-section { display: flex; flex-direction: column; gap: 10px; margin-top: 20px; }
+.places-attribution { margin: 8px 0 0; color: var(--muted); font-size: .75em; }
+.place-pin { width: 18px; height: 18px; border-radius: var(--radius-full); border: 2px solid var(--border); }
+.place-pin.want { background: var(--accent); }
+.place-pin.visited { background: var(--success); }
+.place-pin.dropped { background: var(--warning); }
+
+@media (pointer: coarse), (max-width: 767px) {
+  .places-field :is(input, select, textarea) { min-height: 44px; font-size: max(1em, 16px); }
+  :is(.pill-btn, .link-btn) { min-height: 44px; }
+}
+@media (max-width: 767px) {
+  .places-grid { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; }
+}
+.places-map { height: min(60vh, 32rem); border: 1px solid var(--border); border-radius: var(--radius-lg); z-index: 0; }

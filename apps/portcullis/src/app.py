@@ -68,6 +68,7 @@ from src.routes import (
     usage_allowances,
     user_extensions,
     watch,
+    places,
 )
 from src.services.agent_directory import AgentDirectory, HttpRegistrySource
 from src.services.auth_service import AuthService
@@ -101,7 +102,7 @@ MAX_REQUEST_BYTES = 16 * MAX_CHAT_BYTES
 DEFAULT_REQUEST_BYTES = 1024 * 1024
 # The routes that take big bodies: chats (history imports, questions with
 # attached text), attachment files and command-form uploads.
-LARGE_BODY_PREFIXES = ("/api/chats", "/api/attachments", "/api/uploads", "/api/pdf-merger/files")
+LARGE_BODY_PREFIXES = ("/api/chats", "/api/attachments", "/api/uploads", "/api/pdf-merger/files", "/api/places")
 # A shared-folder upload is the raw file, up to MAX_FILE_BYTES; the service refuses a bigger one with a clear message.
 FOLDER_UPLOAD_BYTES = MAX_FILE_BYTES + 1024 * 1024
 
@@ -265,6 +266,7 @@ def create_app(
     app.include_router(watch.router)
     app.include_router(watch.public_router)
     app.include_router(watch.page_router)
+    app.include_router(places.router)
     app.include_router(nav_preferences.router)
     app.include_router(account_tuning.router)
     app.include_router(skills.router)
