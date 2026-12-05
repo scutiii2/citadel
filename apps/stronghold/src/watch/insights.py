@@ -8,6 +8,7 @@ from datetime import date
 from typing import Any
 
 from src.watch import rules
+from src.watch.tmdb import TmdbError
 
 
 async def recommend(
@@ -19,7 +20,7 @@ async def recommend(
     For each seed, fetch TMDB recommendations.
     Exclude titles already in library (non-watchlist status) and hidden.
     Rank by number of seeds that suggest a title, then by TMDB score.
-    Return up to 30 items with "because" lists.
+    Return up to 30 items with "because" lists, plus what is popular this week.
     """
     # Get seeds: titles with effective_rating >= 8, sorted by updated_at descending
     seeds = []
@@ -34,7 +35,8 @@ async def recommend(
     known = {f"{t['media']}:{t['tmdb_id']}" for t in titles if t.get("tmdb_id")}
 
     if not seeds:
-        return {"items": [], "watchlist": watchlist, "note": "Rate a few titles 4 stars or more to get suggestions."}
+        return {"items": [], "popular": await _popular(tmdb, hidden | known), "watchlist": watchlist,
+                "note": "Rate a few titles 4 stars or more to get suggestions."}
 
     results = await asyncio.gather(*[tmdb.recommendations(s["media"], s["tmdb_id"]) for s in seeds])
 
@@ -44,16 +46,31 @@ async def recommend(
             key = f"{rec['media']}:{rec['tmdb_id']}"
             if rec["tmdb_id"] is None or key in hidden or key in known:
                 continue
-            item = found.setdefault(key, {
-                "media": rec["media"], "tmdb_id": rec["tmdb_id"], "name": rec["name"], "year": rec.get("year"),
-                "genres": rec.get("genres", []), "overview": rec.get("overview", ""),
-                "poster_path": rec.get("poster_path", ""), "score": rec.get("score", 0), "because": [],
-            })
+            item = found.setdefault(key, _candidate(rec))
             if seed["name"] not in item["because"]:
                 item["because"].append(seed["name"])
 
     items = sorted(found.values(), key=lambda c: (len(c["because"]), c["score"]), reverse=True)
-    return {"items": items[:30], "watchlist": watchlist, "note": ""}
+    items = items[:30]
+    shown = {f"{i['media']}:{i['tmdb_id']}" for i in items}
+    return {"items": items, "popular": await _popular(tmdb, hidden | known | shown), "watchlist": watchlist, "note": ""}
+
+
+def _candidate(found: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "media": found["media"], "tmdb_id": found["tmdb_id"], "name": found["name"], "year": found.get("year"),
+        "genres": found.get("genres", []), "overview": found.get("overview", ""),
+        "poster_path": found.get("poster_path", ""), "score": found.get("score", 0), "because": [],
+    }
+
+
+async def _popular(tmdb, skip: set[str]) -> list[dict[str, Any]]:
+    """Up to 20 titles popular this week. Extra to the answer, so a TMDB failure only leaves it empty."""
+    try:
+        found = await tmdb.trending()
+    except TmdbError:
+        return []
+    return [_candidate(t) for t in found if t["tmdb_id"] is not None and f"{t['media']}:{t['tmdb_id']}" not in skip][:20]
 
 
 def stats(titles: list[dict[str, Any]], today: date) -> dict[str, Any]:

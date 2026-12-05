@@ -8,14 +8,19 @@ import { MEDIA_LABEL, TMDB_ATTRIBUTION } from "../labels";
 import { useWatchedStore } from "../stores/watched";
 import PosterBox from "./PosterBox.vue";
 
-/** What to watch next: suggestions from highly rated titles, and what already waits on the watchlist. */
+/** What to watch next: suggestions from highly rated titles, what is popular this week, and what already waits on the watchlist. */
 const store = useWatchedStore();
 const items = ref<Recommendation[]>([]);
+const popular = ref<Recommendation[]>([]);
 const note = ref("");
 const loading = ref(true);
 const loadError = ref("");
 const actionError = ref("");
 const busy = ref("");
+const groups = computed(() => [
+  { title: "Suggested for you", items: items.value },
+  { title: "Popular this week", items: popular.value },
+].filter((group) => group.items.length));
 const waiting = computed(() => store.titles.filter((t) => t.status === "watchlist"));
 const key = (item: Recommendation) => `${item.media}-${item.tmdb_id}`;
 
@@ -25,6 +30,7 @@ async function load(): Promise<void> {
   try {
     const answer = await watchedClient.recommendations();
     items.value = answer.items;
+    popular.value = answer.popular ?? []; // a server not yet updated sends none
     note.value = answer.note;
   } catch (err) {
     loadError.value = errorMessage(err);
@@ -42,6 +48,7 @@ async function act(item: Recommendation, action: string, work: () => Promise<unk
   try {
     await work();
     items.value = items.value.filter((other) => key(other) !== key(item));
+    popular.value = popular.value.filter((other) => key(other) !== key(item));
   } catch (err) {
     actionError.value = errorMessage(err);
   } finally {
@@ -62,19 +69,22 @@ const hide = (item: Recommendation) => act(item, "hide", () => watchedClient.hid
     <template v-else>
       <p v-if="note" class="w-muted" role="status">{{ note }}</p>
       <ActionMessage v-if="actionError" kind="error" :text="actionError" />
-      <StateMessage v-if="!items.length && !note" kind="empty">No new suggestions right now.</StateMessage>
-      <ul v-if="items.length" class="w-grid" aria-label="Suggestions">
-        <li v-for="item in items" :key="key(item)" class="card">
-          <PosterBox :path="item.poster_path" :name="item.name" />
-          <strong class="title-name">{{ item.name }}</strong>
-          <p class="w-muted">{{ [item.year, MEDIA_LABEL[item.media]].filter(Boolean).join(" · ") }}</p>
-          <p v-if="item.because.length" class="w-muted">Because you liked {{ item.because.join(", ") }}</p>
-          <div class="actions">
-            <button type="button" class="pill-btn ghost" :aria-label="`Add ${item.name} to watchlist`" :aria-busy="busy === `add-${key(item)}`" :disabled="!!busy" @click="addToList(item)">Add to watchlist</button>
-            <button type="button" class="link-btn" :aria-label="`Hide ${item.name}`" :aria-busy="busy === `hide-${key(item)}`" :disabled="!!busy" @click="hide(item)">Hide</button>
-          </div>
-        </li>
-      </ul>
+      <StateMessage v-if="!groups.length && !note" kind="empty">No new suggestions right now.</StateMessage>
+      <section v-for="group in groups" :key="group.title" class="w-section" :aria-label="group.title">
+        <h3 class="w-heading">{{ group.title }}</h3>
+        <ul class="w-grid">
+          <li v-for="item in group.items" :key="key(item)" class="card">
+            <PosterBox :path="item.poster_path" :name="item.name" />
+            <strong class="title-name">{{ item.name }}</strong>
+            <p class="w-muted">{{ [item.year, MEDIA_LABEL[item.media]].filter(Boolean).join(" · ") }}</p>
+            <p v-if="item.because.length" class="w-muted">Because you liked {{ item.because.join(", ") }}</p>
+            <div class="actions">
+              <button type="button" class="pill-btn ghost" :aria-label="`Add ${item.name} to watchlist`" :aria-busy="busy === `add-${key(item)}`" :disabled="!!busy" @click="addToList(item)">Add to watchlist</button>
+              <button type="button" class="link-btn" :aria-label="`Hide ${item.name}`" :aria-busy="busy === `hide-${key(item)}`" :disabled="!!busy" @click="hide(item)">Hide</button>
+            </div>
+          </li>
+        </ul>
+      </section>
       <section v-if="waiting.length" class="w-section" aria-label="Already on your watchlist">
         <h3 class="w-heading">Already on your watchlist</h3>
         <ul class="w-list">

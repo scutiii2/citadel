@@ -110,6 +110,13 @@ class Tmdb:
         results = body.get("results", []) if isinstance(body, dict) else []
         return [_normalize(r, names) for r in results if _is_title(r)]
 
+    async def trending(self) -> list[dict[str, Any]]:
+        """Movies and series popular this week."""
+        names = await self._genre_names()
+        body = await self._get("/trending/all/week", 3600)
+        results = body.get("results", []) if isinstance(body, dict) else []
+        return [_normalize(r, names) for r in results if _is_title(r)]
+
     async def check(self) -> bool:
         """Check if the TMDB token is valid. Returns True on success, False on any error."""
         try:
