@@ -2,32 +2,40 @@
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
-import type { Place } from "../api/PlacesClient";
+import type { Hit, Place } from "../api/PlacesClient";
 
-/** The OpenStreetMap view: one pin per place, plus an optional dropped pin. Names go in as DOM text. */
-const props = defineProps<{ places: Place[]; dropped?: { lat: number; lon: number } | null }>();
-const emit = defineEmits<{ open: [id: string]; pick: [lat: number, lon: number] }>();
+/** The OpenStreetMap view: saved places, landmarks, the viewer and an optional dropped pin. Names go in as DOM text. */
+type Point = { lat: number; lon: number };
+const props = defineProps<{ places: Place[]; landmarks?: Hit[]; me?: Point | null; dropped?: Point | null }>();
+const emit = defineEmits<{ open: [id: string]; landmark: [hit: Hit]; pick: [lat: number, lon: number] }>();
 
 const host = ref<HTMLElement>();
 let map: L.Map | undefined;
 let pins: L.LayerGroup | undefined;
 let observer: ResizeObserver | undefined;
+/** Set once something asked for a view; saved places no longer move the map then. */
+let aimed = false;
 const icon = (kind: string) => L.divIcon({ className: `place-pin ${kind}`, iconSize: [18, 18] });
+
+function pin(at: Point, kind: string, name: string, press?: () => void): void {
+  const label = document.createElement("span");
+  label.textContent = name;
+  const marker = L.marker([at.lat, at.lon], { icon: icon(kind), alt: name, title: name }).bindTooltip(label).addTo(pins!);
+  if (press) marker.on("click", press);
+}
 
 function draw(): void {
   if (!pins) return;
   pins.clearLayers();
-  for (const place of props.places) {
-    const label = document.createElement("span");
-    label.textContent = place.name;
-    L.marker([place.lat, place.lon], { icon: icon(place.status), alt: place.name, title: place.name })
-      .bindTooltip(label).on("click", () => emit("open", place.id)).addTo(pins);
-  }
+  // A landmark that is already saved shows as the saved place only.
+  for (const hit of props.landmarks ?? []) if (!hit.saved_id) pin(hit, "landmark", hit.name, () => emit("landmark", hit));
+  for (const place of props.places) pin(place, place.status, place.name, () => emit("open", place.id));
+  if (props.me) pin(props.me, "me", "You are here");
   if (props.dropped) L.marker([props.dropped.lat, props.dropped.lon], { icon: icon("dropped"), alt: "Dropped pin" }).addTo(pins);
 }
 
 function fit(): void {
-  if (props.places.length) map?.fitBounds(L.latLngBounds(props.places.map((p) => [p.lat, p.lon])), { maxZoom: 15, padding: [24, 24] });
+  if (!aimed && props.places.length) map?.fitBounds(L.latLngBounds(props.places.map((p) => [p.lat, p.lon])), { maxZoom: 15, padding: [24, 24] });
 }
 
 onMounted(() => {
@@ -46,9 +54,14 @@ onMounted(() => {
   draw();
   fit();
 });
-watch(() => [props.places, props.dropped], draw, { deep: true });
+watch(() => [props.places, props.landmarks, props.me, props.dropped], draw, { deep: true });
 watch(() => props.places.length, (now, before) => { if (!before && now) fit(); });
-defineExpose({ focus: (lat: number, lon: number) => map?.setView([lat, lon], 17) });
+defineExpose({
+  focus(lat: number, lon: number, zoom = 17): void {
+    aimed = true;
+    map?.setView([lat, lon], zoom);
+  },
+});
 onBeforeUnmount(() => { observer?.disconnect(); map?.remove(); map = pins = undefined; });
 </script>
 

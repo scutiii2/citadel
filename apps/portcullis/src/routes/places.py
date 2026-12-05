@@ -34,6 +34,13 @@ async def search(request: Request, q: str = Query(min_length=2, max_length=200),
     return await pass_on(request, stronghold, account, "/places/search")
 
 
+@router.get("/nearby")
+async def nearby(request: Request, lat: float = Query(ge=-90, le=90), lon: float = Query(ge=-180, le=180),
+                 account: Account = Depends(require_chat),
+                 stronghold: StrongholdForwarder = Depends(get_stronghold)) -> Response:
+    return await pass_on(request, stronghold, account, "/places/nearby")
+
+
 @router.get("/reverse")
 async def reverse(request: Request, lat: float = Query(ge=-90, le=90), lon: float = Query(ge=-180, le=180),
                   account: Account = Depends(require_chat),

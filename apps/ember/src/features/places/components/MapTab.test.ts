@@ -1,0 +1,42 @@
+import { flushPromises, mount } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { placesClient } from "../api/PlacesClient";
+import MapTab from "./MapTab.vue";
+
+vi.mock("../api/PlacesClient", () => ({ placesClient: { search: vi.fn(), reverse: vi.fn(), nearby: vi.fn() } }));
+const client = vi.mocked(placesClient);
+const focus = vi.fn();
+const PlacesMap = { template: "<div />", methods: { focus } };
+
+const secure = (value: boolean) => Object.defineProperty(window, "isSecureContext", { value, configurable: true });
+const position = vi.fn();
+const page = () => mount(MapTab, { props: { places: [] }, global: { stubs: { PlacesMap } } });
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  Object.defineProperty(navigator, "geolocation", { value: { getCurrentPosition: position }, configurable: true });
+});
+afterEach(() => secure(false));
+
+describe("MapTab", () => {
+  it("focuses on the viewer and lists the landmarks there", async () => {
+    secure(true);
+    position.mockImplementation((found) => found({ coords: { latitude: 14.5, longitude: 121 } }));
+    client.nearby.mockResolvedValue([{ name: "Fort", address: "", lat: 14.5, lon: 121, osm_ref: "way/2", category: "attraction", saved_id: null }]);
+    const wrapper = page();
+    await flushPromises();
+    expect(focus).toHaveBeenCalledWith(14.5, 121, 16);
+    expect(client.nearby).toHaveBeenCalledWith(14.5, 121);
+    await wrapper.get('[aria-label="Add Fort"]').trigger("click");
+    expect(wrapper.emitted("add")![0]![0]).toMatchObject({ name: "Fort", osm_ref: "way/2" });
+  });
+
+  it("explains an insecure address and asks for nothing", async () => {
+    secure(false);
+    const wrapper = page();
+    await flushPromises();
+    expect(wrapper.text()).toContain("needs an HTTPS address");
+    expect(position).not.toHaveBeenCalled();
+    expect(client.nearby).not.toHaveBeenCalled();
+  });
+});
