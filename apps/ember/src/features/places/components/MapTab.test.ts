@@ -10,7 +10,7 @@ const PlacesMap = { template: "<div />", methods: { focus } };
 
 const secure = (value: boolean) => Object.defineProperty(window, "isSecureContext", { value, configurable: true });
 const position = vi.fn();
-const page = () => mount(MapTab, { props: { places: [] }, global: { stubs: { PlacesMap } } });
+const page = () => mount(MapTab, { props: { places: [], saved: [] }, global: { stubs: { PlacesMap } } });
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -22,13 +22,21 @@ describe("MapTab", () => {
   it("focuses on the viewer and lists the landmarks there", async () => {
     secure(true);
     position.mockImplementation((found) => found({ coords: { latitude: 14.5, longitude: 121 } }));
-    client.nearby.mockResolvedValue([{ name: "Fort", address: "", lat: 14.5, lon: 121, osm_ref: "way/2", category: "attraction", saved_id: null }]);
+    const address = "Fort, 12, Wall Street, Ermita, Manila, 1000, Philippines";
+    client.nearby.mockResolvedValue([{ name: "Fort", address, lat: 14.5, lon: 121, osm_ref: "way/2", category: "attraction", saved_id: null }]);
     const wrapper = page();
     await flushPromises();
     expect(focus).toHaveBeenCalledWith(14.5, 121, 16);
     expect(client.nearby).toHaveBeenCalledWith(14.5, 121);
     await wrapper.get('[aria-label="Add Fort"]').trigger("click");
-    expect(wrapper.emitted("add")![0]![0]).toMatchObject({ name: "Fort", osm_ref: "way/2" });
+    expect(wrapper.emitted("add")![0]![0]).toMatchObject({ name: "Fort", osm_ref: "way/2", address });
+    expect(wrapper.text()).toContain("12 Wall Street, Ermita");
+    expect(wrapper.text()).not.toContain("Philippines");
+    await wrapper.setProps({ saved: [{ id: "p1", osm_ref: "way/2" } as never] });
+    await wrapper.get('[aria-label="Open Fort"]').trigger("click");
+    expect(wrapper.emitted("open")![0]).toEqual(["p1"]);
+    await wrapper.setProps({ saved: [] });
+    expect(wrapper.find('[aria-label="Add Fort"]').exists()).toBe(true);
   });
 
   it("explains an insecure address and asks for nothing", async () => {

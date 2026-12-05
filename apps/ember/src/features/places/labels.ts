@@ -27,3 +27,12 @@ export function today(): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
+
+/** Street and district out of an OpenStreetMap address, for lists of places that are all close by. */
+export function nearAddress(name: string, address: string): string {
+  const parts = address.split(", ").filter(Boolean);
+  if (parts[0] === name) parts.shift();
+  // A house number comes as its own part; it belongs to the street after it.
+  if (parts.length > 1 && /^\d+[A-Za-z]?$/.test(parts[0]!)) parts.splice(0, 2, `${parts[0]} ${parts[1]}`);
+  return parts.slice(0, 2).join(", ");
+}
