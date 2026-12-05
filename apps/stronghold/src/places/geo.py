@@ -137,12 +137,13 @@ class Overpass(_Paced):
         lat, lon = round(lat, 3), round(lon, 3)
         around = f"(around:{RADIUS_M},{lat},{lon})[name]"
         query = (
-            "[out:json][timeout:6];"
+            "[out:json][timeout:15];"
             f'(nwr{around}[tourism~"^(attraction|museum|viewpoint|gallery|artwork|zoo|theme_park|aquarium)$"];'
             f"nwr{around}[historic];);out center 60;"
             f'nwr{around}[amenity~"^(restaurant|fast_food|cafe|bar|pub)$"];out center 100;'
         )
-        body = await self._fetch(OVERPASS, {"data": query}, 8)
+        # The public server often queues for many seconds; Portcullis gives up at 30.
+        body = await self._fetch(OVERPASS, {"data": query}, 22)
         elements = body.get("elements") if isinstance(body, dict) else None
         found = {h["osm_ref"]: h for h in map(_landmark, elements or []) if h}
         ordered = sorted(found.values(), key=lambda h: (h["category"] != "attraction", _metres(lat, lon, h)))
