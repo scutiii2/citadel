@@ -94,7 +94,7 @@ async def test_photos_are_checked_private_and_removed_with_the_place(store, tmp_
     with pytest.raises(PlaceError):
         await store.add_photo("u1", place["id"], comment["id"], b"<svg/>")
     with pytest.raises(PlaceError):
-        await store.add_photo("u1", place["id"], comment["id"], JPEG + b"0" * 5_000_000)
+        await store.add_photo("u1", place["id"], comment["id"], JPEG + b"0" * 5_300_000)
     comment = await store.add_photo("u1", place["id"], comment["id"], JPEG)
     photo = comment["photos"][0]["id"]
     assert await store.read_photo("u1", place["id"], comment["id"], photo) == (JPEG, "image/jpeg")
@@ -961,7 +961,7 @@ onBeforeUnmount(() => { observer?.disconnect(); map?.remove(); });
 <template><div ref="host" class="places-map" role="application" aria-label="Map of places" /></template>
 ```
 
-`places.css`: `.places-map { height: min(60vh, 32rem); border-radius: var(--radius-<card token used in watched.css>); z-index: 0; }` and `.place-pin` as a dot coloured by `want`, `visited`, `dropped` with accent tokens and a contrasting border.
+`places.css`: `.places-map { height: min(60vh, 32rem); border-radius: the same `--radius-*` token as the cards in `watched.css`; z-index: 0; }` and `.place-pin` as a dot coloured by `want`, `visited`, `dropped` with accent tokens and a contrasting border.
 
 - [ ] **Step 4: Drawer and comments**
   - `PlaceDrawer.vue`: copy the `act` queue, stars handling and confirm pattern of `TitleDrawer.vue`. Fields: name, category, tags (comma separated, saved on blur), address, status, `StarRating`, visit log with date and note, `CommentFeed`, `DangerZone` delete. Every removal confirms with `ConfirmModal` (focus on Cancel). Parent keys it by place id.
