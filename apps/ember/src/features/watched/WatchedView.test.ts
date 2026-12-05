@@ -69,6 +69,19 @@ describe("WatchedView", () => {
     wrapper.unmount();
   });
 
+  it("lists what is popular this week under For you", async () => {
+    client.recommendations.mockResolvedValue({
+      items: [], watchlist: [], note: "Rate a few titles.",
+      popular: [{ media: "movie", tmdb_id: 5, name: "Collateral", year: 2004, genres: [], overview: "", poster_path: "", score: 7, because: [] }],
+    });
+    const { wrapper } = await page();
+    await wrapper.get("#watched-tab-foryou").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Popular this week");
+    expect(wrapper.text()).toContain("Collateral");
+    wrapper.unmount();
+  });
+
   it("still offers manual add when TMDB is not configured", async () => {
     client.search.mockRejectedValue(new ApiError(503, "[1001] DEP_NOT_CONFIGURED tmdb not configured"));
     const { wrapper } = await page();

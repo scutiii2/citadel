@@ -334,7 +334,8 @@ def build_server(app, host: str) -> FastMCP:
     @server.tool(meta={"keywords": ["movie", "series", "recommend", "suggest"], "display_label": "Finding something to watch"},
                  annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
     async def tool_watch_recommend() -> dict[str, Any]:
-        """Candidates for what to watch next, with a summary of the user's taste and their watchlist. Pick by their mood or request."""
+        """Candidates for what to watch next, with a summary of the user's taste, titles popular this week and their watchlist.
+        Pick by their mood or request."""
         return await structured(treasury_account(watch.recommend))
 
     @server.tool(meta={"keywords": ["movie", "series", "statistics"], "display_label": "Reading watch statistics"},

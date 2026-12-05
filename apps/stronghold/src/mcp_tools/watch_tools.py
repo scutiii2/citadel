@@ -170,6 +170,8 @@ class WatchTools:
                  f"average {_stars(summary['average_rating'])}; best rated {', '.join(t['name'] for t in best) or 'none'}.",
                  found["note"] or "Candidates:"]
         lines += [f"[tmdb_id {i['tmdb_id']}] {_name(i)}, because you liked {', '.join(i['because'])}" for i in found["items"]]
+        if found["popular"]:
+            lines += ["Popular this week:", *[f"[tmdb_id {i['tmdb_id']}] {_name(i)}" for i in found["popular"]]]
         if found["watchlist"]:
             lines += ["Already on the watchlist:", *[f"[title_id {t['id']}] {_name(t)}" for t in found["watchlist"][:30]]]
         return {"ok": True, "message": _fence("\n".join(lines))}

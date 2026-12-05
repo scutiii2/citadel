@@ -3,7 +3,9 @@
 import asyncio
 from datetime import date
 
+from src.citadel_auth.failure import Code
 from src.watch import insights
+from src.watch.tmdb import TmdbError
 
 
 def title(name, tmdb_id, rating=None, status="watched", media="movie", log=()):
@@ -12,6 +14,9 @@ def title(name, tmdb_id, rating=None, status="watched", media="movie", log=()):
 
 
 class FakeTmdb:
+    async def trending(self):
+        return [{"media": "movie", "tmdb_id": i, "name": name} for i, name in ((100, "Both"), (2, "Seen"), (102, "Hidden"), (103, "Hot"))]
+
     async def recommendations(self, media, tmdb_id):
         shared = {"media": "movie", "tmdb_id": 100, "name": "Both", "score": 5.0}
         single = {"media": "movie", "tmdb_id": 101, "name": "One", "score": 9.0}
@@ -26,11 +31,22 @@ def test_ranking_and_filtering():
     assert [i["name"] for i in out["items"]] == ["Both", "One"]
     assert sorted(out["items"][0]["because"]) == ["A", "B"]
     assert [i["name"] for i in out["watchlist"]] == ["Later"]
+    assert [i["name"] for i in out["popular"]] == ["Hot"]
 
 
 def test_no_seeds_says_so():
     out = asyncio.run(insights.recommend([title("Low", 3, 4)], set(), FakeTmdb()))
     assert out["items"] == [] and "Rate" in out["note"]
+    assert [i["name"] for i in out["popular"]] == ["Both", "Seen", "Hidden", "Hot"]
+
+
+def test_popular_failure_leaves_the_rest():
+    class Broken(FakeTmdb):
+        async def trending(self):
+            raise TmdbError(Code.DEP_TIMEOUT)
+
+    out = asyncio.run(insights.recommend([title("A", 1, 9)], set(), Broken()))
+    assert out["popular"] == [] and out["items"]
 
 
 def test_stats():

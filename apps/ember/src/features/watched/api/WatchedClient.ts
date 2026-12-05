@@ -159,7 +159,7 @@ export const watchedClient = {
 
   /** Recommendations for what to watch next. GET /api/watch/recommendations */
   recommendations: async () => {
-    const out = await apiRequest<{ items: Recommendation[]; watchlist: WatchTitle[]; note: string }>(
+    const out = await apiRequest<{ items: Recommendation[]; popular: Recommendation[]; watchlist: WatchTitle[]; note: string }>(
       "GET", "/api/watch/recommendations");
     return out;
   },
