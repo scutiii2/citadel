@@ -11,6 +11,7 @@ Ember Windows app: the Vue 3, TypeScript and Vite UI in a Tauri 2 shell. The sam
 - In a plain browser (`pnpm dev`, port 26506, `/api` proxied to Portcullis) it uses the session cookie on the same origin.
 
 - **Global** follows **Shares** in navigation. Signed-in accounts can browse and search global files and active skills. Accounts with `brain.global.write` can also manage files and skills and review shares sent to the global brain.
+- **Watched** (`/watched`, `chat.use`) records movies and series: half-star ratings, reviews, a watch log, a watchlist, suggestions, statistics and shared lists. Search, episode lists and suggestions need a TMDB token set in Stronghold Admin; manual entry works without it. A public list link opens `/shared-watch/<token>`, which nginx and the dev server pass to Portcullis.
 
 ## Run and build
 

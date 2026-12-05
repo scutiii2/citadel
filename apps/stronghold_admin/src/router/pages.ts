@@ -55,6 +55,12 @@ export const STRONGHOLD_PAGES: StrongholdPage[] = [
     icon: ["M4 7h16", "M4 12h16", "M4 17h16", "M8 5v4", "M16 10v4", "M10 15v4"],
     permission: "tool_services.manage",
   },
+  {
+    to: "/watch-settings",
+    label: "Watched",
+    icon: ["M4 4h16v16H4z", "M8 4v16", "M16 4v16", "M4 12h16"],
+    permission: "settings.manage",
+  },
 ];
 
 /** The heading the header shows for a route path. */

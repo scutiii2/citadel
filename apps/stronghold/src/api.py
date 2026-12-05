@@ -21,6 +21,12 @@ from src.extensions.probe import ExtensionProbe
 from src.agents.gateway import AgentGateway, McpAgentGateway
 from src.attachments import routes as attachments_routes
 from src.usage import settings_routes as usage_settings_routes
+from src.watch import routes as watch_routes
+from src.watch.rules import WatchError
+from src.watch.settings import TmdbToken
+from src.watch.shares import WatchShares
+from src.watch.store import WatchStore
+from src.watch.tmdb import Tmdb, TmdbError
 from src.usage import allowance_routes as usage_allowance_routes
 from src.attachments.services import ArmoryUploads
 from src.bard import routes as bard_routes
@@ -58,6 +64,7 @@ from src.platform import PortcullisClient
 from src.requester import Requester, current_requester
 from src.schema import migrations
 from src.schema import routes as schema_routes
+from src.citadel_auth.failure import Failure
 from src.secret_box import SecretBox
 from src.skills import routes as skills_routes
 from src.shares import routes as shares_routes
@@ -152,6 +159,12 @@ def create_app(
         app.state.connections = ToolServices(app.state.tool_store, app.state.tool_http, tool_origins or catalog.outside_origin)
         app.state.dictation = DictationRelay()
         app.state.shares = ShareStore(app.state.store)
+        app.state.watch = WatchStore(app.state.store)
+        app.state.watch_shares = WatchShares(app.state.store)
+        app.state.tmdb_token = TmdbToken(settings.data_dir / "settings.db", app.state.box)
+        tmdb_http = httpx.AsyncClient(timeout=6, trust_env=False)
+        clients.append(tmdb_http)
+        app.state.tmdb = Tmdb(tmdb_http, app.state.tmdb_token.get)
         app.state.file_holds = ChatFileHolds(app.state.store)
         app.state.chats = ChatStore(app.state.store, app.state.shares, app.state.file_holds)
         app.state.stacks = StackStore(
@@ -251,6 +264,16 @@ def create_app(
     app.include_router(triage_routes.router)
     app.include_router(turns_routes.router)
     app.include_router(tuning_routes.router)
+    app.include_router(watch_routes.router)
+    app.include_router(watch_routes.admin_router)
+
+    @app.exception_handler(WatchError)
+    async def watch_refused(_request: Request, error: WatchError):
+        return JSONResponse({"detail": str(error)}, status_code=error.status)
+
+    @app.exception_handler(TmdbError)
+    async def tmdb_failed(_request: Request, error: TmdbError):
+        return JSONResponse({"detail": Failure(error.code, "tmdb").text}, status_code=503)
 
     @app.exception_handler(TicketError)
     async def ticket_refused(_request: Request, error: TicketError):

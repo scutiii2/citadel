@@ -1,0 +1,96 @@
+<script setup lang="ts">
+import { ActionMessage } from "@citadel/ui";
+import { computed, onMounted, ref } from "vue";
+import StateMessage from "../../../components/ui/status/StateMessage.vue";
+import { errorMessage } from "../../../utils/errors";
+import { watchedClient, type Recommendation } from "../api/WatchedClient";
+import { MEDIA_LABEL, TMDB_ATTRIBUTION } from "../labels";
+import { useWatchedStore } from "../stores/watched";
+import PosterBox from "./PosterBox.vue";
+
+/** What to watch next: suggestions from highly rated titles, and what already waits on the watchlist. */
+const store = useWatchedStore();
+const items = ref<Recommendation[]>([]);
+const note = ref("");
+const loading = ref(true);
+const loadError = ref("");
+const actionError = ref("");
+const busy = ref("");
+const waiting = computed(() => store.titles.filter((t) => t.status === "watchlist"));
+const key = (item: Recommendation) => `${item.media}-${item.tmdb_id}`;
+
+async function load(): Promise<void> {
+  loading.value = true;
+  loadError.value = "";
+  try {
+    const answer = await watchedClient.recommendations();
+    items.value = answer.items;
+    note.value = answer.note;
+  } catch (err) {
+    loadError.value = errorMessage(err);
+  } finally {
+    loading.value = false;
+  }
+}
+onMounted(load);
+
+/** Runs one action on a suggestion and takes its card away when the server accepted it. */
+async function act(item: Recommendation, action: string, work: () => Promise<unknown>): Promise<void> {
+  if (busy.value) return;
+  busy.value = `${action}-${key(item)}`;
+  actionError.value = "";
+  try {
+    await work();
+    items.value = items.value.filter((other) => key(other) !== key(item));
+  } catch (err) {
+    actionError.value = errorMessage(err);
+  } finally {
+    busy.value = "";
+  }
+}
+
+const addToList = (item: Recommendation) => act(item, "add", async () => {
+  if (!await store.add({ media: item.media, tmdb_id: item.tmdb_id, status: "watchlist" })) throw new Error(store.error || "Not added.");
+});
+const hide = (item: Recommendation) => act(item, "hide", () => watchedClient.hide(item.media, item.tmdb_id));
+</script>
+
+<template>
+  <div class="w-panel">
+    <StateMessage v-if="loading" kind="loading">Looking for suggestions …</StateMessage>
+    <StateMessage v-else-if="loadError" kind="error" @retry="load">Suggestions unavailable: {{ loadError }}</StateMessage>
+    <template v-else>
+      <p v-if="note" class="w-muted" role="status">{{ note }}</p>
+      <ActionMessage v-if="actionError" kind="error" :text="actionError" />
+      <StateMessage v-if="!items.length && !note" kind="empty">No new suggestions right now.</StateMessage>
+      <ul v-if="items.length" class="w-grid" aria-label="Suggestions">
+        <li v-for="item in items" :key="key(item)" class="card">
+          <PosterBox :path="item.poster_path" :name="item.name" />
+          <strong class="title-name">{{ item.name }}</strong>
+          <p class="w-muted">{{ [item.year, MEDIA_LABEL[item.media]].filter(Boolean).join(" · ") }}</p>
+          <p v-if="item.because.length" class="w-muted">Because you liked {{ item.because.join(", ") }}</p>
+          <div class="actions">
+            <button type="button" class="pill-btn ghost" :aria-label="`Add ${item.name} to watchlist`" :aria-busy="busy === `add-${key(item)}`" :disabled="!!busy" @click="addToList(item)">Add to watchlist</button>
+            <button type="button" class="link-btn" :aria-label="`Hide ${item.name}`" :aria-busy="busy === `hide-${key(item)}`" :disabled="!!busy" @click="hide(item)">Hide</button>
+          </div>
+        </li>
+      </ul>
+      <section v-if="waiting.length" class="w-section" aria-label="Already on your watchlist">
+        <h3 class="w-heading">Already on your watchlist</h3>
+        <ul class="w-list">
+          <li v-for="title in waiting" :key="title.id">
+            <span class="w-what">{{ title.name }}<span class="w-muted"> · {{ [title.year, MEDIA_LABEL[title.media]].filter(Boolean).join(" · ") }}</span></span>
+          </li>
+        </ul>
+      </section>
+    </template>
+    <p class="w-attribution">{{ TMDB_ATTRIBUTION }}</p>
+  </div>
+</template>
+
+<style scoped>
+.card { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.title-name { font-size: .9em; overflow-wrap: anywhere; }
+.actions { display: flex; flex-direction: column; gap: 4px; margin-top: auto; }
+.actions .pill-btn { border-radius: var(--radius-md); }
+</style>

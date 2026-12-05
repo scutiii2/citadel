@@ -12,6 +12,7 @@ export { default as ProgressRing } from "./components/ProgressRing.vue";
 export { default as SettingRow } from "./components/SettingRow.vue";
 export { default as ToggleSwitch } from "./components/ToggleSwitch.vue";
 export { default as RangeSlider } from "./components/RangeSlider.vue";
+export { default as StarRating } from "./components/StarRating.vue";
 export { default as ActionMessage } from "./components/admin/ActionMessage.vue";
 export { default as AdminSearch } from "./components/admin/AdminSearch.vue";
 export { default as ConfirmModal } from "./components/admin/ConfirmModal.vue";
