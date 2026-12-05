@@ -80,6 +80,7 @@ function addDropped(): void {
       <button v-else type="button" class="pill-btn ghost" :aria-label="`Add ${hit.name}`" @click="emit('add', fromHit(hit))">Add</button>
     </li>
   </ul>
+  <slot name="filters" />
   <div v-if="dropped" class="places-row" role="status">
     <span class="places-what">{{ dropped.busy ? "Looking up the pin …" : dropped.hit?.name ?? "Dropped pin" }}</span>
     <button type="button" class="pill-btn primary" :disabled="dropped.busy" @click="addDropped">Add this place</button>

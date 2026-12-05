@@ -61,10 +61,13 @@ onBeforeUnmount(() => store.forget());
     <div v-for="t in TABS" :id="`places-panel-${t.value}`" :key="t.value" role="tabpanel" :aria-labelledby="`places-tab-${t.value}`" :hidden="t.value !== tab">
       <!-- Keyed by account, so nothing private stays on screen after a change of account. -->
       <div v-if="t.value === tab" :key="auth.account?.id" class="places-panel">
-        <PlaceFilters v-if="store.places.length" v-model="filters" :places="store.places" />
+        <PlaceFilters v-if="tab === 'list' && store.places.length" v-model="filters" :places="store.places" />
         <StateMessage v-if="store.status === 'idle' || store.status === 'loading'" kind="loading">Loading …</StateMessage>
         <StateMessage v-else-if="store.status === 'error'" kind="error" @retry="store.load()">Could not load your places: {{ store.error }}</StateMessage>
-        <MapTab v-if="tab === 'map'" :places="shown" @open="openId = $event" @add="adding = $event" />
+        <MapTab v-if="tab === 'map'" :places="shown" @open="openId = $event" @add="adding = $event">
+          <!-- Below the OpenStreetMap search: finding a new place comes before narrowing the pins. -->
+          <template #filters><PlaceFilters v-if="store.places.length" v-model="filters" :places="store.places" /></template>
+        </MapTab>
         <ListTab v-else-if="store.status === 'ready'" :places="shown" :total="store.places.length" @open="openId = $event" @clear="filters = noFilters()" />
       </div>
     </div>
