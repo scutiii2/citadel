@@ -75,6 +75,14 @@ Both collections go in `src/schema/catalog.py` with the purge route `DELETE /pla
 - There is no key or setting, so there is no admin page.
 - Text from OpenStreetMap is shown as plain text and is fenced as data in tool results.
 
+## Near the viewer
+
+Added 2026-12-05, replacing the "my location" exclusion below.
+
+- The Map tab asks the browser for the position on opening and on "Near me", centres on it at zoom 16 and marks it. No tracking while the viewer moves.
+- Browsers give a position only to a secure page. On a plain HTTP address the tab says so, and "Landmarks here" works around a dropped pin.
+- `GET /places/nearby?lat=&lon=` asks `https://overpass-api.de` for named sights, historic places and food and drink within 800 m: at most 30, sights first. The position is rounded to 3 decimals (about 100 m), paced to 1 request per second, cached 24 hours, and not stored in the places record.
+
 ## Routes (Stronghold; Portcullis passes them on under `/api`)
 
 | Route | Purpose |
@@ -139,4 +147,4 @@ Everything on the Map tab that adds or opens a place also works from the List ta
 
 ## Not in this version
 
-Sharing, statistics, import from Google Maps, a "my location" button, offline maps, files other than photos.
+Sharing, statistics, import from Google Maps, live position tracking, directions, offline maps, files other than photos.

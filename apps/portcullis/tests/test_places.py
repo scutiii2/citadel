@@ -31,6 +31,8 @@ def test_passthrough_photos_and_closed_purge(client: TestClient, upstream: FakeU
     assert upstream.requests[-1].url.params["category"] == "cafe"
     assert client.get("/api/places/search?q=ramen%26bar").status_code == 200
     assert upstream.requests[-1].url.params["q"] == "ramen&bar"
+    assert client.get("/api/places/nearby?lat=1.5&lon=2.5").status_code == 200
+    assert upstream.requests[-1].url.path == "/places/nearby" and upstream.requests[-1].url.params["lat"] == "1.5"
     big = client.post(f"/api/places/{ID}/comments/{ID}/photos", json={"data": "A" * 3_000_000})
     assert big.status_code == 200
     served = client.get(PHOTO)

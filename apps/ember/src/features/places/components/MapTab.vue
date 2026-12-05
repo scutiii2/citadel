@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { ActionMessage } from "@citadel/ui";
-import { ref } from "vue";
+import { onBeforeUnmount, onMounted, ref } from "vue";
 import SearchField from "../../../components/ui/lists/SearchField.vue";
 import { errorMessage } from "../../../utils/errors";
 import { placesClient, type Hit, type Place } from "../api/PlacesClient";
 import type { Prefill } from "../filters";
-import { OSM_ATTRIBUTION } from "../labels";
+import { CATEGORY_LABEL, OSM_ATTRIBUTION } from "../labels";
 import PlacesMap from "./PlacesMap.vue";
 
-/** Search OpenStreetMap (on submit only, per its usage policy), or click the map to drop a pin. */
+/** Opens on the viewer's surroundings with the landmarks there. Search OpenStreetMap (on submit only,
+ * per its usage policy), or click the map to drop a pin. */
 defineProps<{ places: Place[] }>();
 const emit = defineEmits<{ open: [id: string]; add: [prefill: Prefill] }>();
 
@@ -20,6 +21,67 @@ const error = ref("");
 const dropped = ref<{ lat: number; lon: number; hit: Hit | null; busy: boolean } | null>(null);
 let searches = 0;
 let picks = 0;
+
+const me = ref<{ lat: number; lon: number } | null>(null);
+const locating = ref(false);
+const locationNote = ref("");
+const landmarks = ref<Hit[]>([]);
+const looking = ref(false);
+const landmarkNote = ref("");
+let lookups = 0;
+let alive = true;
+onBeforeUnmount(() => { alive = false; });
+
+async function showLandmarks(lat: number, lon: number): Promise<void> {
+  const run = ++lookups;
+  looking.value = true;
+  landmarkNote.value = "";
+  try {
+    const found = await placesClient.nearby(lat, lon);
+    if (run !== lookups) return;
+    landmarks.value = found;
+    if (!found.length) landmarkNote.value = "No named landmarks within 800 m.";
+  } catch (err) {
+    if (run !== lookups) return;
+    landmarks.value = [];
+    landmarkNote.value = `Could not load landmarks: ${errorMessage(err)}`;
+  } finally {
+    if (run === lookups) looking.value = false;
+  }
+}
+
+/** Browsers give a position only to a secure page (HTTPS, localhost or the Windows app). */
+function locate(): void {
+  if (!window.isSecureContext || !navigator.geolocation) {
+    locationNote.value = "Your location needs an HTTPS address. Click the map to see landmarks around a pin.";
+    return;
+  }
+  locating.value = true;
+  locationNote.value = "";
+  navigator.geolocation.getCurrentPosition(
+    ({ coords }) => {
+      if (!alive) return;
+      locating.value = false;
+      me.value = { lat: coords.latitude, lon: coords.longitude };
+      map.value?.focus(coords.latitude, coords.longitude, 16);
+      void showLandmarks(coords.latitude, coords.longitude);
+    },
+    (failure) => {
+      if (!alive) return;
+      locating.value = false;
+      locationNote.value = failure.code === failure.PERMISSION_DENIED
+        ? "Location is blocked. Allow it for this site to see what is around you."
+        : "Your location could not be found.";
+    },
+    { enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 },
+  );
+}
+onMounted(locate);
+
+function chooseLandmark(hit: Hit): void {
+  if (hit.saved_id) emit("open", hit.saved_id);
+  else emit("add", fromHit(hit));
+}
 
 async function search(): Promise<void> {
   const q = query.value.trim();
@@ -80,14 +142,34 @@ function addDropped(): void {
       <button v-else type="button" class="pill-btn ghost" :aria-label="`Add ${hit.name}`" @click="emit('add', fromHit(hit))">Add</button>
     </li>
   </ul>
-  <slot name="filters" />
+  <div class="places-row">
+    <button type="button" class="pill-btn ghost" data-test="near-me" :aria-busy="locating" :disabled="locating" @click="locate">Near me</button>
+    <span v-if="locationNote" class="places-muted places-what" role="status">{{ locationNote }}</span>
+  </div>
   <div v-if="dropped" class="places-row" role="status">
     <span class="places-what">{{ dropped.busy ? "Looking up the pin …" : dropped.hit?.name ?? "Dropped pin" }}</span>
     <button type="button" class="pill-btn primary" :disabled="dropped.busy" @click="addDropped">Add this place</button>
+    <button type="button" class="pill-btn ghost" :disabled="looking" @click="showLandmarks(dropped.lat, dropped.lon)">Landmarks here</button>
     <button type="button" class="pill-btn ghost" @click="removePin">Remove pin</button>
   </div>
-  <PlacesMap ref="map" :places="places" :dropped="dropped" @open="emit('open', $event)" @pick="pick" />
+  <PlacesMap
+    ref="map" :places="places" :landmarks="landmarks" :me="me" :dropped="dropped"
+    @open="emit('open', $event)" @landmark="chooseLandmark" @pick="pick"
+  />
   <p class="places-attribution">{{ OSM_ATTRIBUTION }}</p>
+  <slot name="filters" />
+  <section v-if="looking || landmarks.length || landmarkNote" class="places-section" aria-label="Landmarks nearby">
+    <h4 class="places-heading">Landmarks nearby</h4>
+    <p v-if="looking" class="places-muted" role="status">Looking around …</p>
+    <p v-else-if="landmarkNote" class="places-muted" role="status">{{ landmarkNote }}</p>
+    <ul v-if="landmarks.length" class="places-list">
+      <li v-for="hit in landmarks" :key="hit.osm_ref">
+        <span class="places-what"><strong>{{ hit.name }}</strong> <span class="places-muted">{{ [CATEGORY_LABEL[hit.category as Place["category"]], hit.address].filter(Boolean).join(" · ") }}</span></span>
+        <button type="button" class="link-btn" :aria-label="`Show ${hit.name} on the map`" @click="map?.focus(hit.lat, hit.lon)">Show</button>
+        <button type="button" class="pill-btn ghost" :aria-label="`${hit.saved_id ? 'Open' : 'Add'} ${hit.name}`" @click="chooseLandmark(hit)">{{ hit.saved_id ? "Open" : "Add" }}</button>
+      </li>
+    </ul>
+  </section>
 </template>
 
 <style scoped>

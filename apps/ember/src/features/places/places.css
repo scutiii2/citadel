@@ -18,6 +18,8 @@
 .place-pin.want { background: var(--accent); }
 .place-pin.visited { background: var(--success); }
 .place-pin.dropped { background: var(--warning); }
+.place-pin.landmark { background: var(--surface); border-color: var(--accent); }
+.place-pin.me { background: var(--text); border-color: var(--bg); box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 35%, transparent); }
 
 @media (pointer: coarse), (max-width: 767px) {
   .places-field :is(input, select, textarea) { min-height: 44px; font-size: max(1em, 16px); }
@@ -26,4 +28,4 @@
 @media (max-width: 767px) {
   .places-grid { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; }
 }
-.places-map { height: min(60vh, 32rem); border: 1px solid var(--border); border-radius: var(--radius-lg); z-index: 0; }
+.places-map { flex: none; height: min(65vh, 36rem); border: 1px solid var(--border); border-radius: var(--radius-lg); z-index: 0; }
