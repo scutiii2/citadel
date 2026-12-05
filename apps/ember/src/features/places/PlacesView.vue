@@ -64,7 +64,7 @@ onBeforeUnmount(() => store.forget());
         <PlaceFilters v-if="tab === 'list' && store.places.length" v-model="filters" :places="store.places" />
         <StateMessage v-if="store.status === 'idle' || store.status === 'loading'" kind="loading">Loading …</StateMessage>
         <StateMessage v-else-if="store.status === 'error'" kind="error" @retry="store.load()">Could not load your places: {{ store.error }}</StateMessage>
-        <MapTab v-if="tab === 'map'" :places="shown" @open="openId = $event" @add="adding = $event">
+        <MapTab v-if="tab === 'map'" :places="shown" :saved="store.places" @open="openId = $event" @add="adding = $event">
           <!-- Below the OpenStreetMap search: finding a new place comes before narrowing the pins. -->
           <template #filters><PlaceFilters v-if="store.places.length" v-model="filters" :places="store.places" /></template>
         </MapTab>

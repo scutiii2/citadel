@@ -27,8 +27,9 @@ function pin(at: Point, kind: string, name: string, press?: () => void): void {
 function draw(): void {
   if (!pins) return;
   pins.clearLayers();
-  // A landmark that is already saved shows as the saved place only.
-  for (const hit of props.landmarks ?? []) if (!hit.saved_id) pin(hit, "landmark", hit.name, () => emit("landmark", hit));
+  // A landmark whose saved place is on the map shows as that place only.
+  const shown = new Set(props.places.map((place) => place.id));
+  for (const hit of props.landmarks ?? []) if (!shown.has(hit.saved_id ?? "")) pin(hit, "landmark", hit.name, () => emit("landmark", hit));
   for (const place of props.places) pin(place, place.status, place.name, () => emit("open", place.id));
   if (props.me) pin(props.me, "me", "You are here");
   if (props.dropped) L.marker([props.dropped.lat, props.dropped.lon], { icon: icon("dropped"), alt: "Dropped pin" }).addTo(pins);

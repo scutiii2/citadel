@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { ActionMessage } from "@citadel/ui";
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import SearchField from "../../../components/ui/lists/SearchField.vue";
 import { errorMessage } from "../../../utils/errors";
 import { placesClient, type Hit, type Place } from "../api/PlacesClient";
 import type { Prefill } from "../filters";
-import { CATEGORY_LABEL, OSM_ATTRIBUTION } from "../labels";
+import { CATEGORY_LABEL, nearAddress, OSM_ATTRIBUTION } from "../labels";
 import PlacesMap from "./PlacesMap.vue";
 
 /** Opens on the viewer's surroundings with the landmarks there. Search OpenStreetMap (on submit only,
  * per its usage policy), or click the map to drop a pin. */
-defineProps<{ places: Place[] }>();
+/** `places` are the filtered pins; `saved` is every saved place. */
+const props = defineProps<{ places: Place[]; saved: Place[] }>();
 const emit = defineEmits<{ open: [id: string]; add: [prefill: Prefill] }>();
 
 const map = ref<InstanceType<typeof PlacesMap>>();
@@ -32,15 +33,21 @@ let lookups = 0;
 let alive = true;
 onBeforeUnmount(() => { alive = false; });
 
+/** What is saved is read from the store's places, so it follows an add or a delete made after the lookup. */
+const savedIds = computed(() => new Map(props.saved.filter((p) => p.osm_ref).map((p) => [p.osm_ref, p.id])));
+const marked = (hits: Hit[]): Hit[] => hits.map((hit) => ({ ...hit, saved_id: savedIds.value.get(hit.osm_ref) ?? null }));
+const found = computed(() => results.value && marked(results.value));
+const around = computed(() => marked(landmarks.value));
+
 async function showLandmarks(lat: number, lon: number): Promise<void> {
   const run = ++lookups;
   looking.value = true;
   landmarkNote.value = "";
   try {
-    const found = await placesClient.nearby(lat, lon);
+    const hits = await placesClient.nearby(lat, lon);
     if (run !== lookups) return;
-    landmarks.value = found;
-    if (!found.length) landmarkNote.value = "No named landmarks within 800 m.";
+    landmarks.value = hits;
+    if (!hits.length) landmarkNote.value = "No named landmarks within 800 m.";
   } catch (err) {
     if (run !== lookups) return;
     landmarks.value = [];
@@ -90,8 +97,8 @@ async function search(): Promise<void> {
   searching.value = true;
   error.value = "";
   try {
-    const found = await placesClient.search(q);
-    if (run === searches) results.value = found;
+    const hits = await placesClient.search(q);
+    if (run === searches) results.value = hits;
   } catch (err) {
     if (run !== searches) return;
     results.value = undefined;
@@ -133,9 +140,9 @@ function addDropped(): void {
     <button type="submit" class="pill-btn primary" :aria-busy="searching" :disabled="searching || query.trim().length < 2">Search</button>
   </form>
   <ActionMessage v-if="error" kind="error" :text="error" />
-  <p v-else-if="results && !results.length" class="places-muted" role="status">Nothing found. Click the map to drop a pin.</p>
-  <ul v-if="results?.length" class="places-list" aria-label="Search results">
-    <li v-for="hit in results" :key="hit.osm_ref">
+  <p v-else-if="found && !found.length" class="places-muted" role="status">Nothing found. Click the map to drop a pin.</p>
+  <ul v-if="found?.length" class="places-list" aria-label="Search results">
+    <li v-for="hit in found" :key="hit.osm_ref">
       <span class="places-what"><strong>{{ hit.name }}</strong> <span class="places-muted">{{ hit.address }}</span></span>
       <button type="button" class="link-btn" :aria-label="`Show ${hit.name} on the map`" @click="map?.focus(hit.lat, hit.lon)">Show</button>
       <button v-if="hit.saved_id" type="button" class="pill-btn ghost" :aria-label="`Open ${hit.name}`" @click="emit('open', hit.saved_id)">Open</button>
@@ -153,7 +160,7 @@ function addDropped(): void {
     <button type="button" class="pill-btn ghost" @click="removePin">Remove pin</button>
   </div>
   <PlacesMap
-    ref="map" :places="places" :landmarks="landmarks" :me="me" :dropped="dropped"
+    ref="map" :places="places" :landmarks="around" :me="me" :dropped="dropped"
     @open="emit('open', $event)" @landmark="chooseLandmark" @pick="pick"
   />
   <p class="places-attribution">{{ OSM_ATTRIBUTION }}</p>
@@ -163,8 +170,8 @@ function addDropped(): void {
     <p v-if="looking" class="places-muted" role="status">Looking around …</p>
     <p v-else-if="landmarkNote" class="places-muted" role="status">{{ landmarkNote }}</p>
     <ul v-if="landmarks.length" class="places-list">
-      <li v-for="hit in landmarks" :key="hit.osm_ref">
-        <span class="places-what"><strong>{{ hit.name }}</strong> <span class="places-muted">{{ [CATEGORY_LABEL[hit.category as Place["category"]], hit.address].filter(Boolean).join(" · ") }}</span></span>
+      <li v-for="hit in around" :key="hit.osm_ref">
+        <span class="places-what"><strong>{{ hit.name }}</strong> <span class="places-muted">{{ [CATEGORY_LABEL[hit.category as Place["category"]], nearAddress(hit.name, hit.address)].filter(Boolean).join(" · ") }}</span></span>
         <button type="button" class="link-btn" :aria-label="`Show ${hit.name} on the map`" @click="map?.focus(hit.lat, hit.lon)">Show</button>
         <button type="button" class="pill-btn ghost" :aria-label="`${hit.saved_id ? 'Open' : 'Add'} ${hit.name}`" @click="chooseLandmark(hit)">{{ hit.saved_id ? "Open" : "Add" }}</button>
       </li>
