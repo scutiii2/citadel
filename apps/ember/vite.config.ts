@@ -18,7 +18,7 @@ const contentSecurityPolicy = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https://image.tmdb.org",
+  "img-src 'self' data: blob: https://image.tmdb.org https://images.metahub.space",
   "connect-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",

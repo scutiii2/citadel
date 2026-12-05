@@ -73,7 +73,7 @@ async function remove() {
   <SettingsPanel ref="panel" v-model:search="search" title="Watched" heading="Watched settings" label="watch settings"
     :dirty="dirty" :saving="busy === 'save'" @save="save" @discard="token = ''">
     <template #help>
-      <p>The TMDB read access token gives the Watched page title search, episode lists and recommendations. Without it, titles are added by hand.</p>
+      <p>The TMDB read access token is optional. With it, the Watched page takes title search, episode lists and recommendations from TMDB. Without it, they come from Cinemeta, which needs no login but is unofficial.</p>
     </template>
     <p v-if="loading" class="note muted" role="status">Loading…</p>
     <form v-else class="form" data-test="form" @submit.prevent="save">
@@ -92,7 +92,7 @@ async function remove() {
         <p class="muted">{{ ATTRIBUTION }}</p>
       </section>
     </form>
-    <ConfirmModal :open="removing" title="Remove the TMDB token?" message="Search, episode lists and recommendations stop until a new token is saved."
+    <ConfirmModal :open="removing" title="Remove the TMDB token?" message="New searches then use Cinemeta. Titles added from TMDB lose episode lists and suggestions until a token is saved."
       confirm-label="Remove token" danger :busy="busy === 'remove'" @confirm="remove" @close="removing = false" />
   </SettingsPanel>
 </template>

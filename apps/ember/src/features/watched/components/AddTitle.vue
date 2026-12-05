@@ -7,7 +7,7 @@ import { watchedClient, type Found, type WatchTitle } from "../api/WatchedClient
 import { MEDIA_LABEL, posterUrl } from "../labels";
 import { useWatchedStore } from "../stores/watched";
 
-/** Finds a title on TMDB and adds it, or adds one typed by hand. Manual entry works without TMDB. */
+/** Finds a title online and adds it, or adds one typed by hand. Manual entry works without a title service. */
 const props = defineProps<{ open: boolean; status?: WatchTitle["status"] }>();
 const emit = defineEmits<{ close: []; added: [id: string] }>();
 

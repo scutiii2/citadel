@@ -4,7 +4,7 @@ import { computed, onMounted, ref } from "vue";
 import StateMessage from "../../../components/ui/status/StateMessage.vue";
 import { errorMessage } from "../../../utils/errors";
 import { watchedClient, type Recommendation } from "../api/WatchedClient";
-import { MEDIA_LABEL, TMDB_ATTRIBUTION } from "../labels";
+import { MEDIA_LABEL, TITLE_ATTRIBUTION } from "../labels";
 import { useWatchedStore } from "../stores/watched";
 import PosterBox from "./PosterBox.vue";
 
@@ -94,7 +94,7 @@ const hide = (item: Recommendation) => act(item, "hide", () => watchedClient.hid
         </ul>
       </section>
     </template>
-    <p class="w-attribution">{{ TMDB_ATTRIBUTION }}</p>
+    <p class="w-attribution">{{ TITLE_ATTRIBUTION }}</p>
   </div>
 </template>
 

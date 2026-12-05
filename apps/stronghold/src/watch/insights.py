@@ -7,7 +7,6 @@ from collections import Counter
 from datetime import date
 from typing import Any
 
-from src.citadel_auth.failure import Code
 from src.watch import rules
 from src.watch.tmdb import TmdbError
 
@@ -68,13 +67,12 @@ def _candidate(found: dict[str, Any]) -> dict[str, Any]:
 
 
 async def _popular(tmdb, skip: set[str]) -> tuple[list[dict[str, Any]], str]:
-    """Up to 20 titles popular this week, needing no ratings. Extra to the answer, so a TMDB
-    failure leaves the list empty and returns why."""
+    """Up to 20 titles popular this week, needing no ratings. Extra to the answer, so a failing
+    title source leaves the list empty and returns why."""
     try:
         found = await tmdb.trending()
-    except TmdbError as error:
-        reason = "TMDB is not configured." if error.code is Code.DEP_NOT_CONFIGURED else "TMDB did not answer."
-        return [], f"Popular titles are unavailable: {reason}"
+    except TmdbError:
+        return [], "Popular titles are unavailable: the title service did not answer."
     fresh = [_candidate(t) for t in found if t["tmdb_id"] is not None and f"{t['media']}:{t['tmdb_id']}" not in skip]
     return fresh[:20], ""
 

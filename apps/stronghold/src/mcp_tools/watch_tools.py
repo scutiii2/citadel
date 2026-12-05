@@ -63,7 +63,7 @@ class WatchTools:
         except TmdbError as error:
             lines.append(Failure(error.code, "tmdb").text)
         else:
-            lines.append("On TMDB:")
+            lines.append("Found online:")
             lines += [f"[tmdb_id {item['tmdb_id']}] {_name(item)}" for item in found]
         return {"ok": True, "message": _fence("\n".join(lines))}
 
