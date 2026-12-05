@@ -47,6 +47,13 @@ export const NAV_PAGES: NavPage[] = [
     permission: "chat.use",
   },
   {
+    to: "/watched",
+    label: "Watched",
+    icon: ["M4 4h16v16H4z", "M8 4v16", "M16 4v16", "M4 12h16"],
+    description: "Rate the movies and series you watched and find the next one.",
+    permission: "chat.use",
+  },
+  {
   to: "/shares",
   label: "Shares",
   icon: ["M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8", "m16 6-4-4-4 4", "M12 2v13"],

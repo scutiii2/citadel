@@ -4,8 +4,11 @@ import { defineConfig } from 'vitest/config'
 // Dev in a plain browser only: /api goes to Portcullis, so the browser sees one origin and the session cookie works.
 // The Windows app does not use this: it calls the server URL the user enters, with a bearer token.
 // xfwd: adds X-Forwarded-For, so Portcullis rate-limits logins per real client, not per proxy.
+const portcullis = `http://127.0.0.1:${process.env.EMBER_API_PORT ?? 29601}`
 const apiProxy = {
-  '/api': { target: `http://127.0.0.1:${process.env.EMBER_API_PORT ?? 29601}`, xfwd: true, ws: true },
+  '/api': { target: portcullis, xfwd: true, ws: true },
+  // The plain page a public watch-list link opens.
+  '/shared-watch/': { target: portcullis, xfwd: true },
 }
 
 // For the built app (`vite preview`). Not on the dev server: HMR needs
@@ -15,7 +18,7 @@ const contentSecurityPolicy = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  "img-src 'self' data: blob: https://image.tmdb.org",
   "connect-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",
