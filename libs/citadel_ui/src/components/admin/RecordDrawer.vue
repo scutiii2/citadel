@@ -21,6 +21,8 @@ const props = defineProps<{
   note?: string;
   saveLabel?: string;
   fallbackFocus?: () => void;
+  /** Dock the drawer inside a workspace without blocking the surrounding page. */
+  embedded?: boolean;
 }>();
 const emit = defineEmits<{ edit: []; close: []; discard: []; save: [] }>();
 const fullscreen = inject(FULLSCREEN_DRAWERS_KEY, false);
@@ -79,14 +81,14 @@ defineExpose({ requestSave, requestCancel: () => requestClose(false) });
 </script>
 
 <template>
-  <BaseModal :open="open" :title="title" side class="record-drawer"
+  <BaseModal :open="open" :title="title" side :embedded="embedded" class="record-drawer"
     :class="{ expanded, fullscreen, 'can-edit': editable, 'has-help': $slots.help }" @close="requestClose(true)">
     <div class="drawer-tools">
       <slot name="help" />
       <button v-if="editable && !editing" ref="editButton" type="button" class="admin-icon" aria-label="Edit" title="Edit" data-test="edit" @click="emit('edit')">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5 5 5m-15 9 1-5L16 3l5 5L10 19l-6 1z" /></svg>
       </button>
-      <button type="button" class="admin-icon" aria-label="Expand drawer" :aria-pressed="expanded" @click="expanded = !expanded">
+      <button v-if="!embedded" type="button" class="admin-icon" aria-label="Expand drawer" :aria-pressed="expanded" @click="expanded = !expanded">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="expanded ? 'M8 3v5H3m13-5v5h5M3 16h5v5m13-5h-5v5' : 'M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5'" /></svg>
       </button>
     </div>
@@ -108,6 +110,10 @@ defineExpose({ requestSave, requestCancel: () => requestClose(false) });
 dialog.record-drawer.side-modal:modal { display: flex; flex-direction: column; inset: 0 0 0 auto; width: min(520px, 100vw); height: 100dvh; max-height: 100dvh; padding: 0; border-radius: 0; overflow: hidden; }
 dialog.record-drawer.expanded:modal { width: 90vw; }
 dialog.record-drawer.expanded.fullscreen:modal { width: 100vw; max-width: 100vw; }
+.record-drawer.embedded { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border-inline-start: 1px solid var(--border); }
+.record-drawer.embedded > :deep(header) { flex-shrink: 0; border-bottom: 1px solid var(--border); }
+.record-drawer.embedded > :deep(header h3) { padding-inline-end: 0; }
+.record-drawer.embedded .drawer-body { padding-top: 20px; }
 .record-drawer > :deep(header) { min-height: 68px; margin: 0; padding: 12px 16px 12px 24px; }
 .record-drawer > :deep(header h3) { min-width: 0; padding-inline-end: 46px; overflow-wrap: anywhere; }
 .record-drawer:is(.can-edit, .has-help) > :deep(header h3) { padding-inline-end: 90px; }
