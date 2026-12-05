@@ -15,6 +15,7 @@ const route = useRoute();
 const router = useRouter();
 // The wide layout's header shows for a signed-in, verified account, the same condition as the sidebar's pages.
 const hasHeader = computed(() => account.value !== null && !auth.needsVerification);
+const compactWorkspace = computed(() => route.name === "watched");
 
 // Mobile Safari can leave 100dvh unchanged when its keyboard opens. Keep the
 // entire shell in the visible area, including when focus pans that area.
@@ -57,9 +58,9 @@ onServerLost(() => {
 
 <template>
   <div class="frame" :class="{ 'has-header': hasHeader }">
-    <AppHeader v-if="hasHeader" />
+    <AppHeader v-if="hasHeader" :compact="compactWorkspace" />
     <div class="shell">
-    <NavRail />
+    <NavRail :compact="compactWorkspace" />
     <main class="page" :class="{ 'has-tabs': account && !auth.needsVerification }">
       <!-- KeepAlive: switching to Tools and back keeps the chat (and a turn in
            flight) intact.
