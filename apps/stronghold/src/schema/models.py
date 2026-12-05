@@ -94,6 +94,36 @@ class UsageAllowanceDoc(Doc):
     auto_use: bool
 
 
+class PlaceDoc(Doc):
+    """`places`: places the account saved or rated."""
+
+    id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    name: str = Field(min_length=1, max_length=200)
+    category: Literal["restaurant", "cafe", "bar", "shop", "attraction", "lodging", "other"]
+    tags: list[str] = Field(default=[], max_length=20)
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    address: str = Field(default="", max_length=500)
+    osm_ref: str = ""
+    status: Literal["want", "visited"]
+    rating: int | None = Field(default=None, ge=1, le=10)
+    visits: list[dict[str, Any]] = []
+    created_at: str
+    updated_at: str
+
+
+class PlaceCommentDoc(Doc):
+    """`place_comments`: the comment feed of one place."""
+
+    id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    owner: str = Field(min_length=1)
+    place_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    text: str = Field(default="", max_length=5000)
+    photos: list[dict[str, Any]] = Field(default=[], max_length=6)
+    created_at: str
+    updated_at: str
+
+
 class WatchTitleDoc(Doc):
     """`watch_titles`: movies and series the account rated or logged."""
 

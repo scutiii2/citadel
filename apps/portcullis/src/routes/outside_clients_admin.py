@@ -131,7 +131,7 @@ async def delete(client_id: int, request: Request, session=Depends(_session), ac
     uid = found.uid
     await clients.delete(client_id)
     await session.commit()
-    for domain in ("brain", "stack", "brain/proposals", "brain/shares"):
+    for domain in ("brain", "stack", "brain/proposals", "brain/shares", "places"):
         try:
             purged = await request.app.state.stronghold.forward("DELETE", f"/{domain}/accounts/{uid}", account)
             confirmed = 200 <= purged.status < 300

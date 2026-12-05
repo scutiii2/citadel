@@ -85,6 +85,7 @@ export const router = createRouter({
       ],
     },
     { path: "/watched", name: "watched", component: () => import("../features/watched/WatchedView.vue"), meta: { permission: "chat.use" } },
+    { path: "/places", name: "places", component: () => import("../features/places/PlacesView.vue"), meta: { permission: "chat.use" } },
     { path: "/notes", redirect: (to) => ({ name: "notes", query: to.query, hash: to.hash }) },
     { path: "/skills", redirect: (to) => ({ name: "skills", query: to.query, hash: to.hash }) },
     { path: "/shares", name: "shares", component: () => import("../features/sharing/SharesView.vue"), meta: { permission: "chat.use" } },
