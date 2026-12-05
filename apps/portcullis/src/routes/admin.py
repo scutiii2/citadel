@@ -275,8 +275,8 @@ async def delete_account(
     except AdminError as error:
         raise _http_error(error) from error
     # These domains live in Stronghold. Best effort: the account is already gone.
-    for domain, what in (("skills", "Skills"), ("templates", "Templates"), ("usage", "Usage"), ("tickets", "Tickets"), ("shares", "Share links"),
-                         ("tuning", "Response limits"), ("chats", "Chats and folders"), ("stack", "Short-term memory"),
+    for domain, what in (("skills", "Skills"), ("templates", "Templates"), ("usage", "Usage"), ("tickets", "Tickets"), ("watch", "Watch history"),
+                         ("shares", "Share links"), ("tuning", "Response limits"), ("chats", "Chats and folders"), ("stack", "Short-term memory"),
                          ("brain", "Long-term memory"), ("brain/shares", "Shared items and blocks"),
                          ("brain/proposals", "Memory suggestions"),
                          ("account-agents", "Switched-off agents"), ("user-extensions", "Private extensions"),

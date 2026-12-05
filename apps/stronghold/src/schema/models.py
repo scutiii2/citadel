@@ -94,6 +94,26 @@ class UsageAllowanceDoc(Doc):
     auto_use: bool
 
 
+class WatchTitleDoc(Doc):
+    """`watch_titles`: movies and series the account rated or logged."""
+
+    id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    media: Literal["movie", "series"]
+    tmdb_id: int | None = None
+    name: str = Field(min_length=1, max_length=300)
+    year: int | None = None
+    genres: list[str] = []
+    overview: str = ""
+    poster_path: str = ""
+    status: Literal["watchlist", "watching", "watched", "dropped"]
+    rating: int | None = Field(default=None, ge=1, le=10)
+    review: str = Field(default="", max_length=5000)
+    episodes: dict[str, dict[str, Any]] = {}
+    log: list[dict[str, Any]] = []
+    created_at: str
+    updated_at: str
+
+
 def checked(model: type[Doc], doc: dict[str, Any]) -> dict[str, Any]:
     """`doc` itself when it fits `model`; raises ValidationError otherwise. Written documents are never reshaped."""
     model.model_validate(doc)

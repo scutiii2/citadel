@@ -24,7 +24,8 @@ def test_the_server_offers_the_stack_brain_and_skill_tools(client):
         "tool_brain_search", "tool_brain_read", "tool_brain_list", "tool_brain_write", "tool_brain_update", "tool_brain_propose",
         "tool_skill_search", "tool_skill_propose", "tool_skill_mark",
         "tool_ticket_createTicket", "tool_ticket_listMyTickets", "tool_ticket_getTicket",
-        "tool_ticket_addComment", "tool_usage_summary", "tool_bard_speak", "tool_bard_listVoices",
+        "tool_ticket_addComment", "tool_watch_search", "tool_watch_list", "tool_watch_get", "tool_watch_rate",
+        "tool_watch_setStatus", "tool_watch_recommend", "tool_watch_stats", "tool_watch_remove", "tool_usage_summary", "tool_bard_speak", "tool_bard_listVoices",
     }
     assert all(tool.description for tool in listed)
     support = {tool.name: tool for tool in listed if tool.name.startswith(("tool_ticket_", "tool_usage_"))}

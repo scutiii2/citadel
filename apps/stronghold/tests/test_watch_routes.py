@@ -1,0 +1,73 @@
+"""/watch: an account's movies and series, the shares and the TMDB token."""
+
+from tests.auth_helpers import identity
+from tests.helpers import login
+
+MOVIE = {"media": "movie", "name": "Heat", "year": 1995}
+
+
+def add(client, **body):
+    return client.post("/watch/titles", json={**MOVIE, **body})
+
+
+def test_titles_are_private_and_answers_carry_no_owner(client):
+    login(client, "alice")
+    made = add(client)
+    assert made.status_code == 201
+    title = made.json()
+    assert "owner" not in title and "key" not in title and title["effective_rating"] is None
+    url = f"/watch/titles/{title['id']}"
+    assert client.patch(url, json={"updated_at": title["updated_at"], "rating": 11}).status_code == 422
+    rated = client.patch(url, json={"updated_at": title["updated_at"], "rating": 9})
+    assert rated.json()["status"] == "watched"
+    assert client.patch(url, json={"updated_at": title["updated_at"], "review": "x"}).status_code == 409
+    logged = client.post(f"{url}/log", json={"date": "2026-01-02"}).json()
+    assert client.delete(f"{url}/log/{logged['log'][0]['id']}").json()["log"] == []
+    login(client, "bob")
+    assert client.get(url).status_code == 404 and client.get("/watch/titles").json() == []
+    assert client.delete(url).status_code == 404
+
+
+def test_episodes_and_bad_input(client):
+    show = add(client, media="series", name="Dark").json()
+    url = f"/watch/titles/{show['id']}/episodes/1/1"
+    assert client.put(url, json={"rating": 8}).json()["effective_rating"] == 8
+    assert client.delete(url).json()["episodes"] == {}
+    assert client.delete(url).status_code == 404
+    assert client.post("/watch/titles", json={"media": "movie"}).status_code == 422
+    assert client.post(f"/watch/titles/{show['id']}/log", json={"date": "soon"}).status_code == 422
+    assert client.get(f"/watch/titles/{show['id']}/seasons").status_code == 422
+    assert client.get("/watch/stats").json()["total"] == 1
+
+
+def test_without_a_token_tmdb_answers_not_configured(client):
+    for response in (client.get("/watch/search?q=heat"), add(client, tmdb_id=11)):
+        assert response.status_code == 503 and "1001" in response.json()["detail"]
+    assert client.get("/watch/recommendations").status_code == 200
+
+
+def test_the_token_is_write_only(client):
+    assert client.get("/admin/watch-settings").json() == {"token_set": False}
+    saved = client.put("/admin/watch-settings", json={"token": "very-secret"})
+    assert saved.json() == {"token_set": True}
+    assert "very-secret" not in client.get("/admin/watch-settings").text
+    assert b"very-secret" not in (client.app.state.settings.data_dir / "settings.db").read_bytes()
+    assert client.put("/admin/watch-settings", json={"token": ""}).json() == {"token_set": False}
+
+
+def test_shares_links_and_purge(client, db_gateway):
+    login(client, "alice")
+    add(client)
+    assert client.post("/watch/shares", json={"title": "x"}).status_code == 422
+    assert client.post("/watch/shares", json={"title": "x", "recipient": "nobody"}).status_code == 404
+    sent = client.post("/watch/shares", json={"title": "For Bob", "recipient": "bob"}).json()
+    assert sent["token"] is None
+    token = client.post("/watch/shares", json={"title": "Public", "link": True, "expires_in_days": 7}).json()["token"]
+    read = client.get(f"/watch/shares/public/{token}", headers=identity(uid=""))
+    assert read.status_code == 200 and read.json()["rows"][0]["name"] == "Heat" and "uid-alice" not in read.text
+    assert len(client.get("/watch/shares").json()["sent"]) == 2
+    client.headers.update(identity("u-2", "bob", "bob@example.com"))
+    assert [s["title"] for s in client.get("/watch/shares").json()["received"]] == ["For Bob"]
+    assert client.get(f"/watch/shares/{sent['share']['id']}").json()["rows"]
+    assert client.delete("/watch/accounts/uid-alice").status_code == 204
+    assert not [key for key in db_gateway.records if key[0].startswith("watch_")]

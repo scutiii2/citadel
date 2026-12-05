@@ -1,0 +1,44 @@
+"""Tests for recommendations and statistics."""
+
+import asyncio
+from datetime import date
+
+from src.watch import insights
+
+
+def title(name, tmdb_id, rating=None, status="watched", media="movie", log=()):
+    return {"id": f"{tmdb_id:032x}", "media": media, "tmdb_id": tmdb_id, "name": name, "rating": rating,
+            "status": status, "genres": ["Crime"], "episodes": {}, "log": list(log), "updated_at": name}
+
+
+class FakeTmdb:
+    async def recommendations(self, media, tmdb_id):
+        shared = {"media": "movie", "tmdb_id": 100, "name": "Both", "score": 5.0}
+        single = {"media": "movie", "tmdb_id": 101, "name": "One", "score": 9.0}
+        seen = {"media": "movie", "tmdb_id": 2, "name": "Seen", "score": 9.9}
+        hidden = {"media": "movie", "tmdb_id": 102, "name": "Hidden", "score": 9.9}
+        return [shared, single, seen, hidden] if tmdb_id == 1 else [shared]
+
+
+def test_ranking_and_filtering():
+    mine = [title("A", 1, 9), title("B", 2, 8), title("Low", 3, 4), title("Later", 4, status="watchlist")]
+    out = asyncio.run(insights.recommend(mine, {"movie:102"}, FakeTmdb()))
+    assert [i["name"] for i in out["items"]] == ["Both", "One"]
+    assert sorted(out["items"][0]["because"]) == ["A", "B"]
+    assert [i["name"] for i in out["watchlist"]] == ["Later"]
+
+
+def test_no_seeds_says_so():
+    out = asyncio.run(insights.recommend([title("Low", 3, 4)], set(), FakeTmdb()))
+    assert out["items"] == [] and "Rate" in out["note"]
+
+
+def test_stats():
+    out = insights.stats([title("A", 1, 9, log=[{"date": "2026-11-02"}]), title("B", 2, 6)], date(2026, 12, 5))
+    assert out["by_status"]["watched"] == 2 and out["average_rating"] == 7.5
+    assert out["ratings"]["9"] == 1 and out["genres"][0] == {"genre": "Crime", "count": 2}
+    assert len(out["months"]) == 12 and out["months"][-2] == {"month": "2026-11", "count": 1}
+
+def test_months_follow_the_calendar():
+    months = [m["month"] for m in insights.stats([], date(2027, 3, 1))["months"]]
+    assert months[0] == "2026-04" and months[-2:] == ["2027-02", "2027-03"] and len(set(months)) == 12

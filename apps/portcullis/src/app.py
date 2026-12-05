@@ -55,6 +55,7 @@ from src.routes import (
     app_policy_routes,
     stronghold_brain_settings,
     stronghold_usage_settings,
+    stronghold_watch_settings,
     settings as settings_routes,
     shared_folders,
     shares,
@@ -66,6 +67,7 @@ from src.routes import (
     usage,
     usage_allowances,
     user_extensions,
+    watch,
 )
 from src.services.agent_directory import AgentDirectory, HttpRegistrySource
 from src.services.auth_service import AuthService
@@ -249,6 +251,7 @@ def create_app(
     app.include_router(app_policy_routes.router)
     app.include_router(stronghold_usage_settings.router)
     app.include_router(stronghold_brain_settings.router)
+    app.include_router(stronghold_watch_settings.router)
     app.include_router(agent_admin.prompts_router)
     app.include_router(admin_tuning.router)
     app.include_router(admin_treasury.router)
@@ -259,6 +262,9 @@ def create_app(
     app.include_router(brain_proposals.router)
     app.include_router(chat_folders.router)
     app.include_router(templates.router)
+    app.include_router(watch.router)
+    app.include_router(watch.public_router)
+    app.include_router(watch.page_router)
     app.include_router(nav_preferences.router)
     app.include_router(account_tuning.router)
     app.include_router(skills.router)
