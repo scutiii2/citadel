@@ -70,15 +70,10 @@ const saveReview = () => act("review", (t) => store.save(t.id, { updated_at: t.u
 
 const date = ref(today());
 const note = ref("");
-const logging = ref(false);
-const draft = computed(() => dirty.value || !!note.value.trim());
 const log = computed(() => [...props.title.log].sort((a, b) => b.date.localeCompare(a.date)));
 async function addLog(): Promise<void> {
   if (!date.value) return;
-  if (await act("log", (t) => store.logWatch(t.id, { date: date.value, note: note.value.trim() }))) {
-    note.value = "";
-    logging.value = false;
-  }
+  if (await act("log", (t) => store.logWatch(t.id, { date: date.value, note: note.value.trim() }))) note.value = "";
 }
 
 /** One pending confirmation for every removal in the drawer. */
@@ -107,24 +102,17 @@ function confirm(): void {
   confirming.value = undefined;
   void pending?.run();
 }
-
-defineExpose({ busy, dirty: draft });
 </script>
 
 <template>
-  <RecordDrawer :open="true" title="Title details" embedded :confirm-close="draft" :busy="!!busy" @close="emit('close')">
+  <RecordDrawer :open="true" :title="title.name" :confirm-close="dirty" :busy="!!busy" @close="emit('close')">
     <div class="w-panel">
       <ActionMessage v-if="error" kind="error" :text="error" />
       <div class="about">
         <div class="art"><PosterBox :path="title.poster_path" :name="title.name" /></div>
         <div class="w-what">
-          <h4 class="record-title">{{ title.name }}</h4>
-          <p class="w-muted">{{ [title.year, MEDIA_LABEL[title.media]].filter(Boolean).join(" · ") }}</p>
-          <p v-if="title.genres.length" class="w-muted">{{ title.genres.join(" · ") }}</p>
-          <details v-if="title.overview" class="overview">
-            <summary>Overview</summary>
-            <p class="w-text">{{ title.overview }}</p>
-          </details>
+          <p class="w-muted">{{ [title.year, MEDIA_LABEL[title.media], ...title.genres].filter(Boolean).join(" · ") }}</p>
+          <p v-if="title.overview" class="w-text">{{ title.overview }}</p>
         </div>
       </div>
 
@@ -135,41 +123,35 @@ defineExpose({ busy, dirty: draft });
       </label>
 
       <div class="w-field">
-        <span>Your rating</span>
-        <div class="w-row">
-          <StarRating :model-value="stars" label="Your rating" @update:model-value="rate" />
-          <span>{{ stars === null ? "Not rated" : `${stars / 2} / 5` }}</span>
-        </div>
+        <span>Your rating: {{ starsText(stars) }}</span>
+        <StarRating :model-value="stars" label="Your rating" @update:model-value="rate" />
         <button v-if="stars !== null" type="button" class="link-btn clear" @click="rate(null)">Clear rating</button>
         <span v-if="title.rating_is_average">Shown as {{ starsText(title.effective_rating) }} (episode average).</span>
       </div>
 
-      <form class="review-form" @submit.prevent="saveReview">
-        <label class="w-field">Review <textarea v-model="review" rows="3" maxlength="5000" /></label>
-        <div class="review-actions w-row">
-          <button type="submit" class="pill-btn ghost" :aria-busy="busy === 'review'" :disabled="!!busy || !dirty">Save review</button>
+      <form class="w-panel" @submit.prevent="saveReview">
+        <label class="w-field">Review <textarea v-model="review" rows="4" maxlength="5000" /></label>
+        <div class="w-row w-end">
           <CharacterCount :length="review.length" :max="5000" />
+          <button type="submit" class="pill-btn primary" :aria-busy="busy === 'review'" :disabled="!!busy || !dirty">Save review</button>
         </div>
       </form>
 
       <section class="w-section" aria-label="Watch log">
         <h4 class="w-heading">Watch log</h4>
+        <form class="w-row" @submit.prevent="addLog">
+          <label class="w-field">Date <input v-model="date" type="date" :max="today()" required /></label>
+          <label class="w-field note">Note (optional) <input v-model="note" type="text" maxlength="500" /></label>
+          <button type="submit" class="pill-btn ghost" :aria-busy="busy === 'log'" :disabled="!!busy">Log watch</button>
+        </form>
         <p v-if="!log.length" class="w-muted">No watches logged yet.</p>
         <ul v-else class="w-list">
           <li v-for="row in log" :key="row.id">
-            <span class="w-what"><time :datetime="row.date">{{ row.date }}</time><template v-if="row.season !== null"> · S{{ row.season }} E{{ row.episode }}</template>
-              <span v-if="row.note" class="w-muted log-note">{{ row.note }}</span></span>
+            <span class="w-what">{{ row.date }}<template v-if="row.season !== null"> · S{{ row.season }} E{{ row.episode }}</template>
+              <span v-if="row.note" class="w-muted"> · {{ row.note }}</span></span>
             <button type="button" class="link-btn danger" :aria-label="`Delete watch of ${row.date}`" :disabled="!!busy" @click="askRemoveLog(row)">Delete</button>
           </li>
         </ul>
-        <details :open="logging" @toggle="logging = ($event.currentTarget as HTMLDetailsElement).open">
-          <summary class="pill-btn ghost">Log watch</summary>
-          <form class="log-form w-row" @submit.prevent="addLog">
-            <label class="w-field">Date <input v-model="date" type="date" :max="today()" required /></label>
-            <label class="w-field note">Note (optional) <input v-model="note" type="text" maxlength="500" /></label>
-            <button type="submit" class="pill-btn primary" :aria-busy="busy === 'log'" :disabled="!!busy">Save watch</button>
-          </form>
-        </details>
       </section>
 
       <EpisodeList v-if="title.media === 'series'" :title="title" :act="act" :busy="busy" @remove="askRemoveEpisode" />
@@ -186,16 +168,8 @@ defineExpose({ busy, dirty: draft });
 </template>
 
 <style scoped>
-.about { display: flex; gap: 16px; align-items: flex-start; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
-.art { flex: none; width: 104px; }
-.record-title { margin: 0 0 4px; font-size: 1.45em; line-height: 1.25; overflow-wrap: anywhere; }
-.overview { margin-top: 8px; font-size: .9em; }
-.review-form { display: grid; gap: 8px; }
-.review-actions { justify-content: space-between; }
-.log-form { margin-top: 12px; align-items: end; }
-.log-note { display: block; }
-summary { cursor: pointer; }
-summary.pill-btn { display: list-item; width: fit-content; }
+.about { display: flex; gap: 12px; align-items: flex-start; }
+.art { flex: none; width: 96px; }
 .clear { align-self: flex-start; }
 .note { flex: 1 1 12rem; }
 .delete { border-color: var(--danger); color: var(--danger); background: transparent; }

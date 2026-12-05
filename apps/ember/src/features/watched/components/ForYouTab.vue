@@ -70,13 +70,10 @@ const hide = (item: Recommendation) => act(item, "hide", () => watchedClient.hid
       <p v-if="note" class="w-muted" role="status">{{ note }}</p>
       <ActionMessage v-if="actionError" kind="error" :text="actionError" />
       <StateMessage v-if="!groups.length && !note" kind="empty">No new suggestions right now.</StateMessage>
-      <section v-for="(group, index) in groups" :key="group.title" class="suggestion-section" :aria-label="group.title">
-        <div class="w-shelf-heading" :class="{ 'w-first-section': index === 0 }">
-          <h3>{{ group.title }}</h3>
-          <span class="w-muted">{{ group.items.length }} {{ group.items.length === 1 ? "title" : "titles" }}</span>
-        </div>
-        <ul class="w-grid w-poster-grid">
-          <li v-for="item in group.items" :key="key(item)" class="suggestion">
+      <section v-for="group in groups" :key="group.title" class="w-section" :aria-label="group.title">
+        <h3 class="w-heading">{{ group.title }}</h3>
+        <ul class="w-grid">
+          <li v-for="item in group.items" :key="key(item)" class="card">
             <PosterBox :path="item.poster_path" :name="item.name" />
             <strong class="title-name">{{ item.name }}</strong>
             <p class="w-muted">{{ [item.year, MEDIA_LABEL[item.media]].filter(Boolean).join(" · ") }}</p>
@@ -88,8 +85,8 @@ const hide = (item: Recommendation) => act(item, "hide", () => watchedClient.hid
           </li>
         </ul>
       </section>
-      <section v-if="waiting.length" class="suggestion-section" aria-label="Already on your watchlist">
-        <div class="w-shelf-heading" :class="{ 'w-first-section': !groups.length }"><h3>Already on your watchlist</h3></div>
+      <section v-if="waiting.length" class="w-section" aria-label="Already on your watchlist">
+        <h3 class="w-heading">Already on your watchlist</h3>
         <ul class="w-list">
           <li v-for="title in waiting" :key="title.id">
             <span class="w-what">{{ title.name }}<span class="w-muted"> · {{ [title.year, MEDIA_LABEL[title.media]].filter(Boolean).join(" · ") }}</span></span>
@@ -102,10 +99,8 @@ const hide = (item: Recommendation) => act(item, "hide", () => watchedClient.hid
 </template>
 
 <style scoped>
-.suggestion-section { display: grid; gap: 14px; }
-.suggestion { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.suggestion > :first-child { margin-bottom: 3px; }
-.title-name { overflow-wrap: anywhere; }
-.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: auto; padding-top: 6px; }
-.actions .pill-btn { max-width: 100%; white-space: normal; }
+.card { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.title-name { font-size: .9em; overflow-wrap: anywhere; }
+.actions { display: flex; flex-direction: column; gap: 4px; margin-top: auto; }
+.actions .pill-btn { border-radius: var(--radius-md); }
 </style>

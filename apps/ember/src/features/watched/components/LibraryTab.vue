@@ -11,13 +11,11 @@ import { useWatchedStore } from "../stores/watched";
 import AddTitle from "./AddTitle.vue";
 import ShareDialog from "./ShareDialog.vue";
 import TitleCard from "./TitleCard.vue";
+import TitleDrawer from "./TitleDrawer.vue";
 
 /** The poster grid of the Library, and of the Watchlist (`watchlist`), which fixes the status and
  * adds "Mark watched". */
-const props = defineProps<{ watchlist?: boolean; selectedId: string }>();
-const emit = defineEmits<{ open: [id: string, trigger?: HTMLButtonElement] }>();
-const adding = defineModel<boolean>("adding", { required: true });
-const sharing = defineModel<boolean>("sharing", { required: true });
+const props = defineProps<{ watchlist?: boolean }>();
 const store = useWatchedStore();
 
 const query = ref("");
@@ -25,6 +23,9 @@ const media = ref("");
 const status = ref("");
 const stars = ref(0);
 const genre = ref("");
+const adding = ref(false);
+const sharing = ref(false);
+const openId = ref("");
 const marking = ref("");
 const actionError = ref("");
 
@@ -37,6 +38,7 @@ const shown = computed(() => base.value.filter((t) =>
   && (!stars.value || (t.effective_rating ?? 0) >= stars.value)
   && (!genre.value || t.genres.includes(genre.value))
   && matchesWords(query.value, t.name, t.review)));
+const opened = computed(() => store.titles.find((t) => t.id === openId.value));
 
 function clearFilters(): void {
   query.value = media.value = status.value = genre.value = "";
@@ -45,7 +47,7 @@ function clearFilters(): void {
 
 function added(id: string): void {
   adding.value = false;
-  emit("open", id);
+  openId.value = id;
 }
 
 async function markWatched(title: WatchTitle): Promise<void> {
@@ -66,18 +68,26 @@ async function markWatched(title: WatchTitle): Promise<void> {
 
 <template>
   <div class="w-panel">
-    <SearchField id="watched-title-search" v-model="query" label="Search your titles" placeholder="Search your titles" />
-    <div v-if="base.length" class="w-filters w-field" role="group" aria-label="Filters">
-      <select v-model="media" aria-label="Type"><option value="">Type</option><option value="movie">Movies</option><option value="series">Series</option></select>
-      <select v-if="!watchlist" v-model="status" aria-label="Status"><option value="">Status</option><option v-for="(label, value) in STATUS_LABEL" :key="value" :value="value">{{ label }}</option></select>
-      <select v-if="!watchlist" v-model.number="stars" aria-label="Minimum stars"><option :value="0">Stars</option><option v-for="n in 5" :key="n" :value="n * 2">{{ n }} or more</option></select>
-      <select v-model="genre" aria-label="Genre"><option value="">Genre</option><option v-for="g in genres" :key="g" :value="g">{{ g }}</option></select>
+    <div class="w-row">
+      <SearchField v-model="query" class="search" label="Search your titles" placeholder="Search…" />
+      <button type="button" class="pill-btn primary" data-test="add-title" @click="adding = true">Add title</button>
+      <button v-if="!watchlist" type="button" class="pill-btn ghost" :disabled="!store.titles.length" @click="sharing = true">Share</button>
+    </div>
+    <div v-if="base.length" class="w-row" role="group" aria-label="Filters">
+      <label class="w-field">Type
+        <select v-model="media"><option value="">All</option><option value="movie">Movies</option><option value="series">Series</option></select>
+      </label>
+      <label v-if="!watchlist" class="w-field">Status
+        <select v-model="status"><option value="">All</option><option v-for="(label, value) in STATUS_LABEL" :key="value" :value="value">{{ label }}</option></select>
+      </label>
+      <label v-if="!watchlist" class="w-field">Stars
+        <select v-model.number="stars"><option :value="0">Any</option><option v-for="n in 5" :key="n" :value="n * 2">{{ n }} or more</option></select>
+      </label>
+      <label class="w-field">Genre
+        <select v-model="genre"><option value="">All</option><option v-for="g in genres" :key="g" :value="g">{{ g }}</option></select>
+      </label>
     </div>
     <ActionMessage v-if="actionError" kind="error" :text="actionError" />
-    <div v-if="store.status === 'ready'" class="w-shelf-heading">
-      <h3>{{ watchlist ? "Your watchlist" : "Your library" }}</h3>
-      <span class="w-muted" role="status">{{ shown.length }} {{ shown.length === 1 ? "title" : "titles" }}</span>
-    </div>
 
     <StateMessage v-if="store.status === 'idle' || store.status === 'loading'" kind="loading">Loading …</StateMessage>
     <StateMessage v-else-if="store.status === 'error'" kind="error" @retry="store.load()">Could not load your titles: {{ store.error }}</StateMessage>
@@ -88,9 +98,9 @@ async function markWatched(title: WatchTitle): Promise<void> {
       No titles match these filters.
       <template #action><button type="button" class="pill-btn ghost" @click="clearFilters">Clear filters</button></template>
     </StateMessage>
-    <ul v-else class="w-grid w-poster-grid" :aria-label="watchlist ? 'Watchlist' : 'Library'">
+    <ul v-else class="w-grid" :aria-label="watchlist ? 'Watchlist' : 'Library'">
       <li v-for="title in shown" :key="title.id" class="item">
-        <TitleCard :title="title" :selected="selectedId === title.id" @open="emit('open', title.id, $event)" />
+        <TitleCard :title="title" @open="openId = title.id" />
         <button v-if="watchlist" type="button" class="pill-btn ghost" :aria-label="`Mark ${title.name} watched`"
           :aria-busy="marking === title.id" :disabled="!!marking" @click="markWatched(title)">Mark watched</button>
       </li>
@@ -99,9 +109,11 @@ async function markWatched(title: WatchTitle): Promise<void> {
 
     <AddTitle :open="adding" :status="watchlist ? 'watchlist' : undefined" @close="adding = false" @added="added" />
     <ShareDialog v-if="!watchlist" :open="sharing" :filtered-ids="filtering ? shown.map((t) => t.id) : null" @close="sharing = false" />
+    <TitleDrawer v-if="opened" :key="opened.id" :title="opened" @close="openId = ''" />
   </div>
 </template>
 
 <style scoped>
+.search { flex: 1 1 12rem; }
 .item { display: flex; flex-direction: column; justify-content: space-between; gap: 8px; min-width: 0; }
 </style>
