@@ -1,8 +1,21 @@
 /* Shared looks of the Watched page; every class starts with w- so nothing leaks to other pages. */
+.watched.w-workspace { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-width: 0; min-height: 0; }
+.watched.w-has-detail { grid-template-columns: minmax(0, 1fr) clamp(310px, 34%, 520px); }
+.watched .w-library { container-type: inline-size; }
+.watched .w-library .page-head { align-items: center; }
+.watched .w-library .page-toolbar { border-bottom: 1px solid var(--border); }
+.watched .w-tabs .segmented { border: 0; border-radius: 0; padding: 0; background: transparent; }
+.watched .w-tabs .thumb { display: none; }
+.watched .w-tabs .segmented .segment { min-height: 44px; border-radius: 0; border-bottom: 2px solid transparent; }
+.watched .w-tabs .segmented .segment.active { border-bottom-color: var(--accent); color: var(--text); }
+.watched .w-filters.w-field { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; font-size: .95em; }
+.watched .w-shelf-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 14px; margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--border); }
+.watched .w-shelf-heading h3 { margin: 0; font-size: 1.3em; }
 .watched .w-panel { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .watched .w-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .watched .w-end { justify-content: flex-end; }
 .watched .w-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.watched .w-poster-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px 16px; }
 .watched .w-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .watched .w-list > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--border); }
 .watched .w-what { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
@@ -10,6 +23,7 @@
 .watched .w-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9em; }
 .watched .w-heading { margin: 0; font-size: 1em; }
 .watched .w-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; color: var(--muted); font-size: .85em; }
+.watched > .record-drawer.embedded .w-field { font-size: .95em; }
 .watched .w-field :is(input, select, textarea) { min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); color: var(--text); font: inherit; }
 .watched .w-field textarea { resize: vertical; }
 .watched .w-number { width: 6rem; }
@@ -21,4 +35,11 @@
 }
 @media (max-width: 767px) {
   .watched .w-grid { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; }
+  .watched.w-has-detail { grid-template-columns: minmax(0, 1fr); }
+  .watched.w-has-detail .w-library { display: none; }
+  .watched.w-has-detail > .record-drawer.embedded { border-inline-start: 0; }
+}
+@container (max-width: 680px) {
+  .watched .w-poster-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .watched .w-filters.w-field { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
