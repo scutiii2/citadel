@@ -12,7 +12,7 @@ Ember Windows app: the Vue 3, TypeScript and Vite UI in a Tauri 2 shell. The sam
 
 - **Global** follows **Shares** in navigation. Signed-in accounts can browse and search global files and active skills. Accounts with `brain.global.write` can also manage files and skills and review shares sent to the global brain.
 - **Watched** (`/watched`, `chat.use`) records movies and series: half-star ratings, reviews, a watch log, a watchlist, suggestions, titles popular this week, statistics and shared lists. Search, episode lists, suggestions and popular titles come from TMDB when a token is set in Stronghold Admin, otherwise from Cinemeta (Stremio), which needs no login but is unofficial and has no "similar titles", so suggestions are popular titles of the same genre. Manual entry works without either. A public list link opens `/shared-watch/<token>`, which nginx and the dev server pass to Portcullis.
-- **Places** (`/places`, `chat.use`) pins places on an OpenStreetMap map: half-star ratings, visits and a comment feed with photos. The map opens near the viewer and shows landmarks within 800 m; a position needs HTTPS (or localhost, or the Windows app). Map tiles load from OpenStreetMap.
+- **Places** (`/places`, `chat.use`) pins places on an OpenStreetMap map: half-star ratings, visits and a comment feed with photos. The map opens near the viewer and shows landmarks within about 800 m; a position needs HTTPS (or localhost, or the Windows app). Map tiles load from OpenStreetMap.
 
 ## Run and build
 

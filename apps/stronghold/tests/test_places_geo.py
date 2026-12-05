@@ -3,7 +3,7 @@
 import httpx
 import pytest
 
-from src.places.geo import GeoError, Nominatim, Overpass
+from src.places.geo import GeoError, Nominatim
 
 ITEM = {"osm_type": "node", "osm_id": 7, "name": "Ramen Ya", "display_name": "Ramen Ya, Manila",
         "lat": "14.5", "lon": "121.0", "category": "amenity", "type": "restaurant"}
@@ -53,26 +53,41 @@ def test_a_long_queue_is_refused():
         run(geo.search("b"))
 
 
+def place(osm_id, name, category, kind, lat):
+    return {"osm_type": "node", "osm_id": osm_id, "name": name, "display_name": f"{name}, Manila",
+            "lat": str(lat), "lon": "120.979", "category": category, "type": kind}
+
+
 def test_landmarks_round_the_position_and_list_sights_first():
     seen = []
-    cafe = {"type": "node", "id": 1, "lat": 14.5831, "lon": 120.9791, "tags": {"name": "Cafe", "amenity": "cafe"}}
-    fort = {"type": "way", "id": 2, "center": {"lat": 14.59, "lon": 120.97},
-            "tags": {"name": "Fort", "historic": "fort"}}
-    nameless = {"type": "node", "id": 3, "lat": 14.58, "lon": 120.97, "tags": {"amenity": "bar"}}
+    answers = {"[restaurant]": [place(1, "Grill", "amenity", "restaurant", 14.5831), place(3, "", "amenity", "bar", 14.58)],
+               "[monument]": [place(2, "Statue", "historic", "memorial", 14.59)]}
 
     def handler(request):
         seen.append(request)
-        return httpx.Response(200, json={"elements": [cafe, fort, nameless]})
+        return httpx.Response(200, json=answers.get(request.url.params["q"], []))
 
-    landmarks = Overpass(httpx.AsyncClient(transport=httpx.MockTransport(handler)), gap=0)
-    found = run(landmarks.nearby(14.582987, 120.979261))
-    assert [(h["name"], h["category"], h["osm_ref"]) for h in found] == [
-        ("Fort", "attraction", "way/2"), ("Cafe", "cafe", "node/1")]
-    assert "14.583,120.979" in seen[0].url.params["data"] and "14.582987" not in str(seen[0].url)
+    found = run(client(handler).nearby(14.582987, 120.979261))
+    assert [(h["name"], h["category"]) for h in found] == [("Statue", "attraction"), ("Grill", "restaurant")]
+    assert seen[0].url.params["bounded"] == "1" and "14.59019" in seen[0].url.params["viewbox"]
+    assert not any("14.582987" in str(r.url) for r in seen)
 
 
-def test_an_abandoned_landmark_query_is_an_error():
-    answer = httpx.Response(200, json={"elements": [], "remark": "runtime error: Query timed out"})
-    landmarks = Overpass(httpx.AsyncClient(transport=httpx.MockTransport(lambda r: answer)), gap=0)
+def test_many_sights_leave_room_for_food():
+    def handler(request):
+        q = request.url.params["q"]
+        if q == "[monument]":
+            return httpx.Response(200, json=[place(i, f"M{i}", "historic", "memorial", 14.583) for i in range(40)])
+        if q == "[cafe]":
+            return httpx.Response(200, json=[place(100 + i, f"C{i}", "amenity", "cafe", 14.584) for i in range(40)])
+        return httpx.Response(200, json=[])
+
+    found = run(client(handler).nearby(14.583, 120.979))
+    assert [h["category"] for h in found] == ["attraction"] * 15 + ["cafe"] * 15
+
+
+def test_a_late_failure_keeps_what_was_found_and_an_early_one_is_an_error():
+    answers = [httpx.Response(200, json=[place(1, "Grill", "amenity", "restaurant", 14.583)]), httpx.Response(429)]
+    assert [h["name"] for h in run(client(lambda r: answers.pop(0)).nearby(14.583, 120.979))] == ["Grill"]
     with pytest.raises(GeoError):
-        run(landmarks.nearby(1, 2))
+        run(client(lambda r: httpx.Response(429)).nearby(14.583, 120.979))

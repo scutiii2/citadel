@@ -42,3 +42,11 @@ def test_passthrough_photos_and_closed_purge(client: TestClient, upstream: FakeU
     seen = len(upstream.requests)
     assert client.delete("/api/places/accounts/u-1").status_code in (404, 405, 422)
     assert not any("/places/accounts/" in r.url.path for r in upstream.requests[seen:])
+
+
+def test_a_failed_lookup_says_why(client: TestClient, upstream: FakeUpstream, email: FakeEmailSender) -> None:
+    upstream.handler = lambda request: httpx.Response(503, json={"detail": "openstreetmap timed out"})
+    as_admin(client)
+    failed = client.get("/api/places/nearby?lat=1.5&lon=2.5")
+    assert (failed.status_code, failed.json()["detail"]) == (503, "openstreetmap timed out")
+    assert client.get("/api/places").status_code == 502

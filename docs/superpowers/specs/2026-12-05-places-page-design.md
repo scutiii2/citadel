@@ -81,7 +81,8 @@ Added 2026-12-05, replacing the "my location" exclusion below.
 
 - The Map tab asks the browser for the position on opening and on "Near me", centres on it at zoom 16 and marks it. No tracking while the viewer moves.
 - Browsers give a position only to a secure page. On a plain HTTP address the tab says so, and "Landmarks here" works around a dropped pin.
-- `GET /places/nearby?lat=&lon=` asks `https://overpass-api.de` for named sights, historic places and food and drink within 800 m: at most 30, sights first. The position is rounded to 3 decimals (about 100 m), paced to 1 request per second, cached 24 hours, and not stored in the places record.
+- `GET /places/nearby?lat=&lon=` asks Nominatim for named places in a box about 800 m around: restaurants, cafes, fast food, bars, attractions, museums and monuments, one request each. At most 30, sights first, sights and food each keeping up to half. The position is rounded to 3 decimals (about 100 m), shares the 1 request per second pace and the 24 hour cache, and is not stored in the places record. No new request starts after 20 seconds, and a failure after something was found returns what there is.
+- Overpass was tried first and dropped: the public server answered in 25 to 55 seconds or not at all.
 
 ## Routes (Stronghold; Portcullis passes them on under `/api`)
 
