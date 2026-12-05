@@ -168,7 +168,7 @@ class WatchTools:
         best = sorted(rated, key=lambda t: t["effective_rating"], reverse=True)[:5]
         lines = [f"Taste: top genres {', '.join(g['genre'] for g in summary['genres'][:5]) or 'unknown'}; "
                  f"average {_stars(summary['average_rating'])}; best rated {', '.join(t['name'] for t in best) or 'none'}.",
-                 found["note"] or "Candidates:"]
+                 *([found["note"]] if found["note"] else []), *(["Candidates:"] if found["items"] else [])]
         lines += [f"[tmdb_id {i['tmdb_id']}] {_name(i)}, because you liked {', '.join(i['because'])}" for i in found["items"]]
         if found["popular"]:
             lines += ["Popular this week:", *[f"[tmdb_id {i['tmdb_id']}] {_name(i)}" for i in found["popular"]]]

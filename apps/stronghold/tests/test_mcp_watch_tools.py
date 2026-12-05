@@ -41,7 +41,7 @@ async def test_episode_rating_status_recommendations_and_removal(tools):
     assert "episode average" in saved["message"] and "watching" in saved["message"]
     assert "dropped" in (await tools.set_status(ANA, "dropped", title_id=saved["title_id"]))["message"]
     # A manual title has no tmdb_id, so it never seeds TMDB.
-    assert "Rate a few titles" in (await tools.recommend(ANA))["message"]
+    assert "rate a title" in (await tools.recommend(ANA))["message"]
     assert (await tools.remove(ANA, saved["title_id"], "rating", season=1, episode=2))["ok"]
     assert "1 title(s)" in (await tools.stats(ANA))["message"]
     assert (await tools.remove(ANA, saved["title_id"], "title"))["ok"]

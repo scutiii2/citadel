@@ -36,7 +36,7 @@ def test_ranking_and_filtering():
 
 def test_no_seeds_says_so():
     out = asyncio.run(insights.recommend([title("Low", 3, 4)], set(), FakeTmdb()))
-    assert out["items"] == [] and "Rate" in out["note"]
+    assert out["items"] == [] and "rate a title" in out["note"] and "unavailable" not in out["note"]
     assert [i["name"] for i in out["popular"]] == ["Both", "Seen", "Hidden", "Hot"]
 
 
@@ -46,7 +46,16 @@ def test_popular_failure_leaves_the_rest():
             raise TmdbError(Code.DEP_TIMEOUT)
 
     out = asyncio.run(insights.recommend([title("A", 1, 9)], set(), Broken()))
-    assert out["popular"] == [] and out["items"]
+    assert out["popular"] == [] and out["items"] and "did not answer" in out["note"]
+
+
+def test_no_ratings_and_no_tmdb_says_why():
+    class Unset(FakeTmdb):
+        async def trending(self):
+            raise TmdbError(Code.DEP_NOT_CONFIGURED)
+
+    out = asyncio.run(insights.recommend([], set(), Unset()))
+    assert out["popular"] == [] and "TMDB is not configured" in out["note"]
 
 
 def test_stats():
