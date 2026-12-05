@@ -7,6 +7,7 @@ from collections import Counter
 from datetime import date
 from typing import Any
 
+from src.citadel_auth.failure import Code
 from src.watch import rules
 from src.watch.tmdb import TmdbError
 
@@ -35,8 +36,9 @@ async def recommend(
     known = {f"{t['media']}:{t['tmdb_id']}" for t in titles if t.get("tmdb_id")}
 
     if not seeds:
-        return {"items": [], "popular": await _popular(tmdb, hidden | known), "watchlist": watchlist,
-                "note": "Rate a few titles 4 stars or more to get suggestions."}
+        popular, problem = await _popular(tmdb, hidden | known)
+        note = f"Personal suggestions start once you rate a title 4 stars or more. {problem}".strip()
+        return {"items": [], "popular": popular, "watchlist": watchlist, "note": note}
 
     results = await asyncio.gather(*[tmdb.recommendations(s["media"], s["tmdb_id"]) for s in seeds])
 
@@ -53,7 +55,8 @@ async def recommend(
     items = sorted(found.values(), key=lambda c: (len(c["because"]), c["score"]), reverse=True)
     items = items[:30]
     shown = {f"{i['media']}:{i['tmdb_id']}" for i in items}
-    return {"items": items, "popular": await _popular(tmdb, hidden | known | shown), "watchlist": watchlist, "note": ""}
+    popular, problem = await _popular(tmdb, hidden | known | shown)
+    return {"items": items, "popular": popular, "watchlist": watchlist, "note": problem}
 
 
 def _candidate(found: dict[str, Any]) -> dict[str, Any]:
@@ -64,13 +67,16 @@ def _candidate(found: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def _popular(tmdb, skip: set[str]) -> list[dict[str, Any]]:
-    """Up to 20 titles popular this week. Extra to the answer, so a TMDB failure only leaves it empty."""
+async def _popular(tmdb, skip: set[str]) -> tuple[list[dict[str, Any]], str]:
+    """Up to 20 titles popular this week, needing no ratings. Extra to the answer, so a TMDB
+    failure leaves the list empty and returns why."""
     try:
         found = await tmdb.trending()
-    except TmdbError:
-        return []
-    return [_candidate(t) for t in found if t["tmdb_id"] is not None and f"{t['media']}:{t['tmdb_id']}" not in skip][:20]
+    except TmdbError as error:
+        reason = "TMDB is not configured." if error.code is Code.DEP_NOT_CONFIGURED else "TMDB did not answer."
+        return [], f"Popular titles are unavailable: {reason}"
+    fresh = [_candidate(t) for t in found if t["tmdb_id"] is not None and f"{t['media']}:{t['tmdb_id']}" not in skip]
+    return fresh[:20], ""
 
 
 def stats(titles: list[dict[str, Any]], today: date) -> dict[str, Any]:
