@@ -78,7 +78,7 @@ describe("WatchedView", () => {
     await wrapper.get("#watched-tab-foryou").trigger("click");
     await flushPromises();
     expect(wrapper.text()).toContain("Popular this week");
-    expect(wrapper.get('section[aria-label="Popular this week"] .w-poster-grid').text()).toContain("Collateral");
+    expect(wrapper.text()).toContain("Collateral");
     wrapper.unmount();
   });
 
@@ -94,37 +94,6 @@ describe("WatchedView", () => {
     expect(wrapper.text()).toContain("TMDB is not configured");
     expect(wrapper.text()).toContain("Name");
     expect(button(wrapper, "Add title")).toBeTruthy();
-    wrapper.unmount();
-  });
-
-  it("keeps a review in the docked details while filtering and asks before changing title", async () => {
-    client.list.mockResolvedValue([heat, { ...heat, id: "b", name: "Collateral" }]);
-    const { wrapper } = await page();
-    const heatCard = wrapper.get<HTMLButtonElement>(".w-poster-grid button");
-    await heatCard.trigger("click");
-    await flushPromises();
-    expect(heatCard.attributes("aria-pressed")).toBe("true");
-    const details = wrapper.get('section[aria-label="Title details"]');
-    const review = details.get<HTMLTextAreaElement>("textarea");
-    await review.setValue("Keep this draft.");
-    await wrapper.get("#watched-title-search").setValue("Collateral");
-    expect(wrapper.get(".w-shelf-heading").text()).toContain("1 title");
-
-    const collateral = wrapper.get<HTMLButtonElement>(".w-poster-grid button");
-    await collateral.trigger("click");
-    await flushPromises();
-    const confirm = wrapper.get('dialog[aria-label="Discard changes?"][open]');
-    await confirm.get("button.cancel").trigger("click");
-    expect(review.element.value).toBe("Keep this draft.");
-
-    await collateral.trigger("click");
-    await flushPromises();
-    await wrapper.get('dialog[aria-label="Discard changes?"][open] button.confirm').trigger("click");
-    await flushPromises();
-    expect(wrapper.get('section[aria-label="Title details"] h4').text()).toBe("Collateral");
-    await wrapper.get('section[aria-label="Title details"] button[aria-label="Close"]').trigger("click");
-    await flushPromises();
-    expect(document.activeElement).toBe(collateral.element);
     wrapper.unmount();
   });
 

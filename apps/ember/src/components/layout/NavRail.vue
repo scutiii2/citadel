@@ -24,9 +24,8 @@ import PopupMenu from "../ui/menus/PopupMenu.vue";
 import { pointBelow, pointFromContext, type MenuPoint } from "../ui/menus/menuPoint";
 import type { MenuItem } from "../ui/menus/menuTypes";
 
-const props = defineProps<{ compact?: boolean }>();
 const { theme, next, cycle } = useTheme();
-const { expanded } = useSidebar(() => !!props.compact);
+const { expanded } = useSidebar();
 const auth = useAuthStore();
 const ticketUnread = ref(0);
 let unreadSeq = 0;
