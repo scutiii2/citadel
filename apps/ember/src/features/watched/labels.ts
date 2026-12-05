@@ -4,10 +4,16 @@ export const STATUS_LABEL: Record<WatchTitle["status"], string> = {
   watchlist: "Watchlist", watching: "Watching", watched: "Watched", dropped: "Dropped",
 };
 export const MEDIA_LABEL: Record<WatchTitle["media"], string> = { movie: "Movie", series: "Series" };
-export const TMDB_ATTRIBUTION = "This product uses the TMDB API but is not endorsed or certified by TMDB.";
+export const TITLE_ATTRIBUTION = "Title data comes from Cinemeta (Stremio), or TMDB when set up. This product uses the TMDB API but is not endorsed or certified by TMDB.";
 
-/** TMDB poster address; the host is fixed, so a stored path cannot point elsewhere. */
-export const posterUrl = (path: string, size = "w342"): string => (path ? `https://image.tmdb.org/t/p/${size}${path}` : "");
+const CINEMETA_POSTERS = "https://images.metahub.space/";
+
+/** Poster address on one of two fixed hosts, so a stored path cannot point elsewhere.
+ * Cinemeta posters are stored whole; TMDB ones as a path. */
+export const posterUrl = (path: string, size = "w342"): string => {
+  if (!path || path.startsWith(CINEMETA_POSTERS)) return path;
+  return `https://image.tmdb.org/t/p/${size}${path}`;
+};
 
 /** Stored ratings are 1-10; people read stars. */
 export const starsText = (rating: number | null): string =>

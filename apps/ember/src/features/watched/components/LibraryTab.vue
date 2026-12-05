@@ -6,7 +6,7 @@ import StateMessage from "../../../components/ui/status/StateMessage.vue";
 import { errorMessage } from "../../../utils/errors";
 import { matchesWords } from "../../../utils/search";
 import type { WatchTitle } from "../api/WatchedClient";
-import { STATUS_LABEL, TMDB_ATTRIBUTION, today } from "../labels";
+import { STATUS_LABEL, TITLE_ATTRIBUTION, today } from "../labels";
 import { useWatchedStore } from "../stores/watched";
 import AddTitle from "./AddTitle.vue";
 import ShareDialog from "./ShareDialog.vue";
@@ -105,7 +105,7 @@ async function markWatched(title: WatchTitle): Promise<void> {
           :aria-busy="marking === title.id" :disabled="!!marking" @click="markWatched(title)">Mark watched</button>
       </li>
     </ul>
-    <p class="w-attribution">{{ TMDB_ATTRIBUTION }}</p>
+    <p class="w-attribution">{{ TITLE_ATTRIBUTION }}</p>
 
     <AddTitle :open="adding" :status="watchlist ? 'watchlist' : undefined" @close="adding = false" @added="added" />
     <ShareDialog v-if="!watchlist" :open="sharing" :filtered-ids="filtering ? shown.map((t) => t.id) : null" @close="sharing = false" />

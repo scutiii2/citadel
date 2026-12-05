@@ -49,15 +49,6 @@ def test_popular_failure_leaves_the_rest():
     assert out["popular"] == [] and out["items"] and "did not answer" in out["note"]
 
 
-def test_no_ratings_and_no_tmdb_says_why():
-    class Unset(FakeTmdb):
-        async def trending(self):
-            raise TmdbError(Code.DEP_NOT_CONFIGURED)
-
-    out = asyncio.run(insights.recommend([], set(), Unset()))
-    assert out["popular"] == [] and "TMDB is not configured" in out["note"]
-
-
 def test_stats():
     out = insights.stats([title("A", 1, 9, log=[{"date": "2026-11-02"}]), title("B", 2, 6)], date(2026, 12, 5))
     assert out["by_status"]["watched"] == 2 and out["average_rating"] == 7.5

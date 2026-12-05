@@ -1,5 +1,7 @@
 """/watch: an account's movies and series, the shares and the TMDB token."""
 
+import httpx
+
 from tests.auth_helpers import identity
 from tests.helpers import login
 
@@ -40,10 +42,14 @@ def test_episodes_and_bad_input(client):
     assert client.get("/watch/stats").json()["total"] == 1
 
 
-def test_without_a_token_tmdb_answers_not_configured(client):
-    for response in (client.get("/watch/search?q=heat"), add(client, tmdb_id=11)):
-        assert response.status_code == 503 and "1001" in response.json()["detail"]
-    assert client.get("/watch/recommendations").status_code == 200
+def test_without_a_token_search_uses_cinemeta_and_tmdb_ids_are_refused(client):
+    row = {"imdb_id": "tt0113277", "type": "movie", "name": "Heat"}
+    client.app.state.cinemeta._client = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _request: httpx.Response(200, json={"metas": [row]})))
+    assert client.get("/watch/search?q=heat").json()[0]["tmdb_id"] == 1_000_113_277
+    refused = add(client, tmdb_id=11)
+    assert refused.status_code == 503 and "1001" in refused.json()["detail"]
+    assert client.get("/watch/recommendations").json()["popular"]
 
 
 def test_the_token_is_write_only(client):

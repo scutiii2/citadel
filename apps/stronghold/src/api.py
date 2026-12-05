@@ -26,6 +26,7 @@ from src.watch.rules import WatchError
 from src.watch.settings import TmdbToken
 from src.watch.shares import WatchShares
 from src.watch.store import WatchStore
+from src.watch.cinemeta import Cinemeta, TitleSource
 from src.watch.tmdb import Tmdb, TmdbError
 from src.places import routes as places_routes
 from src.places.geo import GeoError, Nominatim, Overpass
@@ -169,7 +170,9 @@ def create_app(
         app.state.tmdb_token = TmdbToken(settings.data_dir / "settings.db", app.state.box)
         tmdb_http = httpx.AsyncClient(timeout=6, trust_env=False)
         clients.append(tmdb_http)
-        app.state.tmdb = Tmdb(tmdb_http, app.state.tmdb_token.get)
+        # TMDB with a token, Cinemeta (no login) without one.
+        app.state.cinemeta = Cinemeta(tmdb_http)
+        app.state.tmdb = TitleSource(Tmdb(tmdb_http, app.state.tmdb_token.get), app.state.cinemeta, app.state.tmdb_token.get)
         app.state.places = PlaceStore(app.state.store, PhotoFiles(settings.data_dir / "places"))
         geo_http = httpx.AsyncClient(timeout=6, trust_env=False)
         clients.append(geo_http)
