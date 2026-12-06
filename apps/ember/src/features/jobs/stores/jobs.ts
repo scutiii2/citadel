@@ -27,6 +27,8 @@ export const useJobsStore = defineStore("jobs", () => {
   const summary = ref<JobSummary | null>(null);
   const filters = ref<JobFilters>({});
   const classifying = ref(false);
+  const refreshing = ref(false);
+  const notice = ref("");
   let loads = 0;
   let epoch = 0; // raised by forget(): a change that started before it must not write after it
 
@@ -86,10 +88,41 @@ export const useJobsStore = defineStore("jobs", () => {
       return jobsClient.patchListing(id, { updated_at: job?.updated_at ?? "", employment });
     });
 
-  const refreshAll = () =>
-    change(async () => {
-      for (const search of searches.value.filter((s) => s.enabled)) await jobsClient.runSearch(search.id);
-    });
+  /** Runs every enabled search, reloads, then says what happened: how many new jobs, or each search that
+   * failed (its own error, or the one Stronghold saved on it, such as a missing key or a spent budget). */
+  const refreshAll = async (): Promise<void> => {
+    if (refreshing.value) return;
+    const started = epoch;
+    notice.value = error.value = "";
+    const enabled = searches.value.filter((s) => s.enabled);
+    if (!enabled.length) {
+      notice.value = searches.value.length ? "Every saved search is switched off." : "Add a saved search first.";
+      return;
+    }
+    refreshing.value = true;
+    let found = 0;
+    const problems: string[] = [];
+    try {
+      for (const search of enabled) {
+        try {
+          found += (await jobsClient.runSearch(search.id)).new;
+        } catch (err) {
+          problems.push(`${search.name}: ${errorMessage(err)}`);
+        }
+      }
+      if (started !== epoch) return;
+      await load();
+      if (started !== epoch) return;
+      for (const search of searches.value) {
+        const name = `${search.name}: ${search.last_error}`;
+        if (enabled.some((e) => e.id === search.id) && search.last_error && !problems.includes(name)) problems.push(name);
+      }
+      if (problems.length) error.value = problems.join(" • ");
+      else notice.value = found ? `${found} new job${found === 1 ? "" : "s"} found.` : "No new jobs.";
+    } finally {
+      refreshing.value = false;
+    }
+  };
 
   /** Runs Triage once over the unknown jobs, then reloads, so the labels come from the server. */
   const classifyUnknown = async (): Promise<void> => {
@@ -118,11 +151,19 @@ export const useJobsStore = defineStore("jobs", () => {
     }
   }
 
-  const saveProfile = (body: JobProfile) => change(() => jobsClient.saveProfile(body));
+  /** The saved profile answers with `suggested` skills, so keep that answer instead of reloading it. */
+  async function keepProfile(work: () => Promise<JobProfile>): Promise<JobProfile | undefined> {
+    const saved = await change(work);
+    if (saved) profile.value = saved;
+    return saved;
+  }
 
-  const uploadResume = (file: File) => change(() => jobsClient.uploadResume(file));
+  const saveProfile = (body: Pick<JobProfile, "resume_name" | "resume_text" | "skills">) =>
+    keepProfile(() => jobsClient.saveProfile(body));
 
-  const deleteProfile = () => change(() => jobsClient.deleteProfile());
+  const uploadResume = (file: File) => keepProfile(() => jobsClient.uploadResume(file));
+
+  const deleteProfile = () => change(async () => { await jobsClient.deleteProfile(); profile.value = null; });
 
   const addSearch = (body: Parameters<typeof jobsClient.addSearch>[0]) => change(() => jobsClient.addSearch(body));
 
@@ -144,12 +185,14 @@ export const useJobsStore = defineStore("jobs", () => {
     summary.value = null;
     filters.value = {};
     classifying.value = false;
+    refreshing.value = false;
+    notice.value = "";
   }
 
   watch(() => auth.account?.id, forget, { flush: "sync" });
 
   return {
-    status, error, listings, searches, profile, summary, filters, classifying, loading,
+    status, error, notice, listings, searches, profile, summary, filters, classifying, refreshing, loading,
     load, refreshAll, setState, setEmployment, classifyUnknown, loadProfile,
     saveProfile, uploadResume, deleteProfile, addSearch, patchSearch, deleteSearch, markSeen, forget,
   };

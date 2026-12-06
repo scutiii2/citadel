@@ -101,8 +101,11 @@ describe("JobsView", () => {
     client.profile.mockResolvedValue({ resume_name: "cv.pdf", resume_text: "Python", skills: ["python"], updated_at: "2026-12-05T08:00:00Z", suggested: [] });
     const { wrapper } = await page();
     await flushPromises();
-    await wrapper.get('[aria-label="Resume"]').trigger("click");
-    expect(wrapper.text()).toContain("Resume settings");
+    await wrapper.get('[aria-label="Resume and skills"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Resume and skills");
+    expect((wrapper.get("textarea").element as HTMLTextAreaElement).value).toBe("Python");
+    expect(wrapper.text()).toContain("python ×");
   });
 
   it("opens searches drawer", async () => {
@@ -115,5 +118,24 @@ describe("JobsView", () => {
     const { wrapper } = await page();
     await wrapper.get('[aria-label="Saved searches"]').trigger("click");
     expect(wrapper.text()).toContain("Saved searches");
+  });
+
+  it("lets the user add a saved search, which was impossible before", async () => {
+    client.searches.mockResolvedValue([]);
+    client.addSearch.mockResolvedValue({
+      id: "s9", name: "python developer", query: "python developer", remote: null, types: [], interval_hours: 6,
+      enabled: true, last_run: null, last_error: null, last_new: null, created_at: "2026-12-06T00:00:00Z",
+      updated_at: "2026-12-06T00:00:00Z",
+    });
+    const { wrapper } = await page();
+    await flushPromises();
+    expect(wrapper.text()).toContain("No saved searches yet");
+    await wrapper.get('[aria-label="Saved searches"]').trigger("click");
+    await wrapper.get('input[placeholder="python developer"]').setValue("python developer");
+    await wrapper.get("form.form").trigger("submit");
+    await flushPromises();
+    expect(client.addSearch).toHaveBeenCalledWith({
+      name: "python developer", query: "python developer", remote: null, types: [], interval_hours: 6, enabled: true,
+    });
   });
 });
