@@ -40,8 +40,12 @@
 .w-cover:focus-visible .w-peek { transform: translateY(0); }
 .w-posters button.w-bookmark { opacity: 0; pointer-events: none; background: var(--bg); color: var(--text); transition: opacity .15s ease; }
 .w-posters .selectable-card:has(:focus-visible) .w-bookmark { opacity: 1; pointer-events: auto; }
-.w-posters button.w-bookmarked { color: var(--accent); cursor: default; }
+.w-card-actions { display: flex; flex-direction: column; gap: 4px; }
+.w-posters button.w-bookmarked { color: var(--accent); }
 .w-bookmarked svg { fill: currentColor; }
+@media (hover: none) {
+  .w-posters .w-bookmark { opacity: 1; pointer-events: auto; }
+}
 @media (hover: hover) {
   .w-cover:hover .w-peek { transform: translateY(0); }
   .w-posters .selectable-card:hover .w-bookmark { opacity: 1; pointer-events: auto; }
