@@ -5,24 +5,21 @@ from __future__ import annotations
 import asyncio
 import math
 import time
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 
 from src.citadel_auth.failure import Code
 
 BASE = "https://nominatim.openstreetmap.org"
-RADIUS_M = 800
-MAX_LANDMARKS = 30
-_MAX_SIGHTS = 15
-# Nominatim lists one kind per request. Food and sights alternate, so a cut-short lookup still has both.
-_KINDS = ("[restaurant]", "[attraction]", "[cafe]", "[museum]", "[fast_food]", "[monument]", "[bar]")
-# Portcullis gives up at 30 seconds and one request may take 6, so no new one starts after this.
-_NEARBY_BUDGET = 20.0
+RADIUS_M = 2000
+# One request per kind, so Ember can show each kind as soon as it arrives.
+Kind = Literal["restaurant", "attraction", "cafe", "museum", "fast_food", "monument", "bar"]
 _AGENT = {"User-Agent": "Citadel-Places"}
 _TTL = 86400
 _CACHE = 500
-_MAX_WAIT = 5.0
+# A lookup of seven kinds queues seven requests, one per second.
+_MAX_WAIT = 10.0
 
 
 class GeoError(Exception):
@@ -109,34 +106,13 @@ class Nominatim:
     async def reverse(self, lat: float, lon: float) -> dict[str, Any] | None:
         return _hit(await self._get("/reverse", lat=f"{lat:.6f}", lon=f"{lon:.6f}", zoom="18"))
 
-    async def nearby(self, lat: float, lon: float) -> list[dict[str, Any]]:
-        """Named sights, then food and drink, about RADIUS_M around, nearest first in each group.
-
-        A failure after something was found returns what there is.
-        """
+    async def nearby(self, lat: float, lon: float, kind: Kind) -> list[dict[str, Any]]:
+        """Named places of one kind within about RADIUS_M, nearest first."""
         # About 100 metres: enough to find landmarks, and no exact position leaves the server.
         lat, lon = round(lat, 3), round(lon, 3)
         north = RADIUS_M / 111_320
         east = north / max(math.cos(math.radians(lat)), 0.01)
         box = f"{lon - east:.5f},{lat + north:.5f},{lon + east:.5f},{lat - north:.5f}"
-        found: dict[str, dict[str, Any]] = {}
-        deadline = time.monotonic() + _NEARBY_BUDGET
-        for kind in _KINDS:
-            if time.monotonic() > deadline:
-                break
-            try:
-                body = await self._get("/search", q=kind, viewbox=box, bounded="1", limit="40")
-            except GeoError:
-                if not found:
-                    raise
-                break
-            for item in body if isinstance(body, list) else []:
-                hit = _hit(item)
-                if hit and item.get("name"):
-                    found[hit["osm_ref"]] = hit
-        ordered = sorted(found.values(), key=lambda h: _metres(lat, lon, h))
-        sights = [h for h in ordered if h["category"] == "attraction"]
-        food = [h for h in ordered if h["category"] != "attraction"]
-        # Neither group may crowd the other out of the list.
-        first = max(_MAX_SIGHTS, MAX_LANDMARKS - len(food))
-        return (sights[:first] + food)[:MAX_LANDMARKS]
+        body = await self._get("/search", q=f"[{kind}]", viewbox=box, bounded="1", limit="40")
+        named = (_hit(item) for item in body if isinstance(item, dict) and item.get("name")) if isinstance(body, list) else ()
+        return sorted((hit for hit in named if hit), key=lambda h: _metres(lat, lon, h))

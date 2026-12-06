@@ -27,7 +27,7 @@ describe("MapTab", () => {
     const wrapper = page();
     await flushPromises();
     expect(focus).toHaveBeenCalledWith(14.5, 121, 16);
-    expect(client.nearby).toHaveBeenCalledWith(14.5, 121);
+    expect(client.nearby).toHaveBeenCalledWith(14.5, 121, "restaurant");
     await wrapper.get('[aria-label="Add Fort"]').trigger("click");
     expect(wrapper.emitted("add")![0]![0]).toMatchObject({ name: "Fort", osm_ref: "way/2", address });
     expect(wrapper.text()).toContain("12 Wall Street, Ermita");
@@ -84,7 +84,25 @@ describe("MapTab", () => {
     await flushPromises();
     await wrapper.get('[aria-label="Landmarks around Ramen Ya"]').trigger("click");
     expect(focus).toHaveBeenCalledWith(14.6, 121.1, 16);
-    expect(client.nearby).toHaveBeenCalledWith(14.6, 121.1);
+    expect(client.nearby).toHaveBeenCalledWith(14.6, 121.1, "restaurant");
+  });
+
+  it("shows each kind as soon as it arrives", async () => {
+    secure(true);
+    position.mockImplementation((found) => found({ coords: { latitude: 14.5, longitude: 121 } }));
+    const hit = (osm_ref: string, category: string) => ({ name: osm_ref, address: "", lat: 14.5, lon: 121, osm_ref, category, saved_id: null });
+    let finishCafes: (hits: Awaited<ReturnType<typeof placesClient.nearby>>) => void = () => undefined;
+    client.nearby.mockImplementation((_lat, _lon, kind) => kind === "cafe"
+      ? new Promise((resolve) => { finishCafes = resolve; })
+      : Promise.resolve(kind === "museum" ? [hit("Museum", "attraction")] : []));
+    const wrapper = page();
+    await flushPromises();
+    expect(wrapper.text()).toContain("Museum");
+    expect(wrapper.text()).toContain("Looking around");
+    finishCafes([hit("Cafe", "cafe")]);
+    await flushPromises();
+    expect(wrapper.text()).toContain("Cafe");
+    expect(wrapper.text()).not.toContain("Looking around");
   });
 
   it("explains an insecure address and asks for nothing", async () => {

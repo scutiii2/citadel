@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Res
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from src.places import rules
+from src.places.geo import Kind
 from src.requester import Requester, current_requester
 
 router = APIRouter(prefix="/places", tags=["places"])
@@ -99,11 +100,11 @@ async def search(request: Request, q: str = Query(min_length=2, max_length=200),
 
 
 @router.get("/nearby")
-async def nearby(request: Request, lat: float = Query(ge=-90, le=90), lon: float = Query(ge=-180, le=180),
+async def nearby(request: Request, kind: Kind, lat: float = Query(ge=-90, le=90), lon: float = Query(ge=-180, le=180),
                  who: Requester = Depends(current_requester)) -> list[dict]:
     state = _state(request)
     saved = {p["osm_ref"]: p["id"] for p in await state.places.list(who.uid) if p["osm_ref"]}
-    return [{**hit, "saved_id": saved.get(hit["osm_ref"])} for hit in await state.geo.nearby(lat, lon)]
+    return [{**hit, "saved_id": saved.get(hit["osm_ref"])} for hit in await state.geo.nearby(lat, lon, kind)]
 
 
 @router.get("/reverse")

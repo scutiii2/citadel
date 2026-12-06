@@ -1,3 +1,4 @@
+import type { LandmarkKind } from "../nearby";
 import { apiRequest } from "../../../api/http";
 
 /** One saved place: stored fields minus key and owner. Stars are 1-10 integers; null means unrated. */
@@ -120,8 +121,9 @@ export const placesClient = {
   /** Nominatim search for places. GET /api/places/search?q= */
   search: async (q: string) => apiRequest<Hit[]>("GET", `/api/places/search?q=${encodeURIComponent(q)}`),
 
-  /** Landmarks around a point, sights first. The position is rounded to about 100 m before it leaves. GET /api/places/nearby?lat=&lon= */
-  nearby: (lat: number, lon: number) => apiRequest<Hit[]>("GET", `/api/places/nearby?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}`),
+  /** Named places of one kind within 2 km, nearest first. The position is rounded to about 100 m before it leaves. GET /api/places/nearby?lat=&lon=&kind= */
+  nearby: (lat: number, lon: number, kind: LandmarkKind) =>
+    apiRequest<Hit[]>("GET", `/api/places/nearby?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}&kind=${kind}`),
 
   /** Name and address for a dropped pin. GET /api/places/reverse?lat=&lon= */
   reverse: (lat: number, lon: number) => apiRequest<Hit | null>("GET", `/api/places/reverse?lat=${lat.toFixed(6)}&lon=${lon.toFixed(6)}`),
