@@ -206,6 +206,14 @@ async def recommendations(request: Request, who: Requester = Depends(current_req
     return await insights.recommend(await state.watch.all(who.uid), await state.watch.hidden(who.uid), state.tmdb)
 
 
+@router.get("/recommendations/more")
+async def more_recommendations(request: Request, shelf: insights.DiscoveryShelf,
+                               page: int = Query(default=1, ge=1, le=insights.MAX_DISCOVERY_PAGE),
+                               who: Requester = Depends(current_requester)) -> dict:
+    state = _state(request)
+    return await insights.more(await state.watch.all(who.uid), await state.watch.hidden(who.uid), state.tmdb, shelf, page)
+
+
 @router.get("/catalog/series/{catalog_id}/latest-season")
 async def latest_season(request: Request, catalog_id: int = Path(ge=1), _: Requester = Depends(current_requester)) -> dict | None:
     seasons = await _state(request).tmdb.seasons(catalog_id)

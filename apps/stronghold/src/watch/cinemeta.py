@@ -44,6 +44,12 @@ class Cinemeta:
         """Movies and series that are popular now."""
         return await self._both(lambda kind: f"{CATALOGS}/{kind}/top.json", 3600, 40)
 
+    async def discovery_page(self, page: int) -> tuple[list[dict[str, Any]], bool]:
+        # Include candidates beyond the initial shelf's twenty slots, even if its exclusions differed.
+        end = 20 + page * 40
+        rows = await self._both(lambda kind: f"{CATALOGS}/{kind}/top.json", 3600, end + 1)
+        return rows[end - 40:end], len(rows) > end
+
     async def details(self, media: str, tmdb_id: int) -> dict[str, Any]:
         found = (await self._meta(media, tmdb_id))["title"]
         return {**found, "tmdb_id": tmdb_id, "media": media}
@@ -61,12 +67,18 @@ class Cinemeta:
 
     async def recommendations(self, media: str, tmdb_id: int) -> list[dict[str, Any]]:
         """Cinemeta has no "similar titles", so these are the popular titles of the seed's first genre."""
+        rows, _ = await self.recommendation_page(media, tmdb_id, 1)
+        return rows
+
+    async def recommendation_page(self, media: str, tmdb_id: int, page: int) -> tuple[list[dict[str, Any]], bool]:
         genres = (await self._meta(media, tmdb_id))["title"]["genres"]
         if not genres:
-            return []
+            return [], False
         url = f"{CATALOGS}/{_KIND[media]}/top/genre={quote(genres[0], safe='')}.json"
         found = await self._get(url, 86400, _titles)
-        return [t for t in found if t["tmdb_id"] != tmdb_id][:20]
+        rows = [t for t in found if t["tmdb_id"] != tmdb_id]
+        end = page * 20
+        return rows[end - 20:end], len(rows) > end
 
     async def _both(self, url: Callable[[str], str], ttl: float, limit: int) -> list[dict[str, Any]]:
         """Movies and series asked at once and interleaved, so neither crowds out the other."""
@@ -125,6 +137,9 @@ class TitleSource:
     async def trending(self) -> list[dict[str, Any]]:
         return await self._current().trending()
 
+    async def discovery_page(self, page: int) -> tuple[list[dict[str, Any]], bool]:
+        return await self._current().discovery_page(page)
+
     async def details(self, media: str, tmdb_id: int) -> dict[str, Any]:
         return await self._owner(tmdb_id).details(media, tmdb_id)
 
@@ -136,6 +151,9 @@ class TitleSource:
 
     async def recommendations(self, media: str, tmdb_id: int) -> list[dict[str, Any]]:
         return await self._owner(tmdb_id).recommendations(media, tmdb_id)
+
+    async def recommendation_page(self, media: str, tmdb_id: int, page: int) -> tuple[list[dict[str, Any]], bool]:
+        return await self._owner(tmdb_id).recommendation_page(media, tmdb_id, page)
 
     async def check(self) -> bool:
         """Whether TMDB accepts the saved token."""

@@ -12,7 +12,7 @@ vi.mock("./api/WatchedClient", () => ({
   watchedClient: {
     list: vi.fn(), add: vi.fn(), save: vi.fn(), delete: vi.fn(),
     rateEpisode: vi.fn(), deleteEpisode: vi.fn(), logWatch: vi.fn(), deleteLog: vi.fn(),
-    search: vi.fn(), seasons: vi.fn(), episodes: vi.fn(), recommendations: vi.fn(), hide: vi.fn(), stats: vi.fn(),
+    search: vi.fn(), seasons: vi.fn(), episodes: vi.fn(), recommendations: vi.fn(), moreRecommendations: vi.fn(), hide: vi.fn(), stats: vi.fn(),
     shares: vi.fn(), share: vi.fn(), createShare: vi.fn(), deleteShare: vi.fn(),
     playlists: vi.fn(), createPlaylist: vi.fn(), removePlaylist: vi.fn(), setPlaylistTitle: vi.fn(), latestSeason: vi.fn(),
   },
@@ -95,6 +95,39 @@ describe("WatchedView", () => {
     await wrapper.get('[aria-label="Collapse For you"]').trigger("click");
     expect(wrapper.get('section[aria-label="Suggestions"]').text()).toContain("Thief");
     expect(wrapper.get('section[aria-label="Suggestions"]').text()).not.toContain("Collateral");
+    wrapper.unmount();
+  });
+
+  it("appends more unique titles to the focused shelf, retaining its page after an error", async () => {
+    const movie = { media: "movie" as const, tmdb_id: 5, name: "Collateral", year: 2004, genres: [], overview: "", poster_path: "", score: 7, because: [] };
+    const popular = { ...movie, tmdb_id: 7, name: "Thief" };
+    client.recommendations.mockResolvedValue({ items: [movie], popular: [popular], watchlist: [], note: "" });
+    client.moreRecommendations
+      .mockRejectedValueOnce(new Error("Try again soon"))
+      .mockResolvedValueOnce({ items: [movie, popular, { ...movie, tmdb_id: 8, name: "New pick" }], next_page: 2 })
+      .mockResolvedValueOnce({ items: [], next_page: null });
+    const { wrapper } = await page();
+    expect(wrapper.find(".w-discovery-tools").exists()).toBe(false);
+    await wrapper.get('[aria-label="View more For you"]').trigger("click");
+    const findMore = button(wrapper, "Search for more");
+    await findMore.trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Try again soon");
+    await findMore.trigger("click");
+    await flushPromises();
+    const forYou = wrapper.get('section[aria-label="For you"]');
+    expect(forYou.findAll(".w-cover").map(card => card.attributes("aria-label"))).toEqual(["Collateral", "New pick"]);
+    expect(client.moreRecommendations.mock.calls).toEqual([["for-you", 1], ["for-you", 1]]);
+    await findMore.trigger("click");
+    await flushPromises();
+    expect(client.moreRecommendations).toHaveBeenLastCalledWith("for-you", 2);
+    expect(findMore.attributes()).toHaveProperty("disabled");
+    await wrapper.get('[aria-label="Collapse For you"]').trigger("click");
+    await wrapper.get('[aria-label="View more Suggestions"]').trigger("click");
+    client.moreRecommendations.mockResolvedValueOnce({ items: [], next_page: null });
+    await button(wrapper, "Search for more").trigger("click");
+    await flushPromises();
+    expect(client.moreRecommendations).toHaveBeenLastCalledWith("suggestions", 1);
     wrapper.unmount();
   });
 

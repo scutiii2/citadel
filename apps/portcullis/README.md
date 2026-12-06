@@ -295,6 +295,7 @@ never grants; the MCP client's session `DELETE` has no body at all.)
 | `PUT` | `/api/watch/playlists/{id}/titles/{title_id}` | `chat.use` | Set membership with `{included}` and return the updated playlist. |
 | `DELETE` | `/api/watch/playlists/{id}` | `chat.use` | Remove a custom playlist while keeping its titles. |
 | `GET` | `/api/watch/catalog/series/{catalog_id}/latest-season` | `chat.use` | Latest numbered season and episode count, or `null` when no numbered seasons are available. |
+| `GET` | `/api/watch/recommendations/more?shelf=…&page=…` | `chat.use` | Another batch for `for-you` or `suggestions`, with `next_page` set to `null` when exhausted. |
 | `POST` | `/api/auth/login` | - | `{username, password}` -> the account; sets the session cookie. `401` with one generic message on any failure; `429` + `Retry-After` after too many failures (`security.rate_limit`). |
 | `POST` | `/api/auth/logout` | cookie | `204`; deletes the session server-side and clears the cookie. |
 | `GET` | `/api/auth/me` | cookie | `{id, username, email, email_verified, prompt_suggestions, roles, permissions}` or `401`. |

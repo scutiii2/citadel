@@ -28,7 +28,7 @@
 .w-shelf-count { margin-inline-start: auto; color: var(--muted); white-space: nowrap; font-size: .84rem; font-variant-numeric: tabular-nums; }
 .w-shelf-header .w-shelf-link { flex-shrink: 0; color: var(--accent); white-space: nowrap; }
 .w-shelf-header .w-shelf-link:hover { color: var(--accent); background: transparent; text-decoration: underline; }
-.w-playlist-tools { margin-bottom: 8px; }
+.w-playlist-tools, .w-discovery-tools { margin-bottom: 8px; }
 .w-posters { --w-cover-width: clamp(128px, 15vw, 156px); display: grid; grid-template-columns: repeat(auto-fill, var(--w-cover-width)); align-items: start; gap: 20px 14px; margin: 0; padding: 4px 4px 8px; list-style: none; }
 .w-posters.w-rail { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: var(--w-cover-width); overflow-x: auto; overflow-y: hidden; }
 .w-posters .w-cover { position: relative; display: block; min-height: 0; padding: 0; aspect-ratio: 2 / 3; overflow: clip; }

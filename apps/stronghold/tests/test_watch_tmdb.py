@@ -105,6 +105,24 @@ def test_check_false_on_401():
     assert ok is False
 
 
+def test_extra_catalog_pages_keep_media_and_pagination():
+    def handler(request):
+        path = request.url.path
+        if "genre" in path:
+            return httpx.Response(200, json=GENRES)
+        assert request.url.params["page"] == "2"
+        if path.endswith("/recommendations"):
+            return httpx.Response(200, json={"total_pages": 2, "results": [{"id": 10, "name": "Series"}]})
+        assert request.url.params["sort_by"] == "popularity.desc"
+        return httpx.Response(200, json={"total_pages": 3, "results": [{"id": 11, "name": "Popular"}]})
+
+    tmdb = Tmdb(client(handler), lambda: "token")
+    personal, more = asyncio.run(tmdb.recommendation_page("series", 1, 2))
+    assert [item["media"] for item in personal] == ["series"] and not more
+    popular, more = asyncio.run(tmdb.discovery_page(2))
+    assert [item["media"] for item in popular] == ["movie", "series"] and more
+
+
 def test_no_redirects():
     """TMDB client must not follow redirects."""
     def handler(request):

@@ -61,6 +61,16 @@ def test_playlist_membership_and_catalog_keep_requester(client: TestClient, serv
     assert served.requests[-1].url.path == "/watch/catalog/series/11/latest-season"
 
 
+def test_more_watch_recommendations_forward_shelf_and_page(client: TestClient, served) -> None:
+    as_admin(client)
+    response = client.get("/api/watch/recommendations/more", params={"shelf": "suggestions", "page": 2})
+    assert response.status_code == 200
+    call = served.requests[-1]
+    assert call.url.path == "/watch/recommendations/more"
+    assert dict(call.url.params) == {"shelf": "suggestions", "page": "2"}
+    assert requester(call)["sub"] == uids(client)["root"]
+
+
 def test_title_route_reaches_stronghold(client: TestClient, served) -> None:
     as_admin(client)
     uid = uids(client)["root"]

@@ -49,6 +49,27 @@ def test_popular_failure_leaves_the_rest():
     assert out["popular"] == [] and out["items"] and "did not answer" in out["note"]
 
 
+def test_extra_batches_use_the_right_sources_and_exclusions():
+    class Paged(FakeTmdb):
+        async def discovery_page(self, page):
+            assert page == 2
+            trending = await self.trending()
+            return [*trending, trending[-1]], False
+
+        async def recommendation_page(self, media, tmdb_id, page):
+            assert page == 3
+            return await self.recommendations(media, tmdb_id), True
+
+    library = [title("A", 1, 9), title("Seen", 2, 8)]
+    suggestions = asyncio.run(insights.more(library, {"movie:102"}, Paged(), "suggestions", 2))
+    assert [item["name"] for item in suggestions["items"]] == ["Both", "Hot"]
+    assert suggestions["next_page"] is None
+    personal = asyncio.run(insights.more(library, {"movie:102"}, Paged(), "for-you", 2))
+    assert [item["name"] for item in personal["items"]] == ["Both", "One"]
+    assert personal["next_page"] == 3
+    assert asyncio.run(insights.more([], set(), Paged(), "for-you", 1)) == {"items": [], "next_page": None}
+
+
 def test_stats():
     out = insights.stats([title("A", 1, 9, log=[{"date": "2026-11-02"}]), title("B", 2, 6)], date(2026, 12, 5))
     assert out["by_status"]["watched"] == 2 and out["average_rating"] == 7.5

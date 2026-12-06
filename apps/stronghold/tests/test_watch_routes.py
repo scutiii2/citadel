@@ -85,6 +85,20 @@ def test_catalog_latest_season_excludes_specials(client, monkeypatch):
     assert client.get("/watch/catalog/series/11/latest-season").json() == {"season": 2, "episode_count": 8}
 
 
+def test_more_recommendations_validates_and_forwards_page(client, monkeypatch):
+    async def discover(page):
+        assert page == 2
+        return [{"name": "More", "media": "movie", "tmdb_id": 42}], True
+
+    monkeypatch.setattr(client.app.state.tmdb, "discovery_page", discover)
+    result = client.get("/watch/recommendations/more", params={"shelf": "suggestions", "page": 2})
+    assert result.status_code == 200
+    assert result.json()["items"][0]["name"] == "More"
+    assert result.json()["next_page"] == 3
+    assert client.get("/watch/recommendations/more?shelf=library").status_code == 422
+    assert client.get("/watch/recommendations/more?shelf=suggestions&page=0").status_code == 422
+
+
 def test_without_a_token_search_uses_cinemeta_and_tmdb_ids_are_refused(client):
     row = {"imdb_id": "tt0113277", "type": "movie", "name": "Heat"}
     client.app.state.cinemeta._client = httpx.AsyncClient(

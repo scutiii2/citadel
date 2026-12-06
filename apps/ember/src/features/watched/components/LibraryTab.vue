@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { ActionMessage, ConfirmModal, PageLayout, PanelHelp, RecordDrawer, SelectableCard } from "@citadel/ui";
 import "@citadel/ui/infoPage.css";
-import { computed, nextTick, onMounted, onScopeDispose, ref } from "vue";
+import { computed, nextTick, onMounted, onScopeDispose, reactive, ref } from "vue";
 import { useRoute } from "vue-router";
 import SearchField from "../../../components/ui/lists/SearchField.vue";
 import StateMessage from "../../../components/ui/status/StateMessage.vue";
 import { errorMessage } from "../../../utils/errors";
 import { matchesWords } from "../../../utils/search";
-import { watchedClient, type Recommendation, type WatchPlaylist, type WatchSeason, type WatchTitle } from "../api/WatchedClient";
+import { watchedClient, type DiscoveryShelf, type Recommendation, type WatchPlaylist, type WatchSeason, type WatchTitle } from "../api/WatchedClient";
 import { MEDIA_LABEL, TITLE_ATTRIBUTION } from "../labels";
 import { useWatchedStore } from "../stores/watched";
 import AddTitle from "./AddTitle.vue";
@@ -18,7 +18,7 @@ import TitleCard from "./TitleCard.vue";
 import TitleDrawer from "./TitleDrawer.vue";
 
 type Item = WatchTitle | Recommendation;
-type ShelfId = "continue" | "for-you" | "suggestions" | "playlists";
+type ShelfId = "continue" | DiscoveryShelf | "playlists";
 const formats = [{ value: "movie", label: "Films" }, { value: "series", label: "Series" }] as const;
 const store = useWatchedStore();
 const route = useRoute();
@@ -44,6 +44,11 @@ const suggestions = ref<Recommendation[]>([]);
 const recommendationNote = ref("");
 const recLoading = ref(true);
 const recError = ref("");
+type DiscoveryProgress = { page: number | null; pending: boolean; message: string; error: string };
+const discovery = reactive<Record<DiscoveryShelf, DiscoveryProgress>>({
+  "for-you": { page: 1, pending: false, message: "", error: "" },
+  suggestions: { page: 1, pending: false, message: "", error: "" },
+});
 const custom = ref<WatchPlaylist[]>([]);
 const listsLoading = ref(true);
 const listsError = ref("");
@@ -53,6 +58,7 @@ let active = true;
 onScopeDispose(() => { active = false; });
 
 const key = (item: Item) => "id" in item ? item.id : item.media + ":" + item.tmdb_id;
+const isDiscoveryShelf = (id: ShelfId): id is DiscoveryShelf => id === "for-you" || id === "suggestions";
 const queued = (title: WatchTitle) => title.watch_next ?? title.status === "watchlist";
 const match = (title: Item) => (!selectedFormats.value.length || selectedFormats.value.includes(title.media)) &&
   matchesWords(query.value, title.name, title.genres.join(" "), "review" in title ? title.review : "");
@@ -104,6 +110,35 @@ async function loadRecommendations() {
     recError.value = errorMessage(err);
   } finally {
     recLoading.value = false;
+  }
+}
+
+async function searchMore(shelf: DiscoveryShelf) {
+  const progress = discovery[shelf];
+  if (progress.page === null || progress.pending) return;
+  progress.pending = true;
+  progress.message = progress.error = "";
+  try {
+    const batch = await watchedClient.moreRecommendations(shelf, progress.page);
+    if (!active) return;
+    const seen = new Set([...personalized.value.map(key), ...suggestions.value.map(key), ...catalog.value.keys()]);
+    const fresh = batch.items.filter(item => {
+      const id = key(item);
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+    const target = shelf === "for-you" ? personalized : suggestions;
+    target.value.push(...fresh);
+    progress.page = batch.next_page;
+    const visible = fresh.filter(match).length;
+    const added = visible ? `Added ${count(visible)}.` : "";
+    progress.message = progress.page === null ? [added, "No more titles available."].filter(Boolean).join(" ")
+      : added || "No new matches in this batch.";
+  } catch (err) {
+    progress.error = errorMessage(err);
+  } finally {
+    progress.pending = false;
   }
 }
 
@@ -303,6 +338,15 @@ function deletePlaylist() {
         </button>
       </header>
 
+      <div v-if="expanded === shelf.id && isDiscoveryShelf(shelf.id) && !recLoading && !recError" class="w-row w-discovery-tools">
+        <button class="pill-btn ghost" type="button" :aria-busy="discovery[shelf.id].pending"
+          :disabled="discovery[shelf.id].pending || discovery[shelf.id].page === null" @click="searchMore(shelf.id)">
+          Search for more
+        </button>
+        <p v-if="discovery[shelf.id].message" class="w-muted" role="status">{{ discovery[shelf.id].message }}</p>
+        <ActionMessage v-if="discovery[shelf.id].error" kind="error" :text="discovery[shelf.id].error" />
+      </div>
+
       <template v-if="shelf.id === 'playlists'">
         <div v-if="expanded === 'playlists'" class="w-row w-playlist-tools">
           <template v-if="currentPlaylist">
@@ -331,8 +375,8 @@ function deletePlaylist() {
         <StateMessage v-if="listsLoading" kind="loading">Loading playlists…</StateMessage>
       </template>
       <template v-else>
-        <StateMessage v-if="(shelf.id === 'for-you' || shelf.id === 'suggestions') && recLoading" kind="loading">Loading recommendations…</StateMessage>
-        <StateMessage v-else-if="(shelf.id === 'for-you' || shelf.id === 'suggestions') && recError" kind="error"
+        <StateMessage v-if="isDiscoveryShelf(shelf.id) && recLoading" kind="loading">Loading recommendations…</StateMessage>
+        <StateMessage v-else-if="isDiscoveryShelf(shelf.id) && recError" kind="error"
           @retry="loadRecommendations">{{ recError }}</StateMessage>
         <StateMessage v-else-if="shelf.id === 'continue' && (store.status === 'idle' || store.status === 'loading')" kind="loading">Loading titles…</StateMessage>
         <ul v-else-if="shelf.items.length" class="w-posters" :class="{ 'w-rail': !expanded }"

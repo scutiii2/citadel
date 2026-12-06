@@ -41,6 +41,26 @@ def test_search_and_popular_mix_both_kinds_and_build_posters():
     assert len(asyncio.run(source().trending())) == 2
 
 
+def test_extra_cinemeta_titles_continue_through_the_cached_catalog():
+    def handler(request):
+        if "/catalog/" not in request.url.path:
+            return answer(request)
+        kind = "series" if "/series/" in request.url.path else "movie"
+        start = 2_000_000 if kind == "series" else 1_000_000
+        return httpx.Response(200, json={"metas": [
+            {"imdb_id": f"tt{start + index}", "type": kind, "name": f"{kind} {index}"} for index in range(35)
+        ]})
+
+    catalog = Cinemeta(httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    first, has_more = asyncio.run(catalog.discovery_page(1))
+    assert [item["name"] for item in first[:2]] == ["movie 10", "series 10"]
+    assert len(first) == 40 and has_more
+    last, has_more = asyncio.run(catalog.discovery_page(2))
+    assert len(last) == 10 and not has_more
+    similar, has_more = asyncio.run(catalog.recommendation_page("series", SHOW, 2))
+    assert [item["name"] for item in similar[:1]] == ["series 20"] and not has_more
+
+
 def test_series_details_follow_one_strem_redirect():
     one = source()
     assert [s["name"] for s in asyncio.run(one.seasons(SHOW))] == ["Specials", "Season 1"]
