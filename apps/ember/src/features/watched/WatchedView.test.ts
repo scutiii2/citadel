@@ -137,6 +137,24 @@ describe("WatchedView", () => {
     wrapper.unmount();
   });
 
+  it("puts Favorites and playlist buttons on every card and finishes the rating before favoriting a suggestion", async () => {
+    const movie = { media: "movie" as const, tmdb_id: 5, name: "Collateral", year: 2004, genres: [], overview: "", poster_path: "", score: 7, because: [] };
+    client.recommendations.mockResolvedValue({ items: [movie], watchlist: [], note: "", popular: [] });
+    const { wrapper } = await page("/watched?tab=foryou");
+    expect(wrapper.find('[aria-label="Add Collateral to a playlist"]').exists()).toBe(true);
+    const created = { ...heat, id: "b", name: movie.name, tmdb_id: 5, rating: null, effective_rating: null, status: "watchlist" as const };
+    const kept = { ...created, watch_next: false };
+    client.add.mockResolvedValue(created);
+    client.save.mockResolvedValue(kept);
+    client.list.mockResolvedValue([heat, kept]);
+    await wrapper.get('[aria-label="Add Collateral to Favorites"]').trigger("click");
+    await flushPromises();
+    expect(client.save).toHaveBeenCalledWith("b", expect.objectContaining({ watch_next: false }));
+    expect(client.save).not.toHaveBeenCalledWith("b", expect.objectContaining({ favorite: true }));
+    expect(wrapper.get("#watched-favorite-help").text()).toContain("rating");
+    wrapper.unmount();
+  });
+
   it("creates a private playlist through the toolbar and favorites a title only once its rating is complete", async () => {
     client.createPlaylist.mockResolvedValue({ id: "weekend", name: "Weekend", title_ids: [] });
     const { wrapper } = await page();

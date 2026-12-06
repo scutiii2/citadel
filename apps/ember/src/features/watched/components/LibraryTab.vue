@@ -92,8 +92,8 @@ const shelves = computed<{ id: ShelfId; name: string; items: Item[] }[]>(() => [
 ]);
 const count = (size: number, noun = "title") => size + " " + noun + (size === 1 ? "" : "s");
 const isRecommendation = (item: Item): item is Recommendation => !("id" in item);
-const isQueued = (item: Recommendation) => {
-  const title = catalog.value.get(key(item));
+const isQueued = (item: Item) => {
+  const title = libraryTitle(item);
   return !!title && queued(title);
 };
 
@@ -222,20 +222,57 @@ async function saveMembership(title: WatchTitle, fields: { favorite?: boolean; w
     throw new Error(store.error || "Playlist change could not be saved.");
 }
 
-/** Adds a suggestion to Watch Next, or takes it off again when it is already there. The title stays in the library. */
-function bookmark(item: Recommendation) {
+const libraryTitle = (item: Item) => "id" in item ? item : catalog.value.get(key(item));
+
+/** The library title for a card; a suggestion is added first, kept off Watch Next. */
+async function ensureTitle(item: Item): Promise<WatchTitle> {
+  const known = libraryTitle(item);
+  if (known) return known;
+  const added = await store.add({ media: item.media, tmdb_id: item.tmdb_id ?? undefined, status: "watchlist" });
+  if (!added) throw new Error(store.error || "Title could not be added.");
+  await saveMembership(added, { watch_next: false });
+  return libraryById.value.get(added.id) ?? added;
+}
+
+/** Adds to Watch Next, or takes it off again when it is already there. The title stays in the library. */
+function bookmark(item: Item) {
   void act(key(item), async () => {
-    let title = catalog.value.get(key(item));
-    if (isQueued(item)) {
-      if (title && queued(title)) await saveMembership(title, { watch_next: false });
+    const title = libraryTitle(item);
+    if (title && queued(title)) {
+      await saveMembership(title, { watch_next: false });
       announcement.value = "Removed " + item.name + " from Watch Next.";
       return;
     }
-    if (!title) title = await store.add({ media: item.media, tmdb_id: item.tmdb_id, status: "watchlist" });
+    const added = title ?? await store.add({ media: item.media, tmdb_id: item.tmdb_id ?? undefined, status: "watchlist" });
     if (!active) return;
-    if (!title) throw new Error(store.error || "Title could not be added.");
-    if (!queued(title)) await saveMembership(title, { watch_next: true });
+    if (!added) throw new Error(store.error || "Title could not be added.");
+    if (!queued(added)) await saveMembership(added, { watch_next: true });
     announcement.value = "Added " + item.name + " to Watch Next.";
+  });
+}
+
+/** Favorites: toggles at once when the rating is complete, otherwise opens the title to finish it. */
+function favorite(item: Item) {
+  const title = libraryTitle(item);
+  if (title && (title.favorite || rated(title))) return toggleFavorite(title);
+  void act(key(item), async () => {
+    const target = await ensureTitle(item);
+    if (!active) return;
+    recommendation.value = undefined;
+    titleId.value = target.id;
+    await nextTick(); // opening a title resets these, so they are set after it
+    favoritePending.value = true;
+  });
+}
+
+function pickPlaylist(item: Item) {
+  void act(key(item), async () => {
+    const target = await ensureTitle(item);
+    if (!active) return;
+    recommendation.value = undefined;
+    titleId.value = target.id;
+    await nextTick();
+    choosingPlaylist.value = true;
   });
 }
 
@@ -419,13 +456,25 @@ function deletePlaylist() {
           <li v-for="item in shelf.items" :key="key(item)">
             <TitleCard :title="item" :latest="item.tmdb_id ? seasons.get(item.tmdb_id) : undefined"
               @open="openTitle(item)" @preview="loadSeason(item)">
-              <template v-if="isRecommendation(item)" #actions>
-                <button class="admin-icon w-bookmark" :class="{ 'w-bookmarked': isQueued(item) }" type="button" :aria-busy="busy === key(item)"
-                  :aria-disabled="!!busy"
-                  :aria-label="isQueued(item) ? 'Remove ' + item.name + ' from Watch Next' : 'Add ' + item.name + ' to Watch Next'"
-                  :title="isQueued(item) ? 'In Watch Next, press to remove' : 'Add to Watch Next'" @click="bookmark(item)">
-                  <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v15l-6-4-6 4z" /></svg>
-                </button>
+              <template #actions>
+                <div class="w-card-actions">
+                  <button class="admin-icon w-bookmark" :class="{ 'w-bookmarked': isQueued(item) }" type="button" :aria-busy="busy === key(item)"
+                    :aria-disabled="!!busy"
+                    :aria-label="isQueued(item) ? 'Remove ' + item.name + ' from Watch Next' : 'Add ' + item.name + ' to Watch Next'"
+                    :title="isQueued(item) ? 'In Watch Next, press to remove' : 'Add to Watch Next'" @click="bookmark(item)">
+                    <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v15l-6-4-6 4z" /></svg>
+                  </button>
+                  <button class="admin-icon w-bookmark" :class="{ 'w-bookmarked': libraryTitle(item)?.favorite }" type="button"
+                    :aria-disabled="!!busy"
+                    :aria-label="libraryTitle(item)?.favorite ? 'Remove ' + item.name + ' from Favorites' : 'Add ' + item.name + ' to Favorites'"
+                    :title="libraryTitle(item)?.favorite ? 'In Favorites, press to remove' : 'Add to Favorites'" @click="favorite(item)">
+                    <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" /></svg>
+                  </button>
+                  <button class="admin-icon w-bookmark" type="button" :aria-disabled="!!busy"
+                    :aria-label="'Add ' + item.name + ' to a playlist'" title="Add to playlist" @click="pickPlaylist(item)">
+                    <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h11M4 12h7M4 17h7M17 14v6M14 17h6" /></svg>
+                  </button>
+                </div>
               </template>
             </TitleCard>
           </li>
@@ -462,6 +511,8 @@ function deletePlaylist() {
         <div class="w-row">
           <button class="pill-btn primary" type="button" :disabled="!!busy"
             @click="bookmark(recommendation)">{{ isQueued(recommendation) ? "Remove from Watch Next" : "Add to Watch Next" }}</button>
+          <button class="pill-btn ghost" type="button" :disabled="!!busy" @click="favorite(recommendation)">Add to Favorites</button>
+          <button class="pill-btn ghost" type="button" :disabled="!!busy" @click="pickPlaylist(recommendation)">Add to playlist</button>
           <button class="link-btn" type="button" :disabled="!!busy" @click="hideRecommendation(recommendation)">Hide recommendation</button>
         </div>
       </div>
