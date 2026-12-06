@@ -1,6 +1,43 @@
 import { expect, test } from "@playwright/test";
 import { installFakeApi, newState } from "./fakeApi.ts";
 
+test("ATS resume drawer fits narrow screens and reveals invalid fields", async ({ page }) => {
+  await installFakeApi(page, newState());
+  await page.goto("/generator");
+  const opener = page.getByRole("button", { name: "Open ATS resume", exact: true });
+  await opener.click();
+  const drawer = page.getByRole("dialog", { name: "ATS resume", exact: true });
+  const name = drawer.getByRole("textbox", { name: "Full name" });
+  const email = drawer.getByRole("textbox", { name: "Email", exact: true });
+  const contact = drawer.getByText("Contact & summary", { exact: true });
+  const generate = drawer.getByRole("button", { name: "Generate resume" });
+  await expect(name).toBeFocused();
+  await expect(generate).toBeDisabled();
+  await name.fill("Maria Santos");
+  await email.fill("invalid");
+  await contact.click();
+  await expect(email).toBeHidden();
+  await generate.click();
+  await expect(email).toBeFocused();
+  await email.fill("maria@example.com");
+
+  const details = drawer.getByRole("region", { name: "Resume details" });
+  const exports = drawer.getByRole("region", { name: "Export formats" });
+  await page.setViewportSize({ width: 1360, height: 800 });
+  expect((await exports.boundingBox())!.x).toBeGreaterThan((await details.boundingBox())!.x);
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    for (const width of [768, 767, 375, 320]) {
+      await page.setViewportSize({ width, height: 760 });
+      await expect(generate).toBeInViewport();
+      expect(await drawer.locator(".drawer-body").evaluate(body => body.scrollWidth <= body.clientWidth)).toBe(true);
+    }
+  }
+  expect((await exports.boundingBox())!.y).toBeGreaterThan((await details.boundingBox())!.y);
+  await page.keyboard.press("Escape");
+  await expect(opener).toBeFocused();
+});
+
 test("the generator's split-track slider follows the keyboard and the pointer", async ({ page }) => {
   await installFakeApi(page, newState());
   await page.goto("/generator");
