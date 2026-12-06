@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ActionMessage, ConfirmModal, PageLayout, PanelHelp, RecordDrawer, SelectableCard } from "@citadel/ui";
 import "@citadel/ui/infoPage.css";
-import { computed, nextTick, onMounted, onScopeDispose, reactive, ref } from "vue";
+import { computed, nextTick, onMounted, onScopeDispose, reactive, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import SearchField from "../../../components/ui/lists/SearchField.vue";
 import StateMessage from "../../../components/ui/status/StateMessage.vue";
@@ -222,10 +222,15 @@ async function saveMembership(title: WatchTitle, fields: { favorite?: boolean; w
     throw new Error(store.error || "Playlist change could not be saved.");
 }
 
+/** Adds a suggestion to Watch Next, or takes it off again when it is already there. The title stays in the library. */
 function bookmark(item: Recommendation) {
-  if (isQueued(item)) return;
   void act(key(item), async () => {
     let title = catalog.value.get(key(item));
+    if (isQueued(item)) {
+      if (title && queued(title)) await saveMembership(title, { watch_next: false });
+      announcement.value = "Removed " + item.name + " from Watch Next.";
+      return;
+    }
     if (!title) title = await store.add({ media: item.media, tmdb_id: item.tmdb_id, status: "watchlist" });
     if (!active) return;
     if (!title) throw new Error(store.error || "Title could not be added.");
@@ -245,16 +250,46 @@ function hideRecommendation(item: Recommendation) {
 }
 
 const contains = (list: WatchPlaylist, title: WatchTitle) => list.title_ids.includes(title.id);
+const rated = (title: WatchTitle) => title.effective_rating !== null && !!title.review.trim();
+const favoritePending = ref(false);
+const choosingPlaylist = ref(false);
+watch(titleId, () => { favoritePending.value = false; choosingPlaylist.value = false; });
+// A title joins Favorites only once its rating is complete: a star rating and a saved review.
+watch(() => selectedTitle.value && rated(selectedTitle.value), done => {
+  const title = selectedTitle.value;
+  if (!done || !favoritePending.value || !title || title.favorite) return;
+  favoritePending.value = false;
+  void act("favorites", async () => {
+    await saveMembership(title, { favorite: true });
+    announcement.value = "Added to Favorites.";
+  });
+});
+
+function toggleWatchNext(title: WatchTitle) {
+  const included = !queued(title);
+  void act("watch-next", async () => {
+    await saveMembership(title, { watch_next: included });
+    announcement.value = included ? "Added to Watch Next." : "Removed from Watch Next.";
+  });
+}
+
+function toggleFavorite(title: WatchTitle) {
+  if (!title.favorite && !rated(title)) {
+    favoritePending.value = !favoritePending.value;
+    return;
+  }
+  favoritePending.value = false;
+  void act("favorites", async () => {
+    await saveMembership(title, { favorite: !title.favorite });
+    announcement.value = title.favorite ? "Removed from Favorites." : "Added to Favorites.";
+  });
+}
+
 function toggleMembership(list: WatchPlaylist, title: WatchTitle) {
   const included = !contains(list, title);
-  if (included && list.id === "favorites" && !title.review.trim()) return;
   void act(list.id, async () => {
-    if (list.id === "favorites") await saveMembership(title, { favorite: included });
-    else if (list.id === "watch-next") await saveMembership(title, { watch_next: included });
-    else {
-      const changed = await watchedClient.setPlaylistTitle(list.id, title.id, included);
-      custom.value = custom.value.map(other => other.id === changed.id ? changed : other);
-    }
+    const changed = await watchedClient.setPlaylistTitle(list.id, title.id, included);
+    custom.value = custom.value.map(other => other.id === changed.id ? changed : other);
     announcement.value = included ? "Added to " + list.name + "." : "Removed from " + list.name + ".";
   });
 }
@@ -386,9 +421,9 @@ function deletePlaylist() {
               @open="openTitle(item)" @preview="loadSeason(item)">
               <template v-if="isRecommendation(item)" #actions>
                 <button class="admin-icon w-bookmark" :class="{ 'w-bookmarked': isQueued(item) }" type="button" :aria-busy="busy === key(item)"
-                  :aria-disabled="isQueued(item) || !!busy"
-                  :aria-label="isQueued(item) ? item.name + ' is in Watch Next' : 'Add ' + item.name + ' to Watch Next'"
-                  :title="isQueued(item) ? 'In Watch Next' : 'Add to Watch Next'" @click="bookmark(item)">
+                  :aria-disabled="!!busy"
+                  :aria-label="isQueued(item) ? 'Remove ' + item.name + ' from Watch Next' : 'Add ' + item.name + ' to Watch Next'"
+                  :title="isQueued(item) ? 'In Watch Next, press to remove' : 'Add to Watch Next'" @click="bookmark(item)">
                   <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v15l-6-4-6 4z" /></svg>
                 </button>
               </template>
@@ -425,8 +460,8 @@ function deletePlaylist() {
         </div>
         <ActionMessage v-if="actionError" kind="error" :text="actionError" />
         <div class="w-row">
-          <button class="pill-btn primary" type="button" :disabled="!!busy || isQueued(recommendation)"
-            @click="bookmark(recommendation)">{{ isQueued(recommendation) ? "In Watch Next" : "Add to Watch Next" }}</button>
+          <button class="pill-btn primary" type="button" :disabled="!!busy"
+            @click="bookmark(recommendation)">{{ isQueued(recommendation) ? "Remove from Watch Next" : "Add to Watch Next" }}</button>
           <button class="link-btn" type="button" :disabled="!!busy" @click="hideRecommendation(recommendation)">Hide recommendation</button>
         </div>
       </div>
@@ -443,16 +478,26 @@ function deletePlaylist() {
     <TitleDrawer v-if="selectedTitle" :key="selectedTitle.id" :title="selectedTitle"
       :latest="selectedTitle.tmdb_id ? seasons.get(selectedTitle.tmdb_id) : undefined" @close="titleId = ''; actionError = ''">
       <fieldset class="w-membership">
-        <legend>Playlists</legend>
-        <p v-if="!selectedTitle.review.trim() && !selectedTitle.favorite" id="watched-favorite-help" class="w-muted">Save a review to add this title to Favorites.</p>
+        <legend>Add to</legend>
         <ActionMessage v-if="actionError" kind="error" :text="actionError" />
         <div class="w-row">
-          <button v-for="list in playlists.filter(list => list.id !== 'all')" :key="list.id" class="pill-btn ghost" type="button"
-            :disabled="!!busy || (list.id === 'favorites' && !selectedTitle.favorite && !selectedTitle.review.trim())"
-            :aria-describedby="list.id === 'favorites' && !selectedTitle.favorite && !selectedTitle.review.trim() ? 'watched-favorite-help' : undefined"
-            :aria-busy="busy === list.id" @click="toggleMembership(list, selectedTitle)">
-            {{ contains(list, selectedTitle) ? "Remove from " + list.name : "Add to " + list.name }}
-          </button>
+          <button class="pill-btn ghost" type="button" :disabled="!!busy" :aria-busy="busy === 'watch-next'"
+            @click="toggleWatchNext(selectedTitle)">{{ queued(selectedTitle) ? "Remove from Watch Next" : "Add to Watch Next" }}</button>
+          <button class="pill-btn ghost" type="button" :disabled="!!busy" :aria-busy="busy === 'favorites'"
+            :aria-describedby="favoritePending ? 'watched-favorite-help' : undefined" @click="toggleFavorite(selectedTitle)">
+            {{ selectedTitle.favorite ? "Remove from Favorites" : favoritePending ? "Cancel Favorites" : "Add to Favorites" }}</button>
+          <button class="pill-btn ghost" type="button" :aria-expanded="choosingPlaylist" aria-controls="watched-playlist-choices"
+            @click="choosingPlaylist = !choosingPlaylist">Add to playlist</button>
+        </div>
+        <p v-if="favoritePending" id="watched-favorite-help" class="w-muted" role="status">
+          Give it a star rating and save a review above. It joins Favorites once both are done.</p>
+        <div v-if="choosingPlaylist" id="watched-playlist-choices">
+          <p v-if="!custom.length" class="w-muted">No playlists yet. Create one from the Playlists shelf.</p>
+          <div v-else class="w-row">
+            <button v-for="list in custom" :key="list.id" class="pill-btn ghost" type="button" :disabled="!!busy"
+              :aria-pressed="contains(list, selectedTitle)" :aria-busy="busy === list.id"
+              @click="toggleMembership(list, selectedTitle)">{{ list.name }}</button>
+          </div>
         </div>
       </fieldset>
     </TitleDrawer>
