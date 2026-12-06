@@ -54,7 +54,7 @@ it("notifies only while Stronghold does not answer, and Escape returns focus to 
 
 it("lists the permitted pages with Overview first, Analytics for traffic.view, and no Stronghold shortcut", async () => {
   const nav = await show(true, StrongholdNav);
-  expect(nav.findAll('nav[aria-label="Stronghold sections"] a').map((a) => a.attributes("aria-label"))).toEqual(["Overview", "Usage", "Analytics", "Tickets", "Usage settings", "Brain settings", "Tool services"]);
+  expect(nav.findAll('nav[aria-label="Stronghold sections"] a').map((a) => a.attributes("aria-label"))).toEqual(["Overview", "Usage", "Analytics", "Tickets", "Usage settings", "Brain settings", "Tool services", "Watched", "Jobs"]);
   expect(nav.findAll('nav[aria-label="Other admin apps"] a').map((a) => a.attributes("aria-label"))).not.toContain("Stronghold Admin");
   nav.unmount();
   const traffic = await show(true, StrongholdNav, ["traffic.view"]);

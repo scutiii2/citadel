@@ -54,6 +54,13 @@ export const NAV_PAGES: NavPage[] = [
     permission: "chat.use",
   },
   {
+    to: "/jobs",
+    label: "Jobs",
+    icon: ["M12 2l2 0v4l-2 2M12 8v4l2-2M12 12v12M5 20h14"],
+    description: "Find jobs in the Philippines that match your resume.",
+    permission: "chat.use",
+  },
+  {
     to: "/places",
     label: "Places",
     icon: ["M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11Z", "M12 7.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z"],

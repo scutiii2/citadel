@@ -41,6 +41,7 @@ from src.routes import (
     internal as internal_routes,
     auth,
     chat_folders,
+    jobs,
     chats,
     config_issues,
     connections,
@@ -54,6 +55,7 @@ from src.routes import (
     server_info,
     app_policy_routes,
     stronghold_brain_settings,
+    stronghold_jobs_settings,
     stronghold_usage_settings,
     stronghold_watch_settings,
     settings as settings_routes,
@@ -253,6 +255,7 @@ def create_app(
     app.include_router(stronghold_usage_settings.router)
     app.include_router(stronghold_brain_settings.router)
     app.include_router(stronghold_watch_settings.router)
+    app.include_router(stronghold_jobs_settings.router)
     app.include_router(agent_admin.prompts_router)
     app.include_router(admin_tuning.router)
     app.include_router(admin_treasury.router)
@@ -266,6 +269,7 @@ def create_app(
     app.include_router(watch.router)
     app.include_router(watch.public_router)
     app.include_router(watch.page_router)
+    app.include_router(jobs.router)
     app.include_router(places.router)
     app.include_router(nav_preferences.router)
     app.include_router(account_tuning.router)

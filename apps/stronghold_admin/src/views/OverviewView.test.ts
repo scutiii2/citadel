@@ -38,7 +38,7 @@ it("shows live counts and a shortcut per page", async () => {
     expect.stringContaining("Accounts with usage2"), expect.stringContaining("Log entries, 7 days5"), expect.stringContaining("Open tickets3"),
     expect.stringContaining("Enabled tool services2"), expect.stringContaining("Changed usage settings1"), expect.stringContaining("Changed brain settings0"),
   ]);
-  expect(wrapper.findAll(".destination h3").map((h) => h.text())).toEqual(["Usage", "Analytics", "Tickets", "Usage settings", "Brain settings", "Tool services"]);
+  expect(wrapper.findAll(".destination h3").map((h) => h.text())).toEqual(["Usage", "Analytics", "Tickets", "Usage settings", "Brain settings", "Tool services", "Watched", "Jobs"]);
   expect(wrapper.find(".attention").exists()).toBe(false);
 });
 

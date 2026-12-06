@@ -28,6 +28,13 @@ from src.watch.shares import WatchShares
 from src.watch.store import WatchStore
 from src.watch.cinemeta import Cinemeta, TitleSource
 from src.watch.tmdb import Tmdb, TmdbError
+from src.jobs import routes as jobs_routes
+from src.jobs.classifier import JobsClassifier
+from src.jobs.jsearch import JSearch
+from src.jobs.rules import JobsError
+from src.jobs.service import JobsRefresher, JobsService
+from src.jobs.settings import Budget, JobsKey
+from src.jobs.store import JobsStore
 from src.places import routes as places_routes
 from src.places.geo import GeoError, Nominatim
 from src.places.photos import PhotoFiles
@@ -207,6 +214,15 @@ def create_app(
                              timeout=ticket_config.laya_timeout_seconds),
             settings_path=data_settings,
         )
+        app.state.jobs = JobsStore(app.state.store)
+        app.state.jobs_key = JobsKey(data_settings, app.state.box)
+        app.state.jobs_budget = Budget(data_settings)
+        app.state.jobs_client = JSearch(app.state.jobs_key.get)
+        app.state.jobs_classifier = JobsClassifier(
+            TriageQuestions(app.state.agent_gateway, app.state.agents), app.state.usage,
+            min_confidence=ticket_config.laya_min_confidence,
+            timeout=ticket_config.laya_timeout_seconds)
+        app.state.jobs_service = JobsService(app.state.jobs, app.state.jobs_client, app.state.jobs_budget)
         app.state.turns = TurnRegistry(
             app.state.chats, app.state.usage, app.state.agent_gateway, settings.usage, PlatformLogs(app.state.platform),
             pricing=app.state.pricing, directory=app.state.agents, keyring=keyring,
@@ -228,6 +244,7 @@ def create_app(
             schema_task = asyncio.create_task(migrate_schema())
         hold_sender = HoldSender(app.state.file_holds, ArmoryHolds(armory_client, keyring), app.state.chats.exists)
         hold_task = asyncio.create_task(hold_sender.run())
+        jobs_task = asyncio.create_task(JobsRefresher(app.state.jobs_service).run())
         app.state.mcp = build_server(app, settings.host)
         mcp_app = app.state.mcp.streamable_http_app()
         mount = Route("/mcp", LegionOnlyMcp(mcp_app))
@@ -244,7 +261,8 @@ def create_app(
                 await asyncio.gather(schema_task, registration, return_exceptions=True)
             await app.state.turns.shutdown()
             hold_task.cancel()
-            await asyncio.gather(hold_task, return_exceptions=True)
+            jobs_task.cancel()
+            await asyncio.gather(hold_task, jobs_task, return_exceptions=True)
             for client in clients:
                 await client.aclose()
 
@@ -278,11 +296,17 @@ def create_app(
     app.include_router(tuning_routes.router)
     app.include_router(watch_routes.router)
     app.include_router(watch_routes.admin_router)
+    app.include_router(jobs_routes.router)
+    app.include_router(jobs_routes.admin_router)
     app.include_router(places_routes.router)
 
     @app.exception_handler(WatchError)
     async def watch_refused(_request: Request, error: WatchError):
         return JSONResponse({"detail": str(error)}, status_code=error.status)
+
+    @app.exception_handler(JobsError)
+    async def jobs_refused(_request: Request, error: JobsError):
+        return JSONResponse({"detail": error.message}, status_code=error.status)
 
     @app.exception_handler(PlaceError)
     async def place_refused(_request: Request, error: PlaceError):

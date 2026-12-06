@@ -61,6 +61,12 @@ export const STRONGHOLD_PAGES: StrongholdPage[] = [
     icon: ["M4 4h16v16H4z", "M8 4v16", "M16 4v16", "M4 12h16"],
     permission: "settings.manage",
   },
+  {
+    to: "/jobs",
+    label: "Jobs",
+    icon: ["M3 3v18h18V3H3z", "M12 6l-4 4M12 6l4 4M12 6l0 12"],
+    permission: "settings.manage",
+  },
 ];
 
 /** The heading the header shows for a route path. */

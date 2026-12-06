@@ -156,6 +156,54 @@ class WatchPlaylistsDoc(Doc):
     lists: list[WatchPlaylist] = Field(max_length=100)
 
 
+class JobProfileDoc(Doc):
+    """`job_profile`: a user's resume and skills profile."""
+
+    resume_name: str = Field(default="", max_length=200)
+    resume_text: str = Field(default="", max_length=30000)
+    skills: list[str] = Field(default=[], max_length=100)
+    updated_at: str
+
+
+class JobSearchDoc(Doc):
+    """`job_searches`: a user's saved job search criteria."""
+
+    id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    name: str = Field(max_length=80)
+    query: str = Field(max_length=200)
+    remote: bool | None = None
+    types: list[str] = Field(default=[])
+    interval_hours: int = Field(ge=1, le=168)
+    enabled: bool = True
+    last_run: str | None = None
+    last_error: str = Field(default="", max_length=1000)
+    last_new: int = Field(default=0, ge=0)
+    created_at: str
+    updated_at: str
+
+
+class JobListingDoc(Doc):
+    """`job_listings`: a job posting found from JSearch."""
+
+    id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    title: str = Field(max_length=300)
+    company: str = Field(max_length=200)
+    location: str = Field(max_length=400)
+    url: str = Field(max_length=2000)
+    publisher: str = Field(max_length=100)
+    posted_at: str = Field(default="")
+    description: str = Field(default="", max_length=4000)
+    salary: str = Field(default="", max_length=200)
+    remote: bool = False
+    employment: Literal["full_time", "part_time", "contract", "freelance", "internship", "unknown"] = "unknown"
+    employment_by: Literal["rule", "triage", "manual"] = "rule"
+    match: int | None = Field(default=None, ge=0, le=100)
+    state: Literal["new", "seen", "saved", "applied", "hidden"] = "new"
+    first_seen: str
+    updated_at: str
+    search_ids: list[str] = Field(default=[])
+
+
 def checked(model: type[Doc], doc: dict[str, Any]) -> dict[str, Any]:
     """`doc` itself when it fits `model`; raises ValidationError otherwise. Written documents are never reshaped."""
     model.model_validate(doc)
