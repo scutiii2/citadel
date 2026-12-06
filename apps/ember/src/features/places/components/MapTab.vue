@@ -101,7 +101,13 @@ function askPosition(precise: boolean): void {
       : { enableHighAccuracy: false, timeout: 20_000, maximumAge: 600_000 },
   );
 }
-onMounted(locate);
+/** Chrome and Edge hide a location prompt that no tap asked for behind a small address-bar icon, so opening the tab asks
+ * only when the viewer already allowed it; otherwise the Near me button asks. */
+onMounted(async () => {
+  const state = await navigator.permissions?.query({ name: "geolocation" }).then((p) => p.state, () => "unknown");
+  if (state === "prompt") locationNote.value = "Tap Near me to see what is around you.";
+  else locate();
+});
 
 function chooseLandmark(hit: Hit): void {
   if (hit.saved_id) emit("open", hit.saved_id);
