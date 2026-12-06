@@ -17,7 +17,7 @@ function move<T>(list: T[], index: number, step: -1 | 1): void {
 <template>
   <div class="resume-form" :class="{ 'resume-collapsible': collapsible }">
     <component :is="collapsible ? 'details' : 'fieldset'" class="resume-section" :open="collapsible || undefined">
-      <summary v-if="collapsible">Contact &amp; summary</summary>
+      <summary v-if="collapsible" class="record-disclosure"><span>Contact &amp; summary</span></summary>
       <legend v-else>Details</legend>
       <div class="r-fields r-contact">
         <label class="r-field r-contact-wide">Full name
@@ -44,7 +44,7 @@ function move<T>(list: T[], index: number, step: -1 | 1): void {
     </component>
 
     <component :is="collapsible ? 'details' : 'fieldset'" class="resume-section">
-      <component :is="collapsible ? 'summary' : 'legend'">Experience <span class="r-count">{{ resume.experience.length }}/{{ MAX.experience }}</span></component>
+      <component :is="collapsible ? 'summary' : 'legend'" :class="{ 'record-disclosure': collapsible }"><span>Experience</span> <span :class="collapsible ? 'record-disclosure-hint' : 'r-count'">{{ resume.experience.length }}/{{ MAX.experience }}</span></component>
       <div class="r-fields">
         <div v-for="(job, index) in resume.experience" :key="index" class="r-entry">
           <div class="r-entry-head">
@@ -84,12 +84,12 @@ function move<T>(list: T[], index: number, step: -1 | 1): void {
             <textarea v-model="job.bullets" rows="3" :maxlength="MAX.bullets * (MAX.bullet + 1)"></textarea>
           </label>
         </div>
-        <button type="button" class="pill-btn add-entry" :disabled="resume.experience.length >= MAX.experience" @click="resume.experience.push(emptyJob())">Add experience</button>
+        <button type="button" class="add-entry" :class="collapsible ? 'chip' : 'pill-btn'" :disabled="resume.experience.length >= MAX.experience" @click="resume.experience.push(emptyJob())">Add experience</button>
       </div>
     </component>
 
     <component :is="collapsible ? 'details' : 'fieldset'" class="resume-section">
-      <component :is="collapsible ? 'summary' : 'legend'">Education <span class="r-count">{{ resume.education.length }}/{{ MAX.education }}</span></component>
+      <component :is="collapsible ? 'summary' : 'legend'" :class="{ 'record-disclosure': collapsible }"><span>Education</span> <span :class="collapsible ? 'record-disclosure-hint' : 'r-count'">{{ resume.education.length }}/{{ MAX.education }}</span></component>
       <div class="r-fields">
         <div v-for="(school, index) in resume.education" :key="index" class="r-entry">
           <div class="r-entry-head">
@@ -127,12 +127,12 @@ function move<T>(list: T[], index: number, step: -1 | 1): void {
             <input v-model="school.details" type="text" :maxlength="MAX.bullet" />
           </label>
         </div>
-        <button type="button" class="pill-btn add-entry" :disabled="resume.education.length >= MAX.education" @click="resume.education.push(emptySchool())">Add education</button>
+        <button type="button" class="add-entry" :class="collapsible ? 'chip' : 'pill-btn'" :disabled="resume.education.length >= MAX.education" @click="resume.education.push(emptySchool())">Add education</button>
       </div>
     </component>
 
     <component :is="collapsible ? 'details' : 'div'" class="resume-section">
-      <summary v-if="collapsible">Skills, certifications &amp; projects</summary>
+      <summary v-if="collapsible" class="record-disclosure"><span>Skills, certifications &amp; projects</span></summary>
       <div class="r-fields r-additional">
       <fieldset class="resume-section">
         <legend>Skills <span class="r-count">{{ resume.skills.length }}/{{ MAX.skills }}</span></legend>
@@ -175,7 +175,7 @@ function move<T>(list: T[], index: number, step: -1 | 1): void {
             <textarea v-model="project.bullets" rows="2" :maxlength="MAX.bullets * (MAX.bullet + 1)"></textarea>
           </label>
         </div>
-        <button type="button" class="pill-btn add-entry" :disabled="resume.projects.length >= MAX.projects" @click="resume.projects.push(emptyProject())">Add project</button>
+            <button type="button" class="add-entry" :class="collapsible ? 'chip' : 'pill-btn'" :disabled="resume.projects.length >= MAX.projects" @click="resume.projects.push(emptyProject())">Add project</button>
       </fieldset>
       </div>
     </component>
@@ -189,9 +189,6 @@ function move<T>(list: T[], index: number, step: -1 | 1): void {
 .resume-section legend { padding: 0; font-size: .92rem; font-weight: 650; }
 .resume-collapsible { gap: 0; }
 .resume-collapsible details { display: block; border-top: 1px solid var(--border); }
-.resume-collapsible summary { min-height: 44px; padding: 11px 12px; cursor: pointer; font-weight: 650; }
-.resume-collapsible summary:hover { background: var(--surface); }
-.resume-collapsible summary .r-count { float: inline-end; }
 .resume-collapsible details > .r-fields { padding: 0 12px 12px; }
 .resume-collapsible .r-contact { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
 .r-contact-wide { grid-column: 1 / -1; }

@@ -15,6 +15,7 @@ import { errorMessage } from "../../utils/errors";
 
 const emit = defineEmits<{ close: [] }>();
 
+const MAX_RESUME_BYTES = 5 * 1024 * 1024;
 const server = new McpServerClient();
 const formId = useId();
 const form = ref<HTMLFormElement>();
@@ -23,7 +24,9 @@ const resume = ref<ResumeData>(emptyResume());
 const formats = ref<ResumeFormat[]>(["docx"]);
 const font = ref("Calibri");
 const pasteText = ref("");
-const filling = ref(false);
+const importSource = ref<"file" | "text">();
+const filling = computed(() => importSource.value !== undefined);
+const dragOver = ref(false);
 const fileInput = ref<HTMLInputElement | null>(null);
 const fillNotice = ref("");
 const fillError = ref("");
@@ -47,6 +50,11 @@ const blocked = computed(() => !hasContent(resume.value)
 
 const parseCards = computed(() => parseDownloads(downloads.value.join(" ")).downloads);
 const hasOutput = computed(() => !!(error.value || downloads.value.length || resultText.value || resultMessage.value));
+const pendingLabel = computed(() => {
+  if (importSource.value === "file") return "Processing resume file…";
+  if (importSource.value === "text") return "Processing resume text…";
+  return busy.value ? "Creating resume…" : "";
+});
 
 function revealField(field: EventTarget | null): void {
   if (!(field instanceof HTMLElement)) return;
@@ -55,10 +63,10 @@ function revealField(field: EventTarget | null): void {
 }
 
 /** Asks the resume-writer agent to fill the form from pasted text or an attached PDF/DOCX/text file. */
-async function fill(body: () => Promise<Record<string, string>>): Promise<void> {
+async function fill(source: "file" | "text", body: () => Promise<Record<string, string>>): Promise<void> {
   if (filling.value || busy.value) return;
   const mine = ++run;
-  filling.value = true;
+  importSource.value = source;
   fillError.value = fillNotice.value = "";
   try {
     const answer = await apiRequest<{ resume: ResumeData; truncated: boolean }>("POST", "/api/jobs/resume/structure", await body());
@@ -69,7 +77,7 @@ async function fill(body: () => Promise<Record<string, string>>): Promise<void> 
   } catch (err) {
     if (mine === run) fillError.value = errorMessage(err);
   } finally {
-    if (mine === run) filling.value = false;
+    if (mine === run) importSource.value = undefined;
   }
   if (mine === run && fillNotice.value) {
     await nextTick();
@@ -83,15 +91,48 @@ async function fill(body: () => Promise<Record<string, string>>): Promise<void> 
 
 function fillFromPaste(): void {
   const text = pasteText.value.trim();
-  if (text) void fill(async () => ({ text }));
+  if (text) void fill("text", async () => ({ text }));
   else fillError.value = "Paste your resume text first.";
 }
 
-function fillFromFile(event: Event): void {
+function importFiles(files: FileList | null | undefined): void {
+  if (!files?.length || filling.value || busy.value) return;
+  fillNotice.value = "";
+  const file = files[0]!;
+  if (files.length !== 1) fillError.value = "Drop one resume file at a time.";
+  else if (!/\.(pdf|docx|txt)$/i.test(file.name)) fillError.value = "Choose a PDF, DOCX, or TXT file.";
+  else if (file.size > MAX_RESUME_BYTES) fillError.value = "Choose a resume file no larger than 5 MB.";
+  else if (!file.size) fillError.value = "This file is empty. Choose a resume file with content.";
+  else void fill("file", async () => ({ filename: file.name, data: await toBase64(file) }));
+}
+
+function pickFile(event: Event): void {
   const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
+  importFiles(input.files);
   input.value = "";
-  if (file) void fill(async () => ({ filename: file.name, data: await toBase64(file) }));
+}
+
+function dragFileOver(event: DragEvent): void {
+  const transfer = event.dataTransfer;
+  if (!transfer?.types.includes("Files")) return;
+  event.preventDefault();
+  dragOver.value = !filling.value && !busy.value;
+  transfer.dropEffect = dragOver.value ? "copy" : "none";
+}
+
+function dragFileLeave(event: DragEvent): void {
+  const target = event.currentTarget as HTMLElement;
+  if (!(event.relatedTarget instanceof Node) || !target.contains(event.relatedTarget)) dragOver.value = false;
+}
+
+function dropFile(event: DragEvent): void {
+  const transfer = event.dataTransfer;
+  if (!transfer?.types.includes("Files")) return;
+  event.preventDefault();
+  dragOver.value = false;
+  if (busy.value || filling.value) return;
+  (event.currentTarget as HTMLDetailsElement).open = true;
+  importFiles(transfer.files);
 }
 
 async function generate(): Promise<void> {
@@ -126,7 +167,7 @@ async function generate(): Promise<void> {
 
 <template>
   <RecordDrawer open title="ATS resume" :busy="busy || filling"
-    :note="filling ? 'Filling resume details…' : busy ? 'Generating resume…' : blocked || (formats.length === 1 ? '1 format selected' : formats.length + ' formats selected')"
+    :note="pendingLabel || blocked || (formats.length === 1 ? '1 format selected' : formats.length + ' formats selected')"
     @close="emit('close')">
     <template #help>
       <PanelHelp title="ATS resume">Enter your details or import a resume. The generator uses a single column, standard headings, and a standard font for applicant tracking systems.</PanelHelp>
@@ -135,16 +176,20 @@ async function generate(): Promise<void> {
     <form :id="formId" ref="form" class="ats-form" @submit.prevent="generate" @invalid.capture="revealField($event.target)">
       <p class="ats-meta">Single-column layout with standard headings.</p>
       <fieldset class="ats-workspace" :disabled="busy || filling">
-        <details class="ats-import">
-          <summary>Import existing resume <span class="ats-meta">PDF, DOCX or TXT</span></summary>
+        <details class="ats-import" :class="{ 'drag-over': dragOver }"
+          @dragover="dragFileOver" @dragleave="dragFileLeave" @drop="dropFile">
+          <summary class="record-disclosure"><span>Import existing resume</span><span class="record-disclosure-hint">PDF, DOCX or TXT</span></summary>
           <div class="ats-import-body">
-            <p class="ats-meta">Review each field after importing. Import replaces the current resume details.</p>
-            <button type="button" class="pill-btn" @click="fileInput?.click()">Attach PDF, DOCX or text</button>
-            <input ref="fileInput" type="file" accept=".pdf,.docx,.txt" hidden aria-label="Resume file" @change="fillFromFile" />
-            <label class="ats-paste-field">Or paste resume text
+            <div class="ats-import-actions">
+              <button type="button" class="chip" :aria-busy="importSource === 'file'" :aria-describedby="formId + '-drop-help'" @click="fileInput?.click()">Attach file</button>
+              <p :id="formId + '-drop-help'" class="ats-meta">Drop one resume file here, up to 5 MB.</p>
+            </div>
+            <p class="ats-meta">Import replaces current details. Review them before generating.</p>
+            <input ref="fileInput" type="file" accept=".pdf,.docx,.txt" hidden aria-label="Resume file" @change="pickFile" />
+            <label class="admin-editor ats-paste-field">Or paste resume text
               <textarea v-model="pasteText" rows="3" maxlength="30000"></textarea>
             </label>
-            <button type="button" class="pill-btn" :disabled="!pasteText.trim()" @click="fillFromPaste">Fill the form</button>
+            <button type="button" class="chip ats-fill" :aria-busy="importSource === 'text'" :disabled="!pasteText.trim()" @click="fillFromPaste">Fill the form</button>
           </div>
         </details>
         <ActionMessage v-if="fillError && !filling" class="ats-import-status" kind="warning" :text="fillError" />
@@ -165,7 +210,7 @@ async function generate(): Promise<void> {
         <p v-if="resultMessage" class="ats-meta">{{ resultMessage }}</p>
         <DownloadCards v-if="downloads.length" :downloads="parseCards" />
         <details v-if="resultText" class="ats-text">
-          <summary>Plain text</summary>
+          <summary class="record-disclosure"><span>Plain text</span></summary>
           <div class="ats-text-body">
             <CopyButton :text="resultText" label="Copy resume text" />
             <pre class="ats-plain">{{ resultText }}</pre>
@@ -175,6 +220,7 @@ async function generate(): Promise<void> {
     </form>
 
     <template #footer>
+      <progress v-if="pendingLabel" class="ats-progress" :aria-label="pendingLabel"></progress>
       <button type="submit" :form="formId" class="pill-btn primary ats-generate" :aria-busy="busy" :disabled="busy || filling || !!blocked">Generate resume</button>
     </template>
   </RecordDrawer>
@@ -185,24 +231,27 @@ async function generate(): Promise<void> {
 .ats-workspace { display: grid; align-items: start; gap: 12px 16px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .ats-import, .ats-import-status { grid-column: 1 / -1; }
 .ats-import, .ats-details, .ats-export, .ats-output { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); }
-.ats-import { background: color-mix(in srgb, var(--accent) 6%, var(--bg)); }
 .ats-meta { margin: 0; color: var(--muted); font-size: .85em; }
-.ats-form summary { min-height: 44px; padding: 11px 12px; cursor: pointer; font-weight: 650; }
-.ats-import summary .ats-meta { float: inline-end; margin-inline-start: 8px; font-weight: 400; }
-.ats-import-body { display: grid; gap: 10px; padding: 0 12px 12px; }
-.ats-import-body button { min-height: 44px; justify-self: start; }
-.ats-paste-field { display: grid; gap: 4px; font-size: .85em; }
+.ats-import-body { display: grid; gap: 12px; padding: 4px 12px 12px; }
+.ats-import-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px; border: 1px dashed var(--border); border-radius: var(--radius-md); }
+.ats-import.drag-over, .drag-over .ats-import-actions { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--bg)); }
+.ats-import-actions .ats-meta { flex: 1 1 180px; }
+.ats-import-body .chip { min-height: 44px; }
+.ats-fill { justify-self: end; }
+.ats-paste-field { gap: 6px; max-width: none; font-size: .85em; }
 .ats-paste-field textarea { min-width: 0; width: 100%; resize: vertical; scrollbar-gutter: stable; }
 .ats-details h4 { margin: 0; padding: 10px 12px; font-size: .95rem; }
 .ats-export, .ats-output { padding: 12px; background: var(--surface); }
 .ats-export :deep(.r-formats) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 10px; }
+.ats-export :deep(.toggle) { min-height: 44px; }
 .ats-output { display: grid; gap: 8px; }
 .ats-output h4 { margin: 0; font-size: .95rem; }
 .ats-text { border-top: 1px solid var(--border); }
-.ats-text summary { padding-inline: 0; }
+.ats-text summary { margin-inline: -8px; padding-inline: 8px; }
 .ats-text-body { display: grid; gap: 8px; justify-items: start; }
 .ats-plain { width: 100%; margin: 0; font-size: .85em; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--code-bg); padding: 12px; border-radius: var(--radius-md); }
 .ats-generate { min-height: 44px; }
+.ats-progress { order: -1; flex: 0 0 100%; min-width: 0; block-size: 8px; accent-color: var(--accent); }
 @container (min-width: 550px) {
   .ats-workspace { grid-template-columns: minmax(0, 1fr) minmax(175px, .52fr); }
   .ats-export :deep(.r-formats) { grid-template-columns: minmax(0, 1fr); }
