@@ -57,7 +57,7 @@
     },
     {
       "name": "tool_gen_atsResume",
-      "purpose": "Generate an ATS-friendly resume (DOCX or PDF).",
+      "purpose": "Generate an ATS-friendly resume (DOCX, PDF, Markdown, HTML).",
       "connection": "Local",
       "commands": []
     }
@@ -235,10 +235,10 @@
           "description": "Structured resume data (name, contact, experience, education, skills, certifications, projects)."
         },
         {
-          "name": "format",
+          "name": "formats",
           "required": false,
           "default": "docx",
-          "description": "Output format: docx or pdf."
+          "description": "List of formats to generate: docx, pdf, markdown, html."
         },
         {
           "name": "font",

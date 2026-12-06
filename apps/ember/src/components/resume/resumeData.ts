@@ -88,7 +88,12 @@ function kept<T extends object>(entry: T, values: (keyof T)[]): boolean {
 
 /** The tool arguments: trimmed, with empty entries, empty bullets and empty strings dropped, order kept.
  * The server refuses unknown fields, so only the known shape goes out. */
-export function toToolArguments(resume: ResumeData, format: "docx" | "pdf", font: string): Record<string, unknown> {
+export type ResumeFormat = "docx" | "pdf" | "markdown" | "html";
+export const RESUME_FORMATS: { id: ResumeFormat; label: string }[] = [
+  { id: "docx", label: "DOCX" }, { id: "pdf", label: "PDF" }, { id: "markdown", label: "Markdown" }, { id: "html", label: "HTML" },
+];
+
+export function toToolArguments(resume: ResumeData, formats: ResumeFormat[], font: string): Record<string, unknown> {
   return {
     resume: {
       name: trim(resume.name),
@@ -111,7 +116,7 @@ export function toToolArguments(resume: ResumeData, format: "docx" | "pdf", font
         name: trim(project.name), description: trim(project.description), bullets: project.bullets.map(trim).filter(Boolean),
       })),
     },
-    format,
+    formats,
     font,
   };
 }

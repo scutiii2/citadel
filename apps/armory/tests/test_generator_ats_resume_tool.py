@@ -91,3 +91,35 @@ class TestToText:
         assert "SKILLS" in text
         assert "EXPERIENCE" not in text
         assert "EDUCATION" not in text
+
+class TestFormats:
+    @pytest.fixture(autouse=True)
+    def caller(self, monkeypatch):
+        monkeypatch.setattr(identity_context, "current_username", lambda: "alice")
+
+    def _desk(self):
+        from src.capabilities.generator import domain
+        return domain.desk
+
+    def test_all_four_formats_give_four_downloads(self):
+        result = self._desk().ats_resume(ResumeData(**SAMPLE), ["docx", "pdf", "markdown", "html"])
+        assert result.formats == ["docx", "pdf", "markdown", "html"]
+        assert len(result.download_markers) == 4
+        for ext in (".docx", ".pdf", ".md", ".html"):
+            assert any(ext in m for m in result.download_markers)
+
+    def test_default_is_docx_and_unknown_format_offers_nothing(self, isolate_downloads_registry, monkeypatch):
+        desk = self._desk()
+        assert desk.ats_resume(ResumeData(**SAMPLE)).formats == ["docx"]
+        offered = []
+        monkeypatch.setattr(isolate_downloads_registry, "offer", lambda *a: offered.append(a))
+        with pytest.raises(ValueError):
+            desk.ats_resume(ResumeData(**SAMPLE), ["docx", "rtf"])
+        assert offered == []
+
+    def test_markdown_and_html_escape_and_keep_the_sections(self):
+        data = ResumeData(**{**SAMPLE, "name": "A <b>& B"})
+        md = ats_resume.render_markdown(data).decode()
+        assert md.startswith("# A <b>& B") and "## Experience" in md and "- Led a team of 4 engineers." in md
+        html = ats_resume.render_html(data).decode()
+        assert "A &lt;b&gt;&amp; B" in html and "<b>&" not in html and "<h2>Skills</h2>" in html

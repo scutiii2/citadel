@@ -259,25 +259,28 @@ class GeneratorDesk:
         )
         return _email_instead(result, recipients, "TOTP code", [f"Code: {code} (valid for {remaining} more seconds)"], ("code",))
 
-    def ats_resume(self, resume: ats_resume.ResumeData, format: str = "docx", font: str = "Calibri") -> AtsResumeResult:
-        """Render a structured resume as ATS-friendly DOCX or PDF. Does not store the file."""
+    def ats_resume(self, resume: ats_resume.ResumeData, formats: list[str] | None = None, font: str = "Calibri") -> AtsResumeResult:
+        """Render a structured resume as ATS-friendly DOCX, PDF, Markdown and/or HTML. Does not store the files."""
         owner = identity_context.current_username()
-        if format == "docx":
-            data = ats_resume.render_docx(resume, font)
-        elif format == "pdf":
-            data = ats_resume.render_pdf(resume)
-        else:
-            raise ValueError(f"format must be 'docx' or 'pdf', not {format!r}")
-
-        download = downloads.registry.offer(owner, ats_resume.file_name(resume, format), data)
-        text = ats_resume.to_text(resume)
+        formats = list(dict.fromkeys(formats or ["docx"]))
+        renderers = {
+            "docx": lambda: ats_resume.render_docx(resume, font),
+            "pdf": lambda: ats_resume.render_pdf(resume),
+            "markdown": lambda: ats_resume.render_markdown(resume),
+            "html": lambda: ats_resume.render_html(resume, font),
+        }
+        bad = [f for f in formats if f not in renderers]
+        if bad:
+            raise ValueError(f"formats must be from {', '.join(renderers)}, not {bad[0]!r}")
+        rendered = [(f, renderers[f]()) for f in formats]  # render all first: one failure offers nothing
+        offers = [(f, downloads.registry.offer(owner, ats_resume.file_name(resume, ats_resume.EXTENSIONS[f]), data)) for f, data in rendered]
         return AtsResumeResult(
-            filename=download.filename,
-            format=format,
-            size=download.size,
-            download_markers=[downloads.marker(download, "RESUME")],
-            text=text,
-            message=f"Your resume is ready. The download link works for {downloads.TTL_SECONDS // 60} minutes.",
+            filename=offers[0][1].filename,
+            formats=formats,
+            size=sum(o.size for _, o in offers),
+            download_markers=[downloads.marker(o, "RESUME") for _, o in offers],
+            text=ats_resume.to_text(resume),
+            message=f"Your resume is ready ({', '.join(formats)}). The download links work for {downloads.TTL_SECONDS // 60} minutes.",
         )
 
 

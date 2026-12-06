@@ -62,9 +62,9 @@ class TotpCodeResult(BaseModel):
 
 
 class AtsResumeResult(BaseModel):
-    filename: str = Field(description="Generated resume filename.")
-    format: str = Field(description="File format: docx or pdf.")
-    size: int = Field(description="File size in bytes.")
-    download_markers: list[str] = Field(description="Download marker(s) for the file.")
+    filename: str = Field(description="Filename of the first generated file.")
+    formats: list[str] = Field(description="Formats generated: docx, pdf, markdown, html.")
+    size: int = Field(description="Total size of all files in bytes.")
+    download_markers: list[str] = Field(description="One download marker per generated file, in the order of formats.")
     text: str = Field(description="Plain text version of the resume.")
     message: str = Field(description="Summary message, safe to relay verbatim.")

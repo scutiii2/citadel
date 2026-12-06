@@ -7,8 +7,9 @@ import { ActionMessage, ConfirmModal, RecordDrawer } from "@citadel/ui";
 import { computed, ref, watch } from "vue";
 import DownloadCards from "../../../components/content/DownloadCards.vue";
 import ResumeForm from "../../../components/resume/ResumeForm.vue";
+import ResumeFormats from "../../../components/resume/ResumeFormats.vue";
 import { McpServerClient } from "../../../api/tools/McpServerClient";
-import { emptyResume, toToolArguments, type ResumeData } from "../../../components/resume/resumeData";
+import { emptyResume, toToolArguments, type ResumeData, type ResumeFormat } from "../../../components/resume/resumeData";
 import { downloadMarkersOf } from "../../../utils/content/downloads";
 import { errorMessage } from "../../../utils/errors";
 import { useJobsStore } from "../stores/jobs";
@@ -20,7 +21,7 @@ const emit = defineEmits<{ close: [] }>();
 const store = useJobsStore();
 const server = new McpServerClient();
 const resume = ref<ResumeData>(emptyResume());
-const format = ref<"docx" | "pdf">("docx");
+const formats = ref<ResumeFormat[]>(["docx"]);
 const font = ref("Calibri");
 const structuring = ref(false);
 const busy = ref(false);
@@ -52,13 +53,13 @@ async function structure(): Promise<void> {
   }
 }
 
-async function render(format_choice: "docx" | "pdf"): Promise<void> {
+async function render(): Promise<void> {
   if (busy.value) return;
   const mine = ++run;
   busy.value = true;
   error.value = "";
   try {
-    const outcome = await server.runTool("tool_gen_atsResume", toToolArguments(resume.value, format_choice, font.value));
+    const outcome = await server.runTool("tool_gen_atsResume", toToolArguments(resume.value, formats.value, font.value));
     if (mine === run) {
       if (outcome.isError || !outcome.structured) {
         error.value = outcome.text || "The converter returned no resume.";
@@ -69,7 +70,6 @@ async function render(format_choice: "docx" | "pdf"): Promise<void> {
         downloadMarkers.value = downloadMarkersOf(JSON.stringify({ download_markers: markers }));
         renderedText.value = typeof outcome.structured.text === "string" ? outcome.structured.text : "";
         renderedName.value = typeof outcome.structured.filename === "string" ? outcome.structured.filename : "";
-        format.value = format_choice;
       }
     }
   } catch (err) {
@@ -121,6 +121,7 @@ watch(() => props.open, async (open) => {
       <template v-else>
         <p class="banner" role="note">Check this against your resume. The converter can miss or reword things.</p>
         <ResumeForm v-model="resume" />
+        <ResumeFormats v-model="formats" />
         <section class="ats-output" aria-label="Result">
           <ActionMessage v-if="notice" kind="ok" :text="notice" />
           <DownloadCards v-if="downloadMarkers.length" :downloads="downloadCards" />
@@ -130,8 +131,7 @@ watch(() => props.open, async (open) => {
     </div>
 
     <template #footer>
-      <button type="button" class="pill-btn" :aria-busy="busy" :disabled="busy || structuring" @click="render('docx')">Download DOCX</button>
-      <button type="button" class="pill-btn" :aria-busy="busy" :disabled="busy || structuring" @click="render('pdf')">Download PDF</button>
+      <button type="button" class="pill-btn" :aria-busy="busy" :disabled="busy || structuring" @click="render()">Generate files</button>
       <button type="button" class="pill-btn primary" :aria-busy="busy" :disabled="!rendered || busy" @click="confirmUse = true">Use as my resume</button>
     </template>
   </RecordDrawer>

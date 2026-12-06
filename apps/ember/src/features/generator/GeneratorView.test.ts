@@ -404,6 +404,22 @@ describe("GeneratorView", () => {
       expect((w.get('input[autocomplete="name"]').element as HTMLInputElement).value).toBe("Maria Santos");
     });
 
+    it("sends the formats the user ticks and keeps one on", async () => {
+      const w = await show("");
+      await w.get('button[aria-label="Open ATS resume"]').trigger("click");
+      await flushPromises();
+      await w.get('input[autocomplete="name"]').setValue("Maria Santos");
+      await w.get('input[type="email"]').setValue("maria@example.com");
+      await w.get('input[aria-label="PDF"]').setValue(true);
+      await w.get('input[aria-label="HTML"]').setValue(true);
+      await w.get('input[aria-label="DOCX"]').setValue(false);
+      await w.get('input[aria-label="PDF"]').setValue(false);
+      await w.get('input[aria-label="HTML"]').setValue(false); // the last one stays on
+      await w.get("form").trigger("submit");
+      await flushPromises();
+      expect(mocks.runTool).toHaveBeenCalledWith("tool_gen_atsResume", expect.objectContaining({ formats: ["html"] }));
+    });
+
     it("calls tool_gen_atsResume with the form data and shows the result", async () => {
       const w = await show("");
       await w.get('button[aria-label="Open ATS resume"]').trigger("click");
@@ -416,7 +432,7 @@ describe("GeneratorView", () => {
       await flushPromises();
       expect(mocks.runTool).toHaveBeenCalledWith("tool_gen_atsResume", expect.objectContaining({
         resume: expect.objectContaining({ name: "Maria Santos", email: "maria@example.com" }),
-        format: "docx",
+        formats: ["docx"],
         font: "Calibri",
       }));
       expect(w.text()).toContain("Maria_Santos_Resume.docx");

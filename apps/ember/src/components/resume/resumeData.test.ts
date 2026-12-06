@@ -12,8 +12,8 @@ describe("toToolArguments", () => {
     ];
     resume.education = [{ school: "UP", degree: "", location: "", start: "", end: "", details: " " }];
     resume.projects = [{ name: "", description: "", bullets: [] }];
-    const args = toToolArguments(resume, "docx", "Calibri");
-    expect(args.format).toBe("docx");
+    const args = toToolArguments(resume, ["docx"], "Calibri");
+    expect(args.formats).toEqual(["docx"]);
     expect(args.font).toBe("Calibri");
     const data = args.resume as Record<string, unknown>;
     expect(data.name).toBe("Maria Santos");
@@ -26,9 +26,9 @@ describe("toToolArguments", () => {
     expect(data.links).toEqual([]);
   });
 
-  it("passes pdf format through", () => {
-    const args = toToolArguments({ ...emptyResume(), name: "Ana" }, "pdf", "Arial");
-    expect(args.format).toBe("pdf");
+  it("passes every chosen format through", () => {
+    const args = toToolArguments({ ...emptyResume(), name: "Ana" }, ["pdf", "markdown", "html"], "Arial");
+    expect(args.formats).toEqual(["pdf", "markdown", "html"]);
     expect(args.font).toBe("Arial");
   });
 });

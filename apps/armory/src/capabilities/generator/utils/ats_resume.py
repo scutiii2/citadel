@@ -1,4 +1,4 @@
-"""ATS-friendly resume: data model and DOCX/PDF renderers. One column, standard headings, no tables or images."""
+"""ATS-friendly resume: data model and DOCX/PDF/Markdown/HTML renderers. One column, standard headings, no tables or images."""
 
 from __future__ import annotations
 
@@ -8,6 +8,8 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
+FORMATS = ("docx", "pdf", "markdown", "html")
+EXTENSIONS = {"docx": "docx", "pdf": "pdf", "markdown": "md", "html": "html"}
 FONTS = ("Calibri", "Arial", "Times New Roman")
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
@@ -122,6 +124,42 @@ def to_text(data: ResumeData) -> str:
         for bold, plain, bullets in entries:
             lines += [x for x in (bold, plain) if x] + [f"- {b}" for b in bullets]
     return "\n".join(line for i, line in enumerate(lines) if line or i > 0).strip() + "\n"
+
+
+def render_markdown(data: ResumeData) -> bytes:
+    lines = [f"# {data.name}", "", _contact(data)]
+    for title, entries in _blocks(data):
+        lines += ["", f"## {title}"]
+        for bold, plain, bullets in entries:
+            if bold:
+                lines += ["", f"**{bold}**"]
+            if plain:
+                lines += ["", plain] if not bold else [plain + "  "]
+            if bullets:
+                lines += [""] + [f"- {b}" for b in bullets]
+    return ("\n".join(lines).replace("\n\n\n", "\n\n").strip() + "\n").encode("utf-8")
+
+
+def render_html(data: ResumeData, font: str = "Calibri") -> bytes:
+    from html import escape as e
+
+    if font not in FONTS:
+        raise ValueError(f"font must be one of {', '.join(FONTS)}")
+    out = [f"<h1>{e(data.name)}</h1>", f"<p>{e(_contact(data))}</p>"]
+    for title, entries in _blocks(data):
+        out.append(f"<h2>{e(title)}</h2>")
+        for bold, plain, bullets in entries:
+            if bold:
+                out.append(f"<h3>{e(bold)}</h3>")
+            if plain:
+                out.append(f"<p>{e(plain)}</p>")
+            if bullets:
+                out.append("<ul>" + "".join(f"<li>{e(b)}</li>" for b in bullets) + "</ul>")
+    body = "\n".join(out)
+    return (f'<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><title>{e(data.name)} - Resume</title>'
+            f'<style>body{{font-family:"{font}",sans-serif;max-width:48rem;margin:2rem auto;padding:0 1rem;line-height:1.4}}'
+            f'h2{{border-bottom:1px solid #000;font-size:1.1rem;text-transform:uppercase}}h3{{margin:.8rem 0 0;font-size:1rem}}p{{margin:.2rem 0}}</style>'
+            f'</head><body>\n{body}\n</body></html>\n').encode("utf-8")
 
 
 def render_docx(data: ResumeData, font: str = "Calibri") -> bytes:
