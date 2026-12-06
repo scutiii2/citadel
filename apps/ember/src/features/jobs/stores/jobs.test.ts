@@ -104,6 +104,43 @@ describe("useJobsStore", () => {
     expect(client.listings).toHaveBeenCalledTimes(2); // load + reload after the run
   });
 
+  it("refreshAll tells the user when there is nothing to run", async () => {
+    const store = useJobsStore();
+    await store.load();
+    await store.refreshAll();
+    expect(client.runSearch).not.toHaveBeenCalled();
+    expect(store.notice).toBe("Add a saved search first.");
+    expect(store.refreshing).toBe(false);
+  });
+
+  it("refreshAll reports new jobs, and each failed search with its reason", async () => {
+    const store = useJobsStore();
+    client.searches.mockResolvedValue([makeSearch("s1"), makeSearch("s2", { name: "ph" })]);
+    client.runSearch.mockResolvedValueOnce({ new: 3 }).mockRejectedValueOnce(new ApiError(502, "JSearch could not be reached"));
+    await store.load();
+    await store.refreshAll();
+    expect(store.error).toContain("ph: ");
+    expect(store.error).toContain("JSearch could not be reached");
+    expect(store.refreshing).toBe(false);
+    client.runSearch.mockResolvedValue({ new: 2 });
+    client.runSearch.mockResolvedValueOnce({ new: 2 });
+    client.searches.mockResolvedValue([makeSearch("s1")]);
+    await store.load();
+    await store.refreshAll();
+    expect(store.error).toBe("");
+    expect(store.notice).toBe("2 new jobs found.");
+  });
+
+  it("refreshAll shows the error Stronghold saved on a search when the run itself answered 200", async () => {
+    const store = useJobsStore();
+    client.runSearch.mockResolvedValue({ new: 0 });
+    client.searches.mockResolvedValue([makeSearch("s1", { last_error: "JSearch is not configured" })]);
+    await store.load();
+    await store.refreshAll();
+    expect(store.error).toBe("py: JSearch is not configured");
+    expect(store.notice).toBe("");
+  });
+
   it("classifyUnknown runs once and reloads", async () => {
     const store = useJobsStore();
     client.listings.mockResolvedValue([makeListing("a")]);
