@@ -31,8 +31,8 @@ def test_passthrough_photos_and_closed_purge(client: TestClient, upstream: FakeU
     assert upstream.requests[-1].url.params["category"] == "cafe"
     assert client.get("/api/places/search?q=ramen%26bar").status_code == 200
     assert upstream.requests[-1].url.params["q"] == "ramen&bar"
-    assert client.get("/api/places/nearby?lat=1.5&lon=2.5").status_code == 200
-    assert upstream.requests[-1].url.path == "/places/nearby" and upstream.requests[-1].url.params["lat"] == "1.5"
+    assert client.get("/api/places/nearby?lat=1.5&lon=2.5&kind=cafe").status_code == 200
+    assert upstream.requests[-1].url.path == "/places/nearby" and upstream.requests[-1].url.params["kind"] == "cafe"
     big = client.post(f"/api/places/{ID}/comments/{ID}/photos", json={"data": "A" * 3_000_000})
     assert big.status_code == 200
     served = client.get(PHOTO)
@@ -47,6 +47,6 @@ def test_passthrough_photos_and_closed_purge(client: TestClient, upstream: FakeU
 def test_a_failed_lookup_says_why(client: TestClient, upstream: FakeUpstream, email: FakeEmailSender) -> None:
     upstream.handler = lambda request: httpx.Response(503, json={"detail": "openstreetmap timed out"})
     as_admin(client)
-    failed = client.get("/api/places/nearby?lat=1.5&lon=2.5")
+    failed = client.get("/api/places/nearby?lat=1.5&lon=2.5&kind=cafe")
     assert (failed.status_code, failed.json()["detail"]) == (503, "openstreetmap timed out")
     assert client.get("/api/places").status_code == 502

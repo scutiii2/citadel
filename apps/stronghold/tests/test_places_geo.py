@@ -58,36 +58,21 @@ def place(osm_id, name, category, kind, lat):
             "lat": str(lat), "lon": "120.979", "category": category, "type": kind}
 
 
-def test_landmarks_round_the_position_and_list_sights_first():
+def test_landmarks_of_one_kind_round_the_position_and_come_nearest_first():
     seen = []
-    answers = {"[restaurant]": [place(1, "Grill", "amenity", "restaurant", 14.5831), place(3, "", "amenity", "bar", 14.58)],
-               "[monument]": [place(2, "Statue", "historic", "memorial", 14.59)]}
+    items = [place(1, "Far", "amenity", "cafe", 14.59), place(2, "", "amenity", "cafe", 14.58),
+             place(3, "Near", "amenity", "cafe", 14.5831)]
 
     def handler(request):
         seen.append(request)
-        return httpx.Response(200, json=answers.get(request.url.params["q"], []))
+        return httpx.Response(200, json=items)
 
-    found = run(client(handler).nearby(14.582987, 120.979261))
-    assert [(h["name"], h["category"]) for h in found] == [("Statue", "attraction"), ("Grill", "restaurant")]
-    assert seen[0].url.params["bounded"] == "1" and "14.59019" in seen[0].url.params["viewbox"]
-    assert not any("14.582987" in str(r.url) for r in seen)
-
-
-def test_many_sights_leave_room_for_food():
-    def handler(request):
-        q = request.url.params["q"]
-        if q == "[monument]":
-            return httpx.Response(200, json=[place(i, f"M{i}", "historic", "memorial", 14.583) for i in range(40)])
-        if q == "[cafe]":
-            return httpx.Response(200, json=[place(100 + i, f"C{i}", "amenity", "cafe", 14.584) for i in range(40)])
-        return httpx.Response(200, json=[])
-
-    found = run(client(handler).nearby(14.583, 120.979))
-    assert [h["category"] for h in found] == ["attraction"] * 15 + ["cafe"] * 15
+    found = run(client(handler).nearby(14.582987, 120.979261, "cafe"))
+    assert [h["name"] for h in found] == ["Near", "Far"]
+    assert seen[0].url.params["q"] == "[cafe]" and seen[0].url.params["bounded"] == "1"
+    assert "14.60097" in seen[0].url.params["viewbox"] and "14.582987" not in str(seen[0].url)
 
 
-def test_a_late_failure_keeps_what_was_found_and_an_early_one_is_an_error():
-    answers = [httpx.Response(200, json=[place(1, "Grill", "amenity", "restaurant", 14.583)]), httpx.Response(429)]
-    assert [h["name"] for h in run(client(lambda r: answers.pop(0)).nearby(14.583, 120.979))] == ["Grill"]
+def test_a_failed_landmark_lookup_is_an_error():
     with pytest.raises(GeoError):
-        run(client(lambda r: httpx.Response(429)).nearby(14.583, 120.979))
+        run(client(lambda r: httpx.Response(429)).nearby(14.583, 120.979, "bar"))

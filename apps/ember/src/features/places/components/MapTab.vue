@@ -6,6 +6,7 @@ import { errorMessage } from "../../../utils/errors";
 import { placesClient, type Hit, type Place } from "../api/PlacesClient";
 import type { Prefill } from "../filters";
 import { CATEGORY_LABEL, nearAddress, OSM_ATTRIBUTION } from "../labels";
+import { LANDMARK_KINDS, mergeLandmarks } from "../nearby";
 import PlacesMap from "./PlacesMap.vue";
 
 /** Opens on the viewer's surroundings with the landmarks there. Search OpenStreetMap (on submit only,
@@ -40,22 +41,25 @@ const marked = (hits: Hit[]): Hit[] => hits.map((hit) => ({ ...hit, saved_id: sa
 const found = computed(() => results.value && marked(results.value));
 const around = computed(() => marked(landmarks.value));
 
+/** One request per kind, all at once; each kind joins the list the moment its answer arrives. */
 async function showLandmarks(lat: number, lon: number): Promise<void> {
   const run = ++lookups;
   looking.value = true;
   landmarkNote.value = "";
-  try {
-    const hits = await placesClient.nearby(lat, lon);
-    if (run !== lookups) return;
-    landmarks.value = hits;
-    if (!hits.length) landmarkNote.value = "No named landmarks within 800 m.";
-  } catch (err) {
-    if (run !== lookups) return;
-    landmarks.value = [];
-    landmarkNote.value = `Could not load landmarks: ${errorMessage(err)}`;
-  } finally {
-    if (run === lookups) looking.value = false;
-  }
+  landmarks.value = [];
+  let failure = "";
+  await Promise.all(LANDMARK_KINDS.map(async (kind) => {
+    try {
+      const hits = await placesClient.nearby(lat, lon, kind);
+      if (run === lookups) landmarks.value = mergeLandmarks(landmarks.value, hits, lat, lon);
+    } catch (err) {
+      failure = errorMessage(err);
+    }
+  }));
+  if (run !== lookups) return;
+  looking.value = false;
+  if (!landmarks.value.length) landmarkNote.value = failure ? `Could not load landmarks: ${failure}` : "No named landmarks within 2 km.";
+  else if (failure) landmarkNote.value = `Some landmarks could not be loaded: ${failure}`;
 }
 
 /** Browsers give a position only to a secure page (HTTPS, localhost or the Windows app). */

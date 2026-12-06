@@ -81,7 +81,7 @@ Added 2026-12-05, replacing the "my location" exclusion below.
 
 - The Map tab asks the browser for the position on opening and on "Near me", centres on it at zoom 16 and marks it. No tracking while the viewer moves.
 - Browsers give a position only to a secure page. On a plain HTTP address the tab says so, and "Landmarks here" works around a dropped pin.
-- `GET /places/nearby?lat=&lon=` asks Nominatim for named places in a box about 800 m around: restaurants, cafes, fast food, bars, attractions, museums and monuments, one request each. At most 30, sights first, sights and food each keeping up to half. The position is rounded to 3 decimals (about 100 m), shares the 1 request per second pace and the 24 hour cache, and is not stored in the places record. No new request starts after 20 seconds, and a failure after something was found returns what there is.
+- `GET /places/nearby?lat=&lon=&kind=` asks Nominatim for named places of one kind in a box about 2 km around, nearest first, up to 40. The kinds are `attraction`, `museum`, `monument`, `restaurant`, `cafe`, `fast_food` and `bar`. Ember sends all seven at once and adds each answer to the list when it arrives; the server paces them at 1 request per second and queues up to 10 seconds. Ember shows sights first, then food and drink, nearest first, up to 30 of each group. The position is rounded to 3 decimals (about 100 m), shares the 24 hour cache, and is not stored in the places record.
 - Overpass was tried first and dropped: the public server answered in 25 to 55 seconds or not at all.
 
 ## Routes (Stronghold; Portcullis passes them on under `/api`)
