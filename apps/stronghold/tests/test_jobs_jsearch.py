@@ -31,8 +31,9 @@ def test_search_sends_country_ph_and_headers():
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen["params"] = dict(request.url.params)
+        seen["path"] = request.url.path
         seen["key"] = request.headers["x-rapidapi-key"]
-        return httpx.Response(200, json={"data": [RAW, {"job_title": ""}]})
+        return httpx.Response(200, json={"data": {"jobs": [RAW, {"job_title": ""}], "cursor": "c"}})
 
     client = jsearch.JSearch(lambda: "k1", transport=httpx.MockTransport(handler))
     rows = asyncio.run(client.search("python", remote=True, types=["FULLTIME", "INTERN"]))
@@ -40,6 +41,12 @@ def test_search_sends_country_ph_and_headers():
     assert seen["key"] == "k1"
     assert seen["params"]["country"] == "ph" and seen["params"]["work_from_home"] == "true"
     assert seen["params"]["employment_types"] == "FULLTIME,INTERN"
+    assert seen["path"] == "/search-v2"
+
+
+def test_normalize_keeps_a_job_with_empty_employment_types():
+    row = jsearch.normalize({**RAW, "job_employment_type": "", "job_employment_types": "", "job_salary_currency": None})
+    assert row["types"] == [] and row["salary"].strip().startswith("30,000")
 
 
 def test_search_without_key_and_on_429():

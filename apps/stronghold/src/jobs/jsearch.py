@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-URL = "https://jsearch.p.rapidapi.com/search"
+URL = "https://jsearch.p.rapidapi.com/search-v2"
 HOST = "jsearch.p.rapidapi.com"
 
 
@@ -64,6 +64,8 @@ class JSearch:
             raise JSearchError(f"JSearch answered {response.status_code}")
         try:
             data = response.json().get("data") or []
+            if isinstance(data, dict):  # search-v2 answers {"jobs": [...], "cursor": ...}
+                data = data.get("jobs") or []
         except ValueError as error:
             raise JSearchError("JSearch sent an unreadable answer") from error
         return [row for row in map(normalize, data) if row]
