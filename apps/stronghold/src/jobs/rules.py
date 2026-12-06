@@ -15,7 +15,7 @@ _FREELANCE = re.compile(r"\b(freelanc\w*|project[- ]based|per[- ]project|gig|ind
 _PART = re.compile(r"\bpart[- ]time\b", re.I)
 _CONTRACT = re.compile(r"\b(contract|b2b|fixed[- ]term|temporary)\b", re.I)
 _INTERN = re.compile(r"\b(intern|internship|ojt)\b", re.I)
-_FULL = re.compile(r"\b(full[- ]time|permanent|regular)\b", re.I)
+_FULL = re.compile(r"\b(full[- ]time|permanent|regular (employment|position|staff))\b", re.I)
 _SINGLE = {"FULLTIME": "full_time", "PARTTIME": "part_time", "INTERN": "internship"}
 
 
@@ -27,19 +27,27 @@ class JobsError(Exception):
         self.status, self.message = status, message
 
 
+_FAMILIES = (("freelance", _FREELANCE), ("part_time", _PART), ("contract", _CONTRACT),
+             ("internship", _INTERN), ("full_time", _FULL))
+
+
+def _found(text: str) -> list[str]:
+    return [label for label, pattern in _FAMILIES if pattern.search(text)]
+
+
 def classify(title: str, description: str, source_types: Iterable[str]) -> Employment:
+    """The title decides first. Then a source type. Then the description, but only when it names one
+    kind of work: a post that lists full-time, part-time and freelance together says nothing."""
     types = {t.upper() for t in source_types}
-    text = f"{title}\n{description[:800]}"
-    if _FREELANCE.search(text):
-        return "freelance"
+    in_title = _found(title)
+    if in_title:
+        return in_title[0]  # type: ignore[return-value]
     if types == {"CONTRACTOR"}:
         return "contract"
     if len(types) == 1 and next(iter(types)) in _SINGLE:
         return _SINGLE[next(iter(types))]  # type: ignore[return-value]
-    for pattern, label in ((_PART, "part_time"), (_CONTRACT, "contract"), (_INTERN, "internship"), (_FULL, "full_time")):
-        if pattern.search(text):
-            return label  # type: ignore[return-value]
-    return "unknown"
+    in_text = _found(description[:2000])
+    return in_text[0] if len(in_text) == 1 else "unknown"  # type: ignore[return-value]
 
 
 def match(skills: Iterable[str], title: str, description: str) -> int | None:

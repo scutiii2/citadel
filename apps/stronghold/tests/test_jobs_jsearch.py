@@ -49,6 +49,10 @@ def test_normalize_keeps_a_job_with_empty_employment_types():
     assert row["types"] == [] and row["salary"].strip().startswith("30,000")
 
 
+def test_remote_comes_from_the_title_when_the_flag_is_false():
+    assert jsearch.normalize({**RAW, "job_title": "Developer (Remote)", "job_is_remote": False})["remote"] is True
+
+
 def test_search_without_key_and_on_429():
     client = jsearch.JSearch(lambda: "", transport=httpx.MockTransport(lambda r: httpx.Response(200, json={})))
     with pytest.raises(jsearch.JSearchError) as no_key:

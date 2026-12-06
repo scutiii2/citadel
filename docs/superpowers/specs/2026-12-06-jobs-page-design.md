@@ -86,13 +86,15 @@ All three collections go in `src/schema/catalog.py` with the purge route `DELETE
 
 ## Classification
 
-Order, first match wins, on `title` plus the first 800 characters of `description`:
+Order, first match wins:
 
-1. A freelance word (`freelance`, `project-based`, `per project`, `gig`, `independent contractor`) gives `freelance`.
+1. The title names one of: freelance (`freelance`, `project-based`, `per project`, `gig`, `independent contractor`), part-time, contract (`contract`, `b2b`, `fixed-term`, `temporary`), internship (`intern`, `internship`, `ojt`), full-time (`full-time`, `permanent`, `regular employment|position|staff`). The first family in that order wins.
 2. The source types are exactly `{CONTRACTOR}` gives `contract`.
 3. The source gives exactly one other type: `FULLTIME` gives `full_time`, `PARTTIME` gives `part_time`, `INTERN` gives `internship`.
-4. Text words: `part-time`, then `contract`, `b2b`, `fixed-term`, `temporary`, then `intern`, `ojt`, then `full-time`, `permanent`, `regular`.
+4. The first 2,000 characters of the description name exactly one family. A post that lists several (for example full-time, part-time and freelance together) says nothing and stays `unknown`.
 5. Otherwise `unknown`.
+
+Measured on 10 real JSearch jobs for `country=ph` (2026-12-06): the source types were empty on all 10 and about half the posts never state a type, so many jobs stay `unknown` by design.
 
 `unknown` jobs are classified by Triage as a `choice` question over the five labels, with the job text fenced as data. At most 20 jobs per request to `POST /jobs/classify`, run with the signed-in account's identity. The background refresh has no account token and does not call Triage. If Triage is unavailable, low-confidence or uncertain, the job stays `unknown`; the code never guesses. A user can set the label by hand (`employment_by` = `manual`).
 
@@ -104,9 +106,10 @@ Skill suggestions: when a resume is saved, the response lists terms from a bundl
 
 ## JSearch
 
-- Host fixed to `https://jsearch.p.rapidapi.com/search`. Async client, 8 second timeout, no redirects.
+- Host fixed to `https://jsearch.p.rapidapi.com/search-v2`. Async client, 8 second timeout, no redirects.
 - Request: `query`, `page=1`, `num_pages=1`, `country=ph`, `date_posted=week`, plus `work_from_home` and `employment_types` when the search sets them.
 - Headers `X-RapidAPI-Key` and `X-RapidAPI-Host`. The key is entered in Stronghold Admin, stored encrypted with `SecretBox` in the settings database, write-only. A Test button runs one search.
+- The answer shape is `{status, request_id, parameters, data: {jobs: [...], cursor}}`; the path is `/search-v2` (`/search` returns 404 "Endpoint does not exist"). The `employment_types` and `work_from_home` filters are accepted but their effect is unproven, and `job_is_remote` was `false` on every job, so `remote` is also true when the title contains the word "remote".
 - Used response fields: `job_title`, `employer_name`, `job_city`, `job_state`, `job_country`, `job_apply_link`, `job_publisher`, `job_posted_at_datetime_utc`, `job_description`, `job_employment_types` (fall back to `job_employment_type`), `job_is_remote`, `job_min_salary`, `job_max_salary`, `job_salary_currency`. Task 2 checks these names against one real answer and fixes the fixture if they differ.
 - Text from JSearch is plain text everywhere and fenced as data in tool results.
 - No key: search answers "JSearch is not configured" (error 1001). A JSearch failure or HTTP 429 uses the existing dependency error numbers and is saved in the search's `last_error`.

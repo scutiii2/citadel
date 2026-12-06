@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Sequence
 from urllib.parse import urlparse
 
@@ -37,7 +38,7 @@ def normalize(raw: dict) -> dict:
         "posted_at": raw.get("job_posted_at_datetime_utc") or "",
         "description": (raw.get("job_description") or "")[:4000],
         "salary": _money(raw.get("job_min_salary"), raw.get("job_max_salary"), raw.get("job_salary_currency") or ""),
-        "remote": bool(raw.get("job_is_remote")), "types": [str(t).upper() for t in types],
+        "remote": bool(raw.get("job_is_remote")) or bool(re.search(r"\bremote\b", title, re.I)), "types": [str(t).upper() for t in types],
     }
 
 

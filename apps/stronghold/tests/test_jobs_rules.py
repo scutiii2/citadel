@@ -16,6 +16,10 @@ from src.jobs import rules, vocabulary
     ("Marketing", "", ["INTERN"], "internship"),
     ("Engineer", "Regular employment, full time", [], "full_time"),
     ("Anything", "", [], "unknown"),
+    ("Part-Time Full-Stack Developer", "full-time or part-time", [], "part_time"),
+    ("Developer", "Open to full-time, part-time, freelance and contractors", [], "unknown"),
+    ("Developer", "x" * 1200 + " This is a full-time role.", [], "full_time"),
+    ("Developer", "We work on a regular basis with partners.", [], "unknown"),
 ])
 def test_classify(title, desc, types, expected):
     assert rules.classify(title, desc, types) == expected
