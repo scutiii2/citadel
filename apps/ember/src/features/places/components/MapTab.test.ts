@@ -73,6 +73,20 @@ describe("MapTab", () => {
     Object.defineProperty(navigator, "permissions", { value: undefined, configurable: true });
   });
 
+  it("lists landmarks around a search result", async () => {
+    secure(false);
+    const ramen = { name: "Ramen Ya", address: "Ramen Ya, Manila", lat: 14.6, lon: 121.1, osm_ref: "node/7", category: "restaurant", saved_id: null };
+    client.search.mockResolvedValue([ramen]);
+    client.nearby.mockResolvedValue([]);
+    const wrapper = page();
+    await wrapper.get("input").setValue("ramen");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    await wrapper.get('[aria-label="Landmarks around Ramen Ya"]').trigger("click");
+    expect(focus).toHaveBeenCalledWith(14.6, 121.1, 16);
+    expect(client.nearby).toHaveBeenCalledWith(14.6, 121.1);
+  });
+
   it("explains an insecure address and asks for nothing", async () => {
     secure(false);
     const wrapper = page();

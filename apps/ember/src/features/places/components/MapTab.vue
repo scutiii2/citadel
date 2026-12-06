@@ -114,6 +114,12 @@ function chooseLandmark(hit: Hit): void {
   else emit("add", fromHit(hit));
 }
 
+/** Centre on a search result and list what is around it, with no need for the viewer's own position. */
+function lookAround(hit: Hit): void {
+  map.value?.focus(hit.lat, hit.lon, 16);
+  void showLandmarks(hit.lat, hit.lon);
+}
+
 async function search(): Promise<void> {
   const q = query.value.trim();
   if (q.length < 2) return;
@@ -169,6 +175,7 @@ function addDropped(): void {
     <li v-for="hit in found" :key="hit.osm_ref">
       <span class="places-what"><strong>{{ hit.name }}</strong> <span class="places-muted">{{ hit.address }}</span></span>
       <button type="button" class="link-btn" :aria-label="`Show ${hit.name} on the map`" @click="map?.focus(hit.lat, hit.lon)">Show</button>
+      <button type="button" class="link-btn" :aria-label="`Landmarks around ${hit.name}`" :disabled="looking" @click="lookAround(hit)">Nearby</button>
       <button v-if="hit.saved_id" type="button" class="pill-btn ghost" :aria-label="`Open ${hit.name}`" @click="emit('open', hit.saved_id)">Open</button>
       <button v-else type="button" class="pill-btn ghost" :aria-label="`Add ${hit.name}`" @click="emit('add', fromHit(hit))">Add</button>
     </li>
