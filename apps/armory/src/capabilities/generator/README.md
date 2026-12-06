@@ -13,7 +13,7 @@ Generate random passwords, passphrases, PINs, colors, one-time codes, and ATS-fr
 | `tool_gen_pickItems` | One random entry per round, with optional weights and elimination. | Local |
 | `tool_gen_generateTotpSecret` | New TOTP secret and otpauth:// URI. | Local |
 | `tool_gen_getTotpCode` | Current TOTP code for a secret. | Local |
-| `tool_gen_atsResume` | Generate ATS-friendly resume in DOCX or PDF. | Local |
+| `tool_gen_atsResume` | Generate ATS-friendly resume in DOCX, PDF, Markdown and/or HTML. | Local |
 
 ## Slash commands
 
@@ -26,7 +26,7 @@ Generate random passwords, passphrases, PINs, colors, one-time codes, and ATS-fr
 | `tool_gen_pickItems` | MCP only | `pool` (1–500 entries, up to 200 characters each), `rounds` (1–100), `eliminations` (default `true`), optional matching `weights` (whole numbers 1–1000, default equal). Duplicate labels represent separate entries. |
 | `tool_gen_generateTotpSecret` | `/gen totp_secret` | <ul><li>`issuer` - optional. Service name shown in the authenticator app.</li><li>`account` - optional. Account name shown in the authenticator app.</li><li>`email_to` - optional. Email address(es), comma-separated, to send the value to instead of showing it.</li></ul> |
 | `tool_gen_getTotpCode` | `/gen totp` | <ul><li>`secret` - required. Base32 TOTP secret.</li><li>`digits` - optional, default `6`. Code length (6 to 8).</li><li>`period` - optional, default `30`. Seconds each code stays valid (15 to 120).</li><li>`email_to` - optional. Email address(es), comma-separated, to send the value to instead of showing it.</li></ul> |
-| `tool_gen_atsResume` | MCP only | `resume` (structured resume data with name, contact, experience, education, skills, certifications, projects), `format` (default `docx`), `font` (default `Calibri`) |
+| `tool_gen_atsResume` | MCP only | `resume` (structured resume data with name, contact, experience, education, skills, certifications, projects), `formats` (list of `docx`, `pdf`, `markdown`, `html`; default `docx`), `font` (default `Calibri`) |
 
 ## ATS Resume
 

@@ -8,7 +8,8 @@ import { toBase64 } from "../../api/files/AttachmentsClient";
 import { McpServerClient } from "../../api/tools/McpServerClient";
 import DownloadCards from "../../components/content/DownloadCards.vue";
 import ResumeForm from "../../components/resume/ResumeForm.vue";
-import { emptyResume, hasContent, toToolArguments, type ResumeData } from "../../components/resume/resumeData";
+import ResumeFormats from "../../components/resume/ResumeFormats.vue";
+import { emptyResume, hasContent, toToolArguments, type ResumeData, type ResumeFormat } from "../../components/resume/resumeData";
 import { downloadMarkersOf } from "../../utils/content/downloads";
 import { errorMessage } from "../../utils/errors";
 
@@ -16,7 +17,7 @@ const emit = defineEmits<{ close: [] }>();
 
 const server = new McpServerClient();
 const resume = ref<ResumeData>(emptyResume());
-const format = ref<"docx" | "pdf">("docx");
+const formats = ref<ResumeFormat[]>(["docx"]);
 const font = ref("Calibri");
 const pasteText = ref("");
 const filling = ref(false);
@@ -30,7 +31,7 @@ const resultText = ref("");
 const resultMessage = ref("");
 let run = 0;
 
-watch([resume, format, font], () => {
+watch([resume, formats, font], () => {
   // A new render makes the old links stale; downloads expire like other Armory downloads.
   downloads.value = [];
   resultText.value = resultMessage.value = "";
@@ -84,7 +85,7 @@ async function generate(): Promise<void> {
   busy.value = true;
   error.value = "";
   try {
-    const outcome = await server.runTool("tool_gen_atsResume", toToolArguments(resume.value, format.value, font.value));
+    const outcome = await server.runTool("tool_gen_atsResume", toToolArguments(resume.value, formats.value, font.value));
     if (mine === run) {
       if (outcome.isError || !outcome.structured) {
         error.value = outcome.text || "The generator returned no resume.";
@@ -107,11 +108,12 @@ async function generate(): Promise<void> {
 <template>
   <RecordDrawer open title="ATS resume" :busy="busy || filling" :note="blocked" @close="emit('close')">
     <template #help>
-      <PanelHelp title="ATS resume">Fill the form, then render a resume file that applicant tracking systems read reliably: one column, standard headings, standard fonts.</PanelHelp>
+      <PanelHelp title="ATS resume">Fill the form, then render resume files (DOCX, PDF, Markdown, HTML; tick the ones you want) that applicant tracking systems read reliably: one column, standard headings, standard fonts.</PanelHelp>
     </template>
 
     <form id="ats-resume-form" class="ats-form" @submit.prevent="generate">
       <ResumeForm v-model="resume" />
+      <ResumeFormats v-model="formats" />
 
       <section class="ats-output" aria-label="Result">
         <p v-if="resultMessage" class="ats-meta">{{ resultMessage }}</p>

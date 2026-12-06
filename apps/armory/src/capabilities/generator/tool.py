@@ -3,7 +3,7 @@ Values are returned once (or emailed with `email_to`), never stored or logged.""
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from mcp.types import ToolAnnotations
 from pydantic import Field
@@ -152,15 +152,15 @@ def tool_gen_getTotpCode(
 
 
 # MCP-only: the argument is a structure; slash command would need a form.
-@mcp.tool(meta={"keywords": ["generator", "resume", "cv", "ATS", "docx", "pdf"], "display_label": "Generating ATS resume"},
+@mcp.tool(meta={"keywords": ["generator", "resume", "cv", "ATS", "docx", "pdf", "markdown", "html"], "display_label": "Generating ATS resume"},
           annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False))
 @offload
 def tool_gen_atsResume(
     resume: Annotated[ats_resume.ResumeData, Field(description="Structured resume data with name, contact, experience, education, skills, certifications, and projects.")],
-    format: Annotated[str, Field(description="Output format.", pattern="^(docx|pdf)$")] = "docx",
-    font: Annotated[str, Field(description="Font for DOCX output.", pattern="^(Calibri|Arial|Times New Roman)$")] = "Calibri",
+    formats: Annotated[list[Literal["docx", "pdf", "markdown", "html"]], Field(description="Formats to generate, one file each. Default docx.", min_length=1, max_length=4)] = ["docx"],  # noqa: B006 - never mutated
+    font: Annotated[str, Field(description="Font for DOCX and HTML output.", pattern="^(Calibri|Arial|Times New Roman)$")] = "Calibri",
 ) -> AtsResumeResult:
-    """Generate an ATS-friendly resume from structured data. Produces DOCX (default) or PDF.
+    """Generate an ATS-friendly resume from structured data. Produces DOCX (default), PDF, Markdown and/or HTML, one file per chosen format.
     The resume uses one column, standard section headings, and no tables or images.
     Pass only facts from the user's resume, never invent any. The download link expires."""
-    return domain.desk.ats_resume(resume, format, font)
+    return domain.desk.ats_resume(resume, formats, font)
