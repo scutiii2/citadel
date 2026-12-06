@@ -38,15 +38,16 @@ class JobsStore:
     async def profile(self, owner: str) -> dict[str, Any]:
         doc = await self._docs.get(PROFILES, owner)
         if doc is None:
-            return {"resume_name": "", "resume_text": "", "skills": [], "updated_at": ""}
-        return {k: doc[k] for k in ("resume_name", "resume_text", "skills", "updated_at")}
+            return {"resume_name": "", "resume_text": "", "skills": [], "ats": None, "updated_at": ""}
+        return {k: doc[k] for k in ("resume_name", "resume_text", "skills", "ats", "updated_at")}
 
     async def save_profile(self, owner: str, resume_name: str, resume_text: str,
-                           skills: list[str]) -> dict[str, Any]:
+                           skills: list[str], ats: dict | None = None) -> dict[str, Any]:
         doc = {
             "key": owner, "owner": owner, "resume_name": resume_name[:200],
             "resume_text": resume_text[:30000],
             "skills": [s.strip().lower()[:60] for s in skills if s.strip()][:100],
+            "ats": ats,
             "updated_at": _now(),
         }
         JobProfileDoc.model_validate(doc)

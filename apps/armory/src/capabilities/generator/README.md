@@ -1,6 +1,6 @@
 # capabilities/generator/
 
-Generate random passwords, passphrases, PINs, colors and one-time codes. Create TOTP secrets and show their current codes.
+Generate random passwords, passphrases, PINs, colors, one-time codes, and ATS-friendly resumes. Create TOTP secrets and show their current codes.
 
 ## Tools
 
@@ -13,6 +13,7 @@ Generate random passwords, passphrases, PINs, colors and one-time codes. Create 
 | `tool_gen_pickItems` | One random entry per round, with optional weights and elimination. | Local |
 | `tool_gen_generateTotpSecret` | New TOTP secret and otpauth:// URI. | Local |
 | `tool_gen_getTotpCode` | Current TOTP code for a secret. | Local |
+| `tool_gen_atsResume` | Generate ATS-friendly resume in DOCX or PDF. | Local |
 
 ## Slash commands
 
@@ -25,6 +26,11 @@ Generate random passwords, passphrases, PINs, colors and one-time codes. Create 
 | `tool_gen_pickItems` | MCP only | `pool` (1–500 entries, up to 200 characters each), `rounds` (1–100), `eliminations` (default `true`), optional matching `weights` (whole numbers 1–1000, default equal). Duplicate labels represent separate entries. |
 | `tool_gen_generateTotpSecret` | `/gen totp_secret` | <ul><li>`issuer` - optional. Service name shown in the authenticator app.</li><li>`account` - optional. Account name shown in the authenticator app.</li><li>`email_to` - optional. Email address(es), comma-separated, to send the value to instead of showing it.</li></ul> |
 | `tool_gen_getTotpCode` | `/gen totp` | <ul><li>`secret` - required. Base32 TOTP secret.</li><li>`digits` - optional, default `6`. Code length (6 to 8).</li><li>`period` - optional, default `30`. Seconds each code stays valid (15 to 120).</li><li>`email_to` - optional. Email address(es), comma-separated, to send the value to instead of showing it.</li></ul> |
+| `tool_gen_atsResume` | MCP only | `resume` (structured resume data with name, contact, experience, education, skills, certifications, projects), `format` (default `docx`), `font` (default `Calibri`) |
+
+## ATS Resume
+
+`tool_gen_atsResume` generates an ATS-friendly resume from structured data. The output is one column with standard section headings (Summary, Experience, Education, Skills, Certifications, Projects), no tables or images, using Calibri/Arial/Times New Roman fonts. The download link expires after the default TTL.
 
 ## Typical workflow
 

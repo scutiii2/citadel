@@ -10,6 +10,7 @@ from pydantic import Field
 
 from src.capabilities.generator import domain
 from src.capabilities.generator.contract import (
+    AtsResumeResult,
     ColorResult,
     PassphraseResult,
     PasswordResult,
@@ -18,6 +19,7 @@ from src.capabilities.generator.contract import (
     TotpCodeResult,
     TotpSecretResult,
 )
+from src.capabilities.generator.utils import ats_resume
 from src.commands import command
 from src.offload import offload
 from src.server import mcp
@@ -147,3 +149,18 @@ def tool_gen_getTotpCode(
     should ask for this; the secret is not stored. If `email_to` was set the
     code is emailed instead and not returned."""
     return domain.desk.get_totp_code(secret, digits, period, email_to=email_to)
+
+
+# MCP-only: the argument is a structure; slash command would need a form.
+@mcp.tool(meta={"keywords": ["generator", "resume", "cv", "ATS", "docx", "pdf"], "display_label": "Generating ATS resume"},
+          annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False))
+@offload
+def tool_gen_atsResume(
+    resume: Annotated[ats_resume.ResumeData, Field(description="Structured resume data with name, contact, experience, education, skills, certifications, and projects.")],
+    format: Annotated[str, Field(description="Output format.", pattern="^(docx|pdf)$")] = "docx",
+    font: Annotated[str, Field(description="Font for DOCX output.", pattern="^(Calibri|Arial|Times New Roman)$")] = "Calibri",
+) -> AtsResumeResult:
+    """Generate an ATS-friendly resume from structured data. Produces DOCX (default) or PDF.
+    The resume uses one column, standard section headings, and no tables or images.
+    Pass only facts from the user's resume, never invent any. The download link expires."""
+    return domain.desk.ats_resume(resume, format, font)

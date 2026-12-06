@@ -31,6 +31,7 @@ from src.watch.tmdb import Tmdb, TmdbError
 from src.jobs import routes as jobs_routes
 from src.jobs.classifier import JobsClassifier
 from src.jobs.jsearch import JSearch
+from src.jobs.resume_writer import ResumeWriter
 from src.jobs.rules import JobsError
 from src.jobs.service import JobsRefresher, JobsService
 from src.jobs.settings import Budget, JobsKey
@@ -222,6 +223,7 @@ def create_app(
             TriageQuestions(app.state.agent_gateway, app.state.agents), app.state.usage,
             min_confidence=ticket_config.laya_min_confidence,
             timeout=ticket_config.laya_timeout_seconds)
+        app.state.jobs_resume_writer = ResumeWriter(app.state.agents, app.state.agent_gateway, app.state.usage)
         app.state.jobs_service = JobsService(app.state.jobs, app.state.jobs_client, app.state.jobs_budget)
         app.state.turns = TurnRegistry(
             app.state.chats, app.state.usage, app.state.agent_gateway, settings.usage, PlatformLogs(app.state.platform),

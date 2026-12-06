@@ -18,6 +18,7 @@ from itertools import accumulate
 from urllib.parse import quote, urlencode
 
 from src.capabilities.generator.contract import (
+    AtsResumeResult,
     ColorResult,
     PassphraseResult,
     PasswordResult,
@@ -26,7 +27,9 @@ from src.capabilities.generator.contract import (
     TotpCodeResult,
     TotpSecretResult,
 )
+from src.capabilities.generator.utils import ats_resume
 from src.capabilities.generator.utils.wordlist import WORDS
+from src.services import downloads, identity_context
 from src.services.email import delivery as email_delivery
 from src.services.email.recipients import parse_recipients
 
@@ -255,6 +258,27 @@ class GeneratorDesk:
             message=f"Current code {code}, valid for {remaining} more seconds.",
         )
         return _email_instead(result, recipients, "TOTP code", [f"Code: {code} (valid for {remaining} more seconds)"], ("code",))
+
+    def ats_resume(self, resume: ats_resume.ResumeData, format: str = "docx", font: str = "Calibri") -> AtsResumeResult:
+        """Render a structured resume as ATS-friendly DOCX or PDF. Does not store the file."""
+        owner = identity_context.current_username()
+        if format == "docx":
+            data = ats_resume.render_docx(resume, font)
+        elif format == "pdf":
+            data = ats_resume.render_pdf(resume)
+        else:
+            raise ValueError(f"format must be 'docx' or 'pdf', not {format!r}")
+
+        download = downloads.registry.offer(owner, ats_resume.file_name(resume, format), data)
+        text = ats_resume.to_text(resume)
+        return AtsResumeResult(
+            filename=download.filename,
+            format=format,
+            size=download.size,
+            download_markers=[downloads.marker(download, "RESUME")],
+            text=text,
+            message=f"Your resume is ready. The download link works for {downloads.TTL_SECONDS // 60} minutes.",
+        )
 
 
 desk = GeneratorDesk()
