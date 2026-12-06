@@ -53,12 +53,24 @@ describe("MapTab", () => {
     secure(true);
     position.mockImplementation(() => undefined);
     const wrapper = page();
-    await wrapper.vm.$nextTick();
+    await vi.advanceTimersByTimeAsync(0);
     expect(wrapper.get('[data-test="near-me"]').attributes("disabled")).toBeDefined();
     await vi.advanceTimersByTimeAsync(36_000);
     expect(wrapper.get('[data-test="near-me"]').attributes("disabled")).toBeUndefined();
     expect(wrapper.text()).toContain("Answer the location prompt");
     vi.useRealTimers();
+  });
+
+  it("waits for a tap when the browser has not been asked yet", async () => {
+    secure(true);
+    Object.defineProperty(navigator, "permissions", { value: { query: vi.fn().mockResolvedValue({ state: "prompt" }) }, configurable: true });
+    const wrapper = page();
+    await flushPromises();
+    expect(position).not.toHaveBeenCalled();
+    expect(wrapper.text()).toContain("Tap Near me");
+    await wrapper.get('[data-test="near-me"]').trigger("click");
+    expect(position).toHaveBeenCalledOnce();
+    Object.defineProperty(navigator, "permissions", { value: undefined, configurable: true });
   });
 
   it("explains an insecure address and asks for nothing", async () => {
