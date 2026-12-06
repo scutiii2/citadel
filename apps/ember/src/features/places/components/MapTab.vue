@@ -31,7 +31,8 @@ const looking = ref(false);
 const landmarkNote = ref("");
 let lookups = 0;
 let alive = true;
-onBeforeUnmount(() => { alive = false; });
+let giveUp: ReturnType<typeof setTimeout> | undefined;
+onBeforeUnmount(() => { alive = false; clearTimeout(giveUp); });
 
 /** What is saved is read from the store's places, so it follows an add or a delete made after the lookup. */
 const savedIds = computed(() => new Map(props.saved.filter((p) => p.osm_ref).map((p) => [p.osm_ref, p.id])));
@@ -65,6 +66,12 @@ function locate(): void {
   }
   locating.value = true;
   locationNote.value = "";
+  // The browser's own time limit starts only after the permission prompt is answered, so an unanswered prompt would wait for ever.
+  clearTimeout(giveUp);
+  giveUp = setTimeout(() => {
+    locating.value = false;
+    locationNote.value = "No answer yet. Answer the location prompt in the address bar, then tap Near me again.";
+  }, 35_000);
   askPosition(true);
 }
 
@@ -72,16 +79,18 @@ function locate(): void {
 function askPosition(precise: boolean): void {
   navigator.geolocation.getCurrentPosition(
     ({ coords }) => {
-      if (!alive) return;
+      if (!alive || !locating.value) return;
+      clearTimeout(giveUp);
       locating.value = false;
       me.value = { lat: coords.latitude, lon: coords.longitude };
       map.value?.focus(coords.latitude, coords.longitude, 16);
       void showLandmarks(coords.latitude, coords.longitude);
     },
     (failure) => {
-      if (!alive) return;
+      if (!alive || !locating.value) return;
       const denied = failure.code === failure.PERMISSION_DENIED;
       if (precise && !denied) return askPosition(false);
+      clearTimeout(giveUp);
       locating.value = false;
       locationNote.value = denied
         ? "Location is blocked. Allow it for this site to see what is around you."
