@@ -42,13 +42,15 @@ def test_episodes_and_bad_input(client):
     assert client.get("/watch/stats").json()["total"] == 1
 
 
-def test_favorite_requires_a_saved_review_and_watch_next_keeps_status(client):
+def test_favorite_requires_a_rating_and_a_saved_review_and_watch_next_keeps_status(client):
     title = add(client, status="watched").json()
     url = f"/watch/titles/{title['id']}"
     assert client.patch(url, json={"updated_at": title["updated_at"], "favorite": True, "review": "New"}).status_code == 422
     blank = client.patch(url, json={"updated_at": title["updated_at"], "review": "  "}).json()
     assert client.patch(url, json={"updated_at": blank["updated_at"], "favorite": True}).status_code == 422
     reviewed = client.patch(url, json={"updated_at": blank["updated_at"], "review": "Memorable."}).json()
+    assert client.patch(url, json={"updated_at": reviewed["updated_at"], "favorite": True}).status_code == 422
+    reviewed = client.patch(url, json={"updated_at": reviewed["updated_at"], "rating": 9}).json()
     saved = client.patch(url, json={"updated_at": reviewed["updated_at"], "favorite": True, "watch_next": True}).json()
     assert saved["favorite"] is True and saved["watch_next"] is True
     assert saved["status"] == "watched"

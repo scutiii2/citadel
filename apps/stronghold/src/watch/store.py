@@ -122,8 +122,9 @@ class WatchStore:
 
     async def patch(self, owner: str, title_id: str, changes: dict[str, Any], updated_at: str | None) -> dict[str, Any]:
         def apply(title: dict[str, Any]) -> None:
-            if changes.get("favorite") and not title.get("favorite") and not title["review"].strip():
-                raise rules.WatchError(422, "Save a review before adding this title to Favorites.")
+            if changes.get("favorite") and not title.get("favorite") and (
+                    rules.view(title)["effective_rating"] is None or not title["review"].strip()):
+                raise rules.WatchError(422, "Rate this title and save a review before adding it to Favorites.")
             if "rating" in changes:
                 title["rating"] = rules.rating(changes["rating"])
                 if title["media"] == "movie" and title["rating"] is not None:

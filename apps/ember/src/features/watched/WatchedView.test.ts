@@ -137,7 +137,7 @@ describe("WatchedView", () => {
     wrapper.unmount();
   });
 
-  it("creates a private playlist through the toolbar and waits for a saved review before favoriting", async () => {
+  it("creates a private playlist through the toolbar and favorites a title only once its rating is complete", async () => {
     client.createPlaylist.mockResolvedValue({ id: "weekend", name: "Weekend", title_ids: [] });
     const { wrapper } = await page();
     const toolbar = wrapper.get('.w-toolbar [aria-label="Create playlist"]');
@@ -153,19 +153,21 @@ describe("WatchedView", () => {
       .toEqual(["Watch Next", "Favorites", "All titles", "Weekend"]);
     await wrapper.get("#watched-list-all").trigger("click");
     await wrapper.get('.w-cover[aria-label="Heat"]').trigger("click");
-    const favorite = button(wrapper, "Add to Favorites");
-    expect(favorite.attributes()).toHaveProperty("disabled");
+    await button(wrapper, "Add to playlist").trigger("click");
+    expect(wrapper.get("#watched-playlist-choices").text()).toContain("Weekend");
+    await button(wrapper, "Add to Favorites").trigger("click");
+    expect(client.save).not.toHaveBeenCalled();
+    expect(wrapper.get("#watched-favorite-help").text()).toContain("rating");
+    expect(button(wrapper, "Cancel Favorites")).toBeTruthy();
     await wrapper.get("dialog[open] textarea").setValue("A classic.");
-    expect(favorite.attributes()).toHaveProperty("disabled");
     const reviewed = { ...heat, review: "A classic.", updated_at: "2026-01-02T00:00:00Z" };
-    client.save.mockResolvedValue(reviewed);
-    client.list.mockResolvedValue([reviewed]);
+    const favorited = { ...reviewed, favorite: true, updated_at: "2026-01-03T00:00:00Z" };
+    client.save.mockResolvedValueOnce(reviewed).mockResolvedValue(favorited);
+    client.list.mockResolvedValueOnce([reviewed]).mockResolvedValue([favorited]);
     await wrapper.get("dialog[open] form").trigger("submit");
     await flushPromises();
-    expect(favorite.attributes("disabled")).toBeUndefined();
-    await favorite.trigger("click");
-    await flushPromises();
     expect(client.save).toHaveBeenLastCalledWith(heat.id, { updated_at: reviewed.updated_at, favorite: true });
+    expect(button(wrapper, "Remove from Favorites")).toBeTruthy();
     wrapper.unmount();
   });
 
