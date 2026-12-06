@@ -8,8 +8,10 @@ dependency codes.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import Callable
+from itertools import zip_longest
 from typing import Any
 
 import httpx
@@ -104,11 +106,28 @@ class Tmdb:
                 for e in body.get("episodes", [])]
 
     async def recommendations(self, media: str, tmdb_id: int) -> list[dict[str, Any]]:
+        items, _ = await self.recommendation_page(media, tmdb_id, 1)
+        return items
+
+    async def recommendation_page(self, media: str, tmdb_id: int, page: int) -> tuple[list[dict[str, Any]], bool]:
         names = await self._genre_names()
         kind = "movie" if media == "movie" else "tv"
-        body = await self._get(f"/{kind}/{tmdb_id}/recommendations", 86400)
-        results = body.get("results", []) if isinstance(body, dict) else []
-        return [_normalize(r, names) for r in results if _is_title(r)]
+        params = {"page": page} if page > 1 else {}
+        body = await self._get(f"/{kind}/{tmdb_id}/recommendations", 86400, **params)
+        if not isinstance(body, dict):
+            return [], False
+        items = [_normalize({**row, "media_type": kind}, names) for row in body.get("results", [])]
+        return items, page < body.get("total_pages", page)
+
+    async def discovery_page(self, page: int) -> tuple[list[dict[str, Any]], bool]:
+        names = await self._genre_names()
+        kinds = ("movie", "tv")
+        answers = await asyncio.gather(*(self._get(f"/discover/{kind}", 3600, page=page,
+                                                  sort_by="popularity.desc", include_adult="false") for kind in kinds))
+        rows = [[_normalize({**row, "media_type": kind}, names) for row in body.get("results", [])]
+                for kind, body in zip(kinds, answers)]
+        return [row for pair in zip_longest(*rows) for row in pair if row], any(
+            page < body.get("total_pages", page) for body in answers)
 
     async def trending(self) -> list[dict[str, Any]]:
         """Movies and series popular this week."""

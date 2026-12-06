@@ -114,6 +114,12 @@ async def recommendations(request: Request, account: Account = Depends(require_c
     return await pass_on(request, stronghold, account, "/watch/recommendations")
 
 
+@router.get("/recommendations/more")
+async def more_recommendations(request: Request, account: Account = Depends(require_chat),
+                               stronghold: StrongholdForwarder = Depends(get_stronghold)) -> Response:
+    return await pass_on(request, stronghold, account, "/watch/recommendations/more")
+
+
 @router.get("/catalog/series/{catalog_id}/latest-season")
 async def latest_season(request: Request, catalog_id: int = Path(ge=1), account: Account = Depends(require_chat),
                         stronghold: StrongholdForwarder = Depends(get_stronghold)) -> Response:

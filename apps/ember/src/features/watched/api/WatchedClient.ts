@@ -50,6 +50,8 @@ export interface Recommendation {
   because: string[];
 }
 
+export type DiscoveryShelf = "for-you" | "suggestions";
+
 export interface WatchPlaylist {
   id: string;
   name: string;
@@ -186,6 +188,10 @@ export const watchedClient = {
       "GET", "/api/watch/recommendations");
     return out;
   },
+
+  moreRecommendations: (shelf: DiscoveryShelf, page: number) =>
+    apiRequest<{ items: Recommendation[]; next_page: number | null }>("GET",
+      `/api/watch/recommendations/more?${new URLSearchParams({ shelf, page: String(page) })}`),
 
   /** Hide a title from recommendations. POST /api/watch/recommendations/hide */
   hide: (media: "movie" | "series", tmdb_id: number) => apiRequest<void>("POST", "/api/watch/recommendations/hide", { media, tmdb_id }),
