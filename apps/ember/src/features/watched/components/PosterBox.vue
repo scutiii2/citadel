@@ -3,7 +3,7 @@ import { ref, watch } from "vue";
 import { posterUrl } from "../labels";
 
 /** A fixed 2:3 poster; shows the name when there is no poster or it does not load. */
-const props = defineProps<{ path: string; name: string }>();
+const props = defineProps<{ path: string; name: string; coverOnly?: boolean }>();
 const failed = ref(false);
 watch(() => props.path, () => { failed.value = false; });
 </script>
@@ -11,7 +11,10 @@ watch(() => props.path, () => { failed.value = false; });
 <template>
   <span class="poster">
     <img v-if="path && !failed" :src="posterUrl(path)" alt="" loading="lazy" @error="failed = true" />
-    <span v-else class="placeholder" aria-hidden="true">{{ name }}</span>
+    <span v-else class="placeholder" aria-hidden="true">
+      <svg v-if="coverOnly" class="line-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="m10 8 6 4-6 4z" /></svg>
+      <template v-else>{{ name }}</template>
+    </span>
   </span>
 </template>
 

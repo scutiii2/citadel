@@ -1,27 +1,26 @@
 <script setup lang="ts">
-import type { WatchTitle } from "../api/WatchedClient";
-import { MEDIA_LABEL, STATUS_LABEL, starsText } from "../labels";
+import { SelectableCard } from "@citadel/ui";
+import type { WatchSeason, WatchTitle } from "../api/WatchedClient";
+import { MEDIA_LABEL } from "../labels";
 import PosterBox from "./PosterBox.vue";
 
-/** One library title: poster, name and where it stands. The whole card opens it. */
-defineProps<{ title: WatchTitle }>();
-defineEmits<{ open: [] }>();
+defineProps<{
+  title: Pick<WatchTitle, "name" | "year" | "media" | "genres" | "overview" | "poster_path">;
+  latest?: WatchSeason | null;
+}>();
+const emit = defineEmits<{ open: []; preview: [] }>();
 </script>
 
 <template>
-  <button type="button" class="card" @click="$emit('open')">
-    <PosterBox :path="title.poster_path" :name="title.name" />
-    <span class="title-name">{{ title.name }}</span>
-    <span class="meta">{{ [title.year, MEDIA_LABEL[title.media], STATUS_LABEL[title.status]].filter(Boolean).join(" · ") }}</span>
-    <span v-if="title.effective_rating !== null" class="meta">
-      <span aria-hidden="true">★ </span>{{ starsText(title.effective_rating) }}<template v-if="title.rating_is_average"> (episode average)</template>
+  <SelectableCard class="w-cover" :aria-label="title.name" @click="emit('open')" @focus="emit('preview')"
+    @pointerenter="$event.pointerType === 'mouse' && emit('preview')">
+    <PosterBox :path="title.poster_path" :name="title.name" cover-only />
+    <span class="w-peek" aria-hidden="true">
+      <span>{{ [title.year, title.genres.join(", ") || MEDIA_LABEL[title.media]].filter(Boolean).join(" · ") }}</span>
+      <span v-if="latest" class="w-muted">Season {{ latest.season }} · {{ latest.episode_count }} episodes</span>
+      <span v-if="title.overview" class="w-peek-overview">{{ title.overview }}</span>
     </span>
-  </button>
+    <template v-if="$slots.actions" #actions><slot name="actions" /></template>
+  </SelectableCard>
+  <p class="w-cover-title" aria-hidden="true">{{ title.name }}</p>
 </template>
-
-<style scoped>
-.card { display: flex; flex-direction: column; gap: 4px; width: 100%; min-width: 0; padding: 0; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
-.card:hover .title-name { color: var(--accent); }
-.title-name { font-size: .9em; font-weight: 600; overflow-wrap: anywhere; }
-.meta { color: var(--muted); font-size: .8em; }
-</style>

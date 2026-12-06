@@ -138,10 +138,22 @@ class WatchTitleDoc(Doc):
     status: Literal["watchlist", "watching", "watched", "dropped"]
     rating: int | None = Field(default=None, ge=1, le=10)
     review: str = Field(default="", max_length=5000)
+    favorite: bool = False
+    watch_next: bool | None = None
     episodes: dict[str, dict[str, Any]] = {}
     log: list[dict[str, Any]] = []
     created_at: str
     updated_at: str
+
+
+class WatchPlaylist(BaseModel):
+    id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    name: str = Field(min_length=1, max_length=120)
+    title_ids: list[str] = Field(max_length=2000)
+
+
+class WatchPlaylistsDoc(Doc):
+    lists: list[WatchPlaylist] = Field(max_length=100)
 
 
 def checked(model: type[Doc], doc: dict[str, Any]) -> dict[str, Any]:

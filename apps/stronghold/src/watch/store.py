@@ -8,11 +8,12 @@ from typing import Any
 from uuid import uuid4
 
 from src.document_store import DocumentStore
-from src.schema.models import WatchTitleDoc
+from src.schema.models import WatchPlaylistsDoc, WatchTitleDoc
 from src.watch import rules
 
 TITLES = "watch_titles"
 HIDDEN = "watch_hidden"
+PLAYLISTS = "watch_playlists"
 _PAGE = 500
 
 
@@ -121,6 +122,8 @@ class WatchStore:
 
     async def patch(self, owner: str, title_id: str, changes: dict[str, Any], updated_at: str | None) -> dict[str, Any]:
         def apply(title: dict[str, Any]) -> None:
+            if changes.get("favorite") and not title.get("favorite") and not title["review"].strip():
+                raise rules.WatchError(422, "Save a review before adding this title to Favorites.")
             if "rating" in changes:
                 title["rating"] = rules.rating(changes["rating"])
                 if title["media"] == "movie" and title["rating"] is not None:
@@ -131,6 +134,10 @@ class WatchStore:
                 if changes["status"] not in rules.STATUSES:
                     raise rules.WatchError(422, "Unknown status.")
                 title["status"] = changes["status"]
+            if "favorite" in changes:
+                title["favorite"] = changes["favorite"]
+            if "watch_next" in changes:
+                title["watch_next"] = changes["watch_next"]
         return await self._change(owner, title_id, apply, updated_at)
 
     async def set_episode(self, owner: str, title_id: str, season: int, episode: int,
@@ -193,6 +200,55 @@ class WatchStore:
             if not await self._docs.delete(TITLES, f"{owner}:{title_id}"):
                 raise rules.WatchError(404, "No such title.")
 
+    async def playlists(self, owner: str) -> list[dict[str, Any]]:
+        doc = await self._docs.get(PLAYLISTS, owner)
+        if not doc or not doc["lists"]:
+            return []
+        held = {title["id"] for title in await self.all(owner)}
+        return [{**item, "title_ids": [key for key in item["title_ids"] if key in held]} for item in doc["lists"]]
+
+    async def _save_playlists(self, owner: str, lists: list[dict[str, Any]]) -> None:
+        doc = {"key": owner, "owner": owner, "lists": lists}
+        WatchPlaylistsDoc.model_validate(doc)
+        await self._docs.put(PLAYLISTS, owner, doc)
+
+    async def create_playlist(self, owner: str, name: str) -> dict[str, Any]:
+        name = name.strip()
+        if not name or name.casefold() in {"watch next", "favorites", "all titles"}:
+            raise rules.WatchError(422, "Choose a name other than the built-in collections.")
+        async with self._lock:
+            lists = await self.playlists(owner)
+            if len(lists) >= 100:
+                raise rules.WatchError(422, "Maximum 100 playlists reached.")
+            if any(item["name"].casefold() == name.casefold() for item in lists):
+                raise rules.WatchError(409, "A playlist with that name already exists.")
+            item = {"id": uuid4().hex, "name": name, "title_ids": []}
+            await self._save_playlists(owner, [*lists, item])
+            return item
+
+    async def set_playlist_title(self, owner: str, playlist_id: str, title_id: str, included: bool) -> dict[str, Any]:
+        async with self._lock:
+            await self.get(owner, title_id)
+            lists = await self.playlists(owner)
+            item = next((item for item in lists if item["id"] == playlist_id), None)
+            if item is None:
+                raise rules.WatchError(404, "No such playlist.")
+            members = item["title_ids"]
+            if included and title_id not in members:
+                members.append(title_id)
+            elif not included and title_id in members:
+                members.remove(title_id)
+            await self._save_playlists(owner, lists)
+            return item
+
+    async def delete_playlist(self, owner: str, playlist_id: str) -> None:
+        async with self._lock:
+            lists = await self.playlists(owner)
+            kept = [item for item in lists if item["id"] != playlist_id]
+            if len(kept) == len(lists):
+                raise rules.WatchError(404, "No such playlist.")
+            await self._save_playlists(owner, kept)
+
     async def hidden(self, owner: str) -> set[str]:
         doc = await self._docs.get(HIDDEN, owner)
         return set(doc.get("ids", [])) if doc else set()
@@ -210,8 +266,9 @@ class WatchStore:
                 await self._docs.put(HIDDEN, owner, doc)
 
     async def purge(self, owner: str) -> None:
-        """Remove all titles and hidden entries for an owner."""
+        """Remove an owner's titles, hidden entries and playlists."""
         async with self._lock:
             for title in await self.all(owner):
                 await self._docs.delete(TITLES, title["key"])
             await self._docs.delete(HIDDEN, owner)
+            await self._docs.delete(PLAYLISTS, owner)

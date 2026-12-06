@@ -10,7 +10,7 @@ from datetime import date
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response, status
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
 
 from src.platform import PlatformError
 from src.requester import Requester, current_requester
@@ -47,6 +47,16 @@ class TitlePatch(Body):
     status: rules.Status | None = None
     rating: StrictInt | None = None
     review: str | None = None
+    favorite: StrictBool = False
+    watch_next: StrictBool = False
+
+
+class PlaylistIn(Body):
+    name: str = Field(max_length=120)
+
+
+class PlaylistTitleIn(Body):
+    included: StrictBool
 
 
 class EpisodeIn(Body):
@@ -194,6 +204,35 @@ async def search(request: Request, q: str = Query(default="", max_length=200),
 async def recommendations(request: Request, who: Requester = Depends(current_requester)) -> dict:
     state = _state(request)
     return await insights.recommend(await state.watch.all(who.uid), await state.watch.hidden(who.uid), state.tmdb)
+
+
+@router.get("/catalog/series/{catalog_id}/latest-season")
+async def latest_season(request: Request, catalog_id: int = Path(ge=1), _: Requester = Depends(current_requester)) -> dict | None:
+    seasons = await _state(request).tmdb.seasons(catalog_id)
+    return max((row for row in seasons if row["season"] > 0), key=lambda row: row["season"], default=None)
+
+
+@router.get("/playlists")
+async def list_playlists(request: Request, who: Requester = Depends(current_requester)) -> list[dict]:
+    return await _state(request).watch.playlists(who.uid)
+
+
+@router.post("/playlists", status_code=status.HTTP_201_CREATED)
+async def create_playlist(body: PlaylistIn, request: Request, who: Requester = Depends(current_requester)) -> dict:
+    return await _state(request).watch.create_playlist(who.uid, body.name)
+
+
+@router.put("/playlists/{playlist_id}/titles/{title_id}")
+async def set_playlist_title(body: PlaylistTitleIn, request: Request, playlist_id: str = Path(pattern=HEX),
+                             title_id: str = TitleId, who: Requester = Depends(current_requester)) -> dict:
+    return await _state(request).watch.set_playlist_title(who.uid, playlist_id, title_id, body.included)
+
+
+@router.delete("/playlists/{playlist_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_playlist(request: Request, playlist_id: str = Path(pattern=HEX),
+                          who: Requester = Depends(current_requester)) -> Response:
+    await _state(request).watch.delete_playlist(who.uid, playlist_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/recommendations/hide", status_code=status.HTTP_204_NO_CONTENT)

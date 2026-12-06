@@ -1,119 +1,416 @@
 <script setup lang="ts">
-import { ActionMessage } from "@citadel/ui";
-import { computed, ref } from "vue";
+import { ActionMessage, ConfirmModal, PageLayout, PanelHelp, RecordDrawer, SelectableCard } from "@citadel/ui";
+import "@citadel/ui/infoPage.css";
+import { computed, nextTick, onMounted, onScopeDispose, ref } from "vue";
+import { useRoute } from "vue-router";
 import SearchField from "../../../components/ui/lists/SearchField.vue";
 import StateMessage from "../../../components/ui/status/StateMessage.vue";
 import { errorMessage } from "../../../utils/errors";
 import { matchesWords } from "../../../utils/search";
-import type { WatchTitle } from "../api/WatchedClient";
-import { STATUS_LABEL, TITLE_ATTRIBUTION, today } from "../labels";
+import { watchedClient, type Recommendation, type WatchPlaylist, type WatchSeason, type WatchTitle } from "../api/WatchedClient";
+import { MEDIA_LABEL, TITLE_ATTRIBUTION } from "../labels";
 import { useWatchedStore } from "../stores/watched";
 import AddTitle from "./AddTitle.vue";
+import PosterBox from "./PosterBox.vue";
 import ShareDialog from "./ShareDialog.vue";
+import SharedTab from "./SharedTab.vue";
 import TitleCard from "./TitleCard.vue";
 import TitleDrawer from "./TitleDrawer.vue";
 
-/** The poster grid of the Library, and of the Watchlist (`watchlist`), which fixes the status and
- * adds "Mark watched". */
-const props = defineProps<{ watchlist?: boolean }>();
+type Item = WatchTitle | Recommendation;
+type ShelfId = "continue" | "for-you" | "suggestions" | "playlists";
+const formats = [{ value: "movie", label: "Films" }, { value: "series", label: "Series" }] as const;
 const store = useWatchedStore();
-
+const route = useRoute();
+const legacyTab = route.query.tab;
 const query = ref("");
-const media = ref("");
-const status = ref("");
-const stars = ref(0);
-const genre = ref("");
+const filtersOpen = ref(false);
+const selectedFormats = ref<WatchTitle["media"][]>([]);
+const expanded = ref<ShelfId | undefined>(legacyTab === "foryou" ? "for-you" : legacyTab === "watchlist" || legacyTab === "shared" ? "playlists" : undefined);
+const playlistId = ref(legacyTab === "watchlist" ? "watch-next" : "");
+const titleId = ref("");
+const recommendation = ref<Recommendation>();
+const creating = ref(false);
 const adding = ref(false);
 const sharing = ref(false);
-const openId = ref("");
-const marking = ref("");
+const sharesOpen = ref(legacyTab === "shared");
+const playlistName = ref("");
+const removing = ref<WatchPlaylist>();
+const busy = ref("");
 const actionError = ref("");
+const announcement = ref("");
+const personalized = ref<Recommendation[]>([]);
+const suggestions = ref<Recommendation[]>([]);
+const recommendationNote = ref("");
+const recLoading = ref(true);
+const recError = ref("");
+const custom = ref<WatchPlaylist[]>([]);
+const listsLoading = ref(true);
+const listsError = ref("");
+const seasons = ref(new Map<number, WatchSeason | null>());
+const seasonRequests = new Set<number>();
+let active = true;
+onScopeDispose(() => { active = false; });
 
-const base = computed(() => props.watchlist ? store.titles.filter((t) => t.status === "watchlist") : store.titles);
-const genres = computed(() => [...new Set(base.value.flatMap((t) => t.genres))].sort());
-const filtering = computed(() => !!(query.value.trim() || media.value || status.value || stars.value || genre.value));
-const shown = computed(() => base.value.filter((t) =>
-  (!media.value || t.media === media.value)
-  && (!status.value || t.status === status.value)
-  && (!stars.value || (t.effective_rating ?? 0) >= stars.value)
-  && (!genre.value || t.genres.includes(genre.value))
-  && matchesWords(query.value, t.name, t.review)));
-const opened = computed(() => store.titles.find((t) => t.id === openId.value));
+const key = (item: Item) => "id" in item ? item.id : item.media + ":" + item.tmdb_id;
+const queued = (title: WatchTitle) => title.watch_next ?? title.status === "watchlist";
+const match = (title: Item) => (!selectedFormats.value.length || selectedFormats.value.includes(title.media)) &&
+  matchesWords(query.value, title.name, title.genres.join(" "), "review" in title ? title.review : "");
+const libraryById = computed(() => new Map(store.titles.map(title => [title.id, title])));
+const catalog = computed(() => new Map(store.titles.filter(title => title.tmdb_id !== null)
+  .map(title => [title.media + ":" + title.tmdb_id, title])));
+const playlists = computed<WatchPlaylist[]>(() => [
+  { id: "watch-next", name: "Watch Next", title_ids: store.titles.filter(queued).map(title => title.id) },
+  { id: "favorites", name: "Favorites", title_ids: store.titles.filter(title => title.favorite).map(title => title.id) },
+  { id: "all", name: "All titles", title_ids: store.titles.map(title => title.id) },
+  ...custom.value,
+]);
+const currentPlaylist = computed(() => playlists.value.find(list => list.id === playlistId.value));
+const selectedTitle = computed(() => libraryById.value.get(titleId.value));
 
-function clearFilters(): void {
-  query.value = media.value = status.value = genre.value = "";
-  stars.value = 0;
+function members(list: WatchPlaylist) {
+  return list.title_ids.flatMap(id => {
+    const title = libraryById.value.get(id);
+    return title ? [title] : [];
+  });
 }
 
-function added(id: string): void {
-  adding.value = false;
-  openId.value = id;
-}
+const shownPlaylists = computed(() => playlists.value.filter(list =>
+  (!selectedFormats.value.length && matchesWords(query.value, list.name)) || members(list).some(match),
+));
+const shelves = computed<{ id: ShelfId; name: string; items: Item[] }[]>(() => [
+  { id: "continue", name: "Continue Watching", items: store.titles.filter(title => title.status === "watching").filter(match) },
+  { id: "for-you", name: "For you", items: personalized.value.filter(match) },
+  { id: "suggestions", name: "Suggestions", items: suggestions.value.filter(match) },
+  { id: "playlists", name: "Playlists", items: currentPlaylist.value ? members(currentPlaylist.value).filter(match) : [] },
+]);
+const count = (size: number, noun = "title") => size + " " + noun + (size === 1 ? "" : "s");
+const isRecommendation = (item: Item): item is Recommendation => !("id" in item);
+const isQueued = (item: Recommendation) => {
+  const title = catalog.value.get(key(item));
+  return !!title && queued(title);
+};
 
-async function markWatched(title: WatchTitle): Promise<void> {
-  if (marking.value) return;
-  marking.value = title.id;
-  actionError.value = "";
+async function loadRecommendations() {
+  recLoading.value = true;
+  recError.value = "";
   try {
-    const saved = await store.save(title.id, { updated_at: title.updated_at, status: "watched" });
-    if (saved) await store.logWatch(title.id, { date: today() });
-    actionError.value = store.error;
+    const result = await watchedClient.recommendations();
+    personalized.value = result.items;
+    const primary = new Set(result.items.map(key));
+    suggestions.value = (result.popular ?? []).filter(item => !primary.has(key(item)));
+    recommendationNote.value = result.note;
   } catch (err) {
-    actionError.value = errorMessage(err);
+    recError.value = errorMessage(err);
   } finally {
-    marking.value = "";
+    recLoading.value = false;
   }
+}
+
+async function loadPlaylists() {
+  listsLoading.value = true;
+  listsError.value = "";
+  try {
+    custom.value = await watchedClient.playlists();
+  } catch (err) {
+    listsError.value = errorMessage(err);
+  } finally {
+    listsLoading.value = false;
+  }
+}
+onMounted(() => { void loadRecommendations(); void loadPlaylists(); });
+
+function toggleFormat(media: WatchTitle["media"]) {
+  selectedFormats.value = selectedFormats.value.includes(media)
+    ? selectedFormats.value.filter(value => value !== media) : [...selectedFormats.value, media];
+}
+
+function toggleShelf(id: ShelfId) {
+  expanded.value = expanded.value === id ? undefined : id;
+  if (!expanded.value) playlistId.value = "";
+}
+
+async function openPlaylist(list: WatchPlaylist) {
+  expanded.value = "playlists";
+  playlistId.value = list.id;
+  await nextTick();
+  document.getElementById("watched-back-playlists")?.focus();
+}
+
+async function closePlaylist() {
+  const id = playlistId.value;
+  playlistId.value = "";
+  await nextTick();
+  (document.getElementById("watched-list-" + id) ?? document.getElementById("watched-toggle-playlists"))?.focus();
+}
+
+async function loadSeason(item: Item) {
+  const id = item.tmdb_id;
+  if (item.media !== "series" || !id || seasons.value.has(id) || seasonRequests.has(id)) return;
+  seasonRequests.add(id);
+  try {
+    seasons.value.set(id, await watchedClient.latestSeason(id));
+  } catch {
+    // Catalog metadata is optional. The title and its saved records stay available.
+  } finally {
+    seasonRequests.delete(id);
+  }
+}
+
+function openTitle(item: Item) {
+  actionError.value = "";
+  void loadSeason(item);
+  if (isRecommendation(item)) recommendation.value = item;
+  else titleId.value = item.id;
+}
+
+function titleAdded(id: string) {
+  adding.value = false;
+  const title = libraryById.value.get(id);
+  if (!title) return;
+  openTitle(title);
+  if (playlistId.value === "watch-next" && !queued(title))
+    void act("watch-next", () => saveMembership(title, { watch_next: true }));
+}
+
+async function act(id: string, work: () => Promise<void>) {
+  if (busy.value) return;
+  busy.value = id;
+  actionError.value = "";
+  try { await work(); }
+  catch (err) { actionError.value = errorMessage(err); }
+  finally { busy.value = ""; }
+}
+
+async function saveMembership(title: WatchTitle, fields: { favorite?: boolean; watch_next?: boolean }) {
+  if (!await store.save(title.id, { updated_at: title.updated_at, ...fields }))
+    throw new Error(store.error || "Playlist change could not be saved.");
+}
+
+function bookmark(item: Recommendation) {
+  if (isQueued(item)) return;
+  void act(key(item), async () => {
+    let title = catalog.value.get(key(item));
+    if (!title) title = await store.add({ media: item.media, tmdb_id: item.tmdb_id, status: "watchlist" });
+    if (!active) return;
+    if (!title) throw new Error(store.error || "Title could not be added.");
+    if (!queued(title)) await saveMembership(title, { watch_next: true });
+    announcement.value = "Added " + item.name + " to Watch Next.";
+  });
+}
+
+function hideRecommendation(item: Recommendation) {
+  void act(key(item), async () => {
+    await watchedClient.hide(item.media, item.tmdb_id);
+    personalized.value = personalized.value.filter(other => key(other) !== key(item));
+    suggestions.value = suggestions.value.filter(other => key(other) !== key(item));
+    recommendation.value = undefined;
+    announcement.value = "Hidden " + item.name + ".";
+  });
+}
+
+const contains = (list: WatchPlaylist, title: WatchTitle) => list.title_ids.includes(title.id);
+function toggleMembership(list: WatchPlaylist, title: WatchTitle) {
+  const included = !contains(list, title);
+  if (included && list.id === "favorites" && !title.review.trim()) return;
+  void act(list.id, async () => {
+    if (list.id === "favorites") await saveMembership(title, { favorite: included });
+    else if (list.id === "watch-next") await saveMembership(title, { watch_next: included });
+    else {
+      const changed = await watchedClient.setPlaylistTitle(list.id, title.id, included);
+      custom.value = custom.value.map(other => other.id === changed.id ? changed : other);
+    }
+    announcement.value = included ? "Added to " + list.name + "." : "Removed from " + list.name + ".";
+  });
+}
+
+function startPlaylist() {
+  playlistName.value = "";
+  actionError.value = "";
+  creating.value = true;
+}
+
+function createPlaylist() {
+  const name = playlistName.value.trim();
+  if (!name) return;
+  void act("create", async () => {
+    const list = await watchedClient.createPlaylist(name);
+    custom.value.push(list);
+    query.value = "";
+    selectedFormats.value = [];
+    creating.value = false;
+    await openPlaylist(list);
+  });
+}
+
+function deletePlaylist() {
+  const list = removing.value;
+  if (!list) return;
+  void act("delete", async () => {
+    try {
+      await watchedClient.removePlaylist(list.id);
+      custom.value = custom.value.filter(other => other.id !== list.id);
+      await closePlaylist();
+    } finally {
+      removing.value = undefined;
+    }
+  });
 }
 </script>
 
 <template>
-  <div class="w-panel">
-    <div class="w-row">
-      <SearchField v-model="query" class="search" label="Search your titles" placeholder="Search…" />
-      <button type="button" class="pill-btn primary" data-test="add-title" @click="adding = true">Add title</button>
-      <button v-if="!watchlist" type="button" class="pill-btn ghost" :disabled="!store.titles.length" @click="sharing = true">Share</button>
-    </div>
-    <div v-if="base.length" class="w-row" role="group" aria-label="Filters">
-      <label class="w-field">Type
-        <select v-model="media"><option value="">All</option><option value="movie">Movies</option><option value="series">Series</option></select>
-      </label>
-      <label v-if="!watchlist" class="w-field">Status
-        <select v-model="status"><option value="">All</option><option v-for="(label, value) in STATUS_LABEL" :key="value" :value="value">{{ label }}</option></select>
-      </label>
-      <label v-if="!watchlist" class="w-field">Stars
-        <select v-model.number="stars"><option :value="0">Any</option><option v-for="n in 5" :key="n" :value="n * 2">{{ n }} or more</option></select>
-      </label>
-      <label class="w-field">Genre
-        <select v-model="genre"><option value="">All</option><option v-for="g in genres" :key="g" :value="g">{{ g }}</option></select>
-      </label>
-    </div>
-    <ActionMessage v-if="actionError" kind="error" :text="actionError" />
+  <PageLayout class="watched info-content w-workspace" title="Watched" wide>
+    <template #actions>
+      <div class="brain-header w-toolbar">
+        <div class="brain-actions">
+          <PanelHelp title="Watched">Browse movies and series, find something to watch, and organize private playlists.</PanelHelp>
+          <button class="admin-icon accent" type="button" aria-label="Create playlist" title="Create playlist"
+            :disabled="listsLoading" @click="startPlaylist">
+            <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          </button>
+          <button class="admin-icon brain-filter-button" :class="{ 'has-filters': selectedFormats.length }" type="button"
+            aria-label="Library filters" title="Library filters" :aria-expanded="filtersOpen"
+            aria-controls="watched-filters" @click="filtersOpen = !filtersOpen">
+            <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10m-7 6h4" /></svg>
+          </button>
+          <SearchField v-model="query" class="w-search" label="Search library" placeholder="Search…" maxlength="200" />
+        </div>
+      </div>
+    </template>
 
-    <StateMessage v-if="store.status === 'idle' || store.status === 'loading'" kind="loading">Loading …</StateMessage>
-    <StateMessage v-else-if="store.status === 'error'" kind="error" @retry="store.load()">Could not load your titles: {{ store.error }}</StateMessage>
-    <StateMessage v-else-if="!base.length" kind="empty">
-      {{ watchlist ? "Your watchlist is empty. Add a movie or series you want to watch." : "No titles yet. Add a movie or series you watched." }}
-    </StateMessage>
-    <StateMessage v-else-if="!shown.length" kind="empty">
-      No titles match these filters.
-      <template #action><button type="button" class="pill-btn ghost" @click="clearFilters">Clear filters</button></template>
-    </StateMessage>
-    <ul v-else class="w-grid" :aria-label="watchlist ? 'Watchlist' : 'Library'">
-      <li v-for="title in shown" :key="title.id" class="item">
-        <TitleCard :title="title" @open="openId = title.id" />
-        <button v-if="watchlist" type="button" class="pill-btn ghost" :aria-label="`Mark ${title.name} watched`"
-          :aria-busy="marking === title.id" :disabled="!!marking" @click="markWatched(title)">Mark watched</button>
-      </li>
-    </ul>
+    <div v-show="filtersOpen" id="watched-filters" class="brain-filters" role="group" aria-label="Title format">
+      <button v-for="format in formats" :key="format.value" class="chip" type="button"
+        :aria-pressed="selectedFormats.includes(format.value)" @click="toggleFormat(format.value)">{{ format.label }}</button>
+    </div>
+    <p class="sr-only" role="status">{{ announcement }}</p>
+    <ActionMessage v-if="actionError && !creating && !selectedTitle && !recommendation" kind="error" :text="actionError" />
+    <StateMessage v-if="store.status === 'error'" kind="error" @retry="store.load()">Could not load your titles: {{ store.error }}</StateMessage>
+
+    <section v-for="shelf in shelves" v-show="!expanded || expanded === shelf.id" :key="shelf.id"
+      class="w-shelf" :class="{ 'w-isolated': expanded === shelf.id }" :aria-label="shelf.name">
+      <header class="w-shelf-header">
+        <template v-if="shelf.id === 'playlists' && currentPlaylist">
+          <button id="watched-back-playlists" class="link-btn w-shelf-link" type="button" @click="closePlaylist">All playlists</button>
+          <h2 class="w-shelf-title">{{ currentPlaylist.name }}</h2>
+        </template>
+        <h2 v-else class="w-shelf-title">{{ shelf.name }}</h2>
+        <span class="w-shelf-count" role="status">{{ shelf.id === 'playlists' && !currentPlaylist
+          ? count(shownPlaylists.length, "playlist") : count(shelf.items.length) }}</span>
+        <button :id="'watched-toggle-' + shelf.id" class="link-btn w-shelf-link" type="button"
+          :aria-label="(expanded === shelf.id ? 'Collapse ' : 'View more ') + shelf.name"
+          :aria-expanded="expanded === shelf.id" @click="toggleShelf(shelf.id)">
+          {{ expanded === shelf.id ? '<< Collapse' : 'View More >>' }}
+        </button>
+      </header>
+
+      <template v-if="shelf.id === 'playlists'">
+        <div v-if="expanded === 'playlists'" class="w-row w-playlist-tools">
+          <template v-if="currentPlaylist">
+            <button v-if="currentPlaylist.id === 'all' || currentPlaylist.id === 'watch-next'" class="link-btn" type="button"
+              data-test="add-title" @click="adding = true">Add title</button>
+            <button v-if="currentPlaylist.title_ids.length" class="link-btn" type="button" @click="sharing = true">Share playlist</button>
+            <button v-if="custom.some(list => list.id === currentPlaylist?.id)" class="link-btn danger" type="button"
+              @click="removing = currentPlaylist">Remove playlist</button>
+          </template>
+          <button v-else class="link-btn" type="button" @click="sharesOpen = true">Shared lists</button>
+        </div>
+        <StateMessage v-if="listsError" kind="error" @retry="loadPlaylists">Could not load custom playlists: {{ listsError }}</StateMessage>
+      </template>
+      <template v-if="shelf.id === 'playlists' && !currentPlaylist">
+        <ul v-if="shownPlaylists.length" class="w-posters" :class="{ 'w-rail': !expanded }"
+          aria-label="Playlists" :tabindex="!expanded ? 0 : undefined">
+          <li v-for="list in shownPlaylists" :key="list.id">
+            <SelectableCard :id="'watched-list-' + list.id" class="w-cover w-playlist-cover" :aria-label="list.name" @click="openPlaylist(list)">
+              <PosterBox :path="members(list).find(title => title.poster_path)?.poster_path ?? ''" :name="list.name" cover-only />
+            </SelectableCard>
+            <p class="w-cover-title" aria-hidden="true">{{ list.name }}</p>
+            <p class="w-muted">{{ count(list.title_ids.length) }}</p>
+          </li>
+        </ul>
+        <StateMessage v-else kind="empty">No matching playlists.</StateMessage>
+        <StateMessage v-if="listsLoading" kind="loading">Loading playlists…</StateMessage>
+      </template>
+      <template v-else>
+        <StateMessage v-if="(shelf.id === 'for-you' || shelf.id === 'suggestions') && recLoading" kind="loading">Loading recommendations…</StateMessage>
+        <StateMessage v-else-if="(shelf.id === 'for-you' || shelf.id === 'suggestions') && recError" kind="error"
+          @retry="loadRecommendations">{{ recError }}</StateMessage>
+        <StateMessage v-else-if="shelf.id === 'continue' && (store.status === 'idle' || store.status === 'loading')" kind="loading">Loading titles…</StateMessage>
+        <ul v-else-if="shelf.items.length" class="w-posters" :class="{ 'w-rail': !expanded }"
+          :aria-label="shelf.id === 'playlists' ? currentPlaylist?.name : shelf.name" :tabindex="!expanded ? 0 : undefined">
+          <li v-for="item in shelf.items" :key="key(item)">
+            <TitleCard :title="item" :latest="item.tmdb_id ? seasons.get(item.tmdb_id) : undefined"
+              @open="openTitle(item)" @preview="loadSeason(item)">
+              <template v-if="isRecommendation(item)" #actions>
+                <button class="admin-icon w-bookmark" :class="{ 'w-bookmarked': isQueued(item) }" type="button" :aria-busy="busy === key(item)"
+                  :aria-disabled="isQueued(item) || !!busy"
+                  :aria-label="isQueued(item) ? item.name + ' is in Watch Next' : 'Add ' + item.name + ' to Watch Next'"
+                  :title="isQueued(item) ? 'In Watch Next' : 'Add to Watch Next'" @click="bookmark(item)">
+                  <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v15l-6-4-6 4z" /></svg>
+                </button>
+              </template>
+            </TitleCard>
+          </li>
+        </ul>
+        <StateMessage v-else kind="empty">{{ query || selectedFormats.length ? "No matching titles."
+          : shelf.id === "for-you" && recommendationNote ? recommendationNote : "No titles yet." }}</StateMessage>
+      </template>
+    </section>
     <p class="w-attribution">{{ TITLE_ATTRIBUTION }}</p>
 
-    <AddTitle :open="adding" :status="watchlist ? 'watchlist' : undefined" @close="adding = false" @added="added" />
-    <ShareDialog v-if="!watchlist" :open="sharing" :filtered-ids="filtering ? shown.map((t) => t.id) : null" @close="sharing = false" />
-    <TitleDrawer v-if="opened" :key="opened.id" :title="opened" @close="openId = ''" />
-  </div>
-</template>
+    <RecordDrawer :open="creating" title="Create playlist" :busy="busy === 'create'" @close="creating = false">
+      <template #help><PanelHelp title="Create playlist">Create a private list, then add titles from their details.</PanelHelp></template>
+      <form class="w-panel" @submit.prevent="createPlaylist">
+        <label class="w-field">Playlist name <input v-model="playlistName" autofocus required maxlength="120" /></label>
+        <ActionMessage v-if="actionError" kind="error" :text="actionError" />
+        <button class="pill-btn primary" type="submit" :aria-busy="busy === 'create'" :disabled="!!busy || !playlistName.trim()">Create playlist</button>
+      </form>
+    </RecordDrawer>
 
-<style scoped>
-.search { flex: 1 1 12rem; }
-.item { display: flex; flex-direction: column; justify-content: space-between; gap: 8px; min-width: 0; }
-</style>
+    <RecordDrawer :open="!!recommendation" :title="recommendation?.name ?? ''" :busy="!!busy" @close="recommendation = undefined">
+      <div v-if="recommendation" class="w-panel">
+        <div class="w-recommendation">
+          <div class="w-detail-art"><PosterBox :path="recommendation.poster_path" :name="recommendation.name" /></div>
+          <div class="w-what">
+            <p class="w-muted">{{ [recommendation.year, MEDIA_LABEL[recommendation.media], ...recommendation.genres].filter(Boolean).join(" · ") }}</p>
+            <template v-if="recommendation.tmdb_id && seasons.get(recommendation.tmdb_id)">
+              <p class="w-muted">Latest season {{ seasons.get(recommendation.tmdb_id)?.season }} · {{ seasons.get(recommendation.tmdb_id)?.episode_count }} episodes</p>
+            </template>
+            <p v-if="recommendation.because.length" class="w-muted">Because you liked {{ recommendation.because.join(", ") }}</p>
+            <p v-if="recommendation.overview" class="w-text">{{ recommendation.overview }}</p>
+          </div>
+        </div>
+        <ActionMessage v-if="actionError" kind="error" :text="actionError" />
+        <div class="w-row">
+          <button class="pill-btn primary" type="button" :disabled="!!busy || isQueued(recommendation)"
+            @click="bookmark(recommendation)">{{ isQueued(recommendation) ? "In Watch Next" : "Add to Watch Next" }}</button>
+          <button class="link-btn" type="button" :disabled="!!busy" @click="hideRecommendation(recommendation)">Hide recommendation</button>
+        </div>
+      </div>
+    </RecordDrawer>
+
+    <ConfirmModal :open="!!removing" title="Remove playlist?" :message="'Remove ' + (removing?.name ?? '') + '? Its titles stay in your library.'"
+      confirm-label="Remove playlist" :busy="busy === 'delete'" danger @confirm="deletePlaylist" @close="removing = undefined" />
+    <AddTitle :open="adding" :status="playlistId === 'watch-next' ? 'watchlist' : undefined" @close="adding = false" @added="titleAdded" />
+    <RecordDrawer :open="sharesOpen" title="Shared lists" @close="sharesOpen = false">
+      <SharedTab v-if="sharesOpen" />
+    </RecordDrawer>
+    <ShareDialog v-if="sharing && currentPlaylist" :open="sharing"
+      :playlist-ids="currentPlaylist.id === 'all' ? undefined : currentPlaylist.title_ids" @close="sharing = false" />
+    <TitleDrawer v-if="selectedTitle" :key="selectedTitle.id" :title="selectedTitle"
+      :latest="selectedTitle.tmdb_id ? seasons.get(selectedTitle.tmdb_id) : undefined" @close="titleId = ''; actionError = ''">
+      <fieldset class="w-membership">
+        <legend>Playlists</legend>
+        <p v-if="!selectedTitle.review.trim() && !selectedTitle.favorite" id="watched-favorite-help" class="w-muted">Save a review to add this title to Favorites.</p>
+        <ActionMessage v-if="actionError" kind="error" :text="actionError" />
+        <div class="w-row">
+          <button v-for="list in playlists.filter(list => list.id !== 'all')" :key="list.id" class="pill-btn ghost" type="button"
+            :disabled="!!busy || (list.id === 'favorites' && !selectedTitle.favorite && !selectedTitle.review.trim())"
+            :aria-describedby="list.id === 'favorites' && !selectedTitle.favorite && !selectedTitle.review.trim() ? 'watched-favorite-help' : undefined"
+            :aria-busy="busy === list.id" @click="toggleMembership(list, selectedTitle)">
+            {{ contains(list, selectedTitle) ? "Remove from " + list.name : "Add to " + list.name }}
+          </button>
+        </div>
+      </fieldset>
+    </TitleDrawer>
+  </PageLayout>
+</template>

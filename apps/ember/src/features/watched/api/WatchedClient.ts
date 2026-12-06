@@ -14,6 +14,8 @@ export interface WatchTitle {
   status: "watchlist" | "watching" | "watched" | "dropped";
   rating: number | null;
   review: string;
+  favorite?: boolean;
+  watch_next?: boolean | null;
   episodes: Record<string, { name: string; rating: number | null; review: string }>;
   log: Array<{ id: string; date: string; season: number | null; episode: number | null; note: string }>;
   created_at: string;
@@ -46,6 +48,27 @@ export interface Recommendation {
   poster_path: string;
   score: number;
   because: string[];
+}
+
+export interface WatchPlaylist {
+  id: string;
+  name: string;
+  title_ids: string[];
+}
+
+export interface WatchSeason {
+  season: number;
+  name: string;
+  episode_count: number;
+}
+
+export interface WatchTitleChanges {
+  updated_at: string;
+  status?: string;
+  rating?: number | null;
+  review?: string;
+  favorite?: boolean;
+  watch_next?: boolean;
 }
 
 /** Statistics for the Stats tab. */
@@ -125,7 +148,7 @@ export const watchedClient = {
   }) => apiRequest<WatchTitle>("POST", "/api/watch/titles", fields),
 
   /** Patch a title: status, rating, review. Sends the updated_at it read; stale saves get 409. PATCH /api/watch/titles/{id} */
-  save: (id: string, changes: { updated_at: string; status?: string; rating?: number | null; review?: string }) =>
+  save: (id: string, changes: WatchTitleChanges) =>
     apiRequest<WatchTitle>("PATCH", path(id), changes),
 
   /** Delete a title. DELETE /api/watch/titles/{id} */
@@ -166,6 +189,15 @@ export const watchedClient = {
 
   /** Hide a title from recommendations. POST /api/watch/recommendations/hide */
   hide: (media: "movie" | "series", tmdb_id: number) => apiRequest<void>("POST", "/api/watch/recommendations/hide", { media, tmdb_id }),
+
+  latestSeason: (catalogId: number) =>
+    apiRequest<WatchSeason | null>("GET", `/api/watch/catalog/series/${encodeURIComponent(catalogId)}/latest-season`),
+
+  playlists: () => apiRequest<WatchPlaylist[]>("GET", "/api/watch/playlists"),
+  createPlaylist: (name: string) => apiRequest<WatchPlaylist>("POST", "/api/watch/playlists", { name }),
+  removePlaylist: (id: string) => apiRequest<void>("DELETE", `/api/watch/playlists/${encodeURIComponent(id)}`),
+  setPlaylistTitle: (id: string, titleId: string, included: boolean) =>
+    apiRequest<WatchPlaylist>("PUT", `/api/watch/playlists/${encodeURIComponent(id)}/titles/${encodeURIComponent(titleId)}`, { included }),
 
   /** Statistics. GET /api/watch/stats */
   stats: async () => apiRequest<WatchStats>("GET", "/api/watch/stats"),

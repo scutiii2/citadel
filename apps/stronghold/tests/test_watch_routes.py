@@ -42,6 +42,49 @@ def test_episodes_and_bad_input(client):
     assert client.get("/watch/stats").json()["total"] == 1
 
 
+def test_favorite_requires_a_saved_review_and_watch_next_keeps_status(client):
+    title = add(client, status="watched").json()
+    url = f"/watch/titles/{title['id']}"
+    assert client.patch(url, json={"updated_at": title["updated_at"], "favorite": True, "review": "New"}).status_code == 422
+    blank = client.patch(url, json={"updated_at": title["updated_at"], "review": "  "}).json()
+    assert client.patch(url, json={"updated_at": blank["updated_at"], "favorite": True}).status_code == 422
+    reviewed = client.patch(url, json={"updated_at": blank["updated_at"], "review": "Memorable."}).json()
+    saved = client.patch(url, json={"updated_at": reviewed["updated_at"], "favorite": True, "watch_next": True}).json()
+    assert saved["favorite"] is True and saved["watch_next"] is True
+    assert saved["status"] == "watched"
+
+
+def test_private_playlist_membership_and_removal(client, db_gateway):
+    login(client, "alice")
+    title = add(client).json()
+    assert client.post("/watch/playlists", json={"name": " watch NEXT "}).status_code == 422
+    made = client.post("/watch/playlists", json={"name": " Weekend "})
+    assert made.status_code == 201 and made.json()["name"] == "Weekend"
+    assert client.post("/watch/playlists", json={"name": "WEEKEND"}).status_code == 409
+    playlist_id = made.json()["id"]
+    member = f"/watch/playlists/{playlist_id}/titles/{title['id']}"
+    for _ in range(2):
+        assert client.put(member, json={"included": True}).json()["title_ids"] == [title["id"]]
+    login(client, "bob")
+    assert client.get("/watch/playlists").json() == []
+    assert client.put(member, json={"included": True}).status_code == 404
+    assert client.delete(f"/watch/playlists/{playlist_id}").status_code == 404
+    login(client, "alice")
+    assert client.delete(f"/watch/titles/{title['id']}").status_code == 204
+    assert client.get("/watch/playlists").json()[0]["title_ids"] == []
+    assert client.delete("/watch/accounts/uid-alice").status_code == 204
+    assert ("watch_playlists", "uid-alice") not in db_gateway.records
+
+
+def test_catalog_latest_season_excludes_specials(client, monkeypatch):
+    async def seasons(catalog_id):
+        assert catalog_id == 11
+        return [{"season": 2, "episode_count": 8}, {"season": 0, "episode_count": 3}, {"season": 1, "episode_count": 9}]
+
+    monkeypatch.setattr(client.app.state.tmdb, "seasons", seasons)
+    assert client.get("/watch/catalog/series/11/latest-season").json() == {"season": 2, "episode_count": 8}
+
+
 def test_without_a_token_search_uses_cinemeta_and_tmdb_ids_are_refused(client):
     row = {"imdb_id": "tt0113277", "type": "movie", "name": "Heat"}
     client.app.state.cinemeta._client = httpx.AsyncClient(

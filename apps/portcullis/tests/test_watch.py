@@ -45,6 +45,20 @@ def served(upstream: FakeUpstream) -> FakeUpstream:
 def test_logged_out_gets_401(client: TestClient) -> None:
     assert client.get("/api/watch/titles").status_code == 401
     assert client.get("/api/watch/search").status_code == 401
+    assert client.get("/api/watch/playlists").status_code == 401
+
+
+def test_playlist_membership_and_catalog_keep_requester(client: TestClient, served) -> None:
+    as_admin(client)
+    uid = uids(client)["root"]
+    playlist = "b" * 32
+    assert client.put(f"/api/watch/playlists/{playlist}/titles/{TITLE_ID}", json={"included": True}).status_code == 200
+    put = served.requests[-1]
+    assert put.url.path == f"/watch/playlists/{playlist}/titles/{TITLE_ID}"
+    assert requester(put)["sub"] == uid
+    assert json.loads(put.content) == {"included": True}
+    assert client.get("/api/watch/catalog/series/11/latest-season").status_code == 200
+    assert served.requests[-1].url.path == "/watch/catalog/series/11/latest-season"
 
 
 def test_title_route_reaches_stronghold(client: TestClient, served) -> None:

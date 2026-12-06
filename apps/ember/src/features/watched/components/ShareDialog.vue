@@ -7,7 +7,7 @@ import { watchedClient } from "../api/WatchedClient";
 
 /** Shares a frozen copy of the list with one account or as a public link. The link's secret exists only
  * in the answer that creates it, so it lives here, is shown once and is dropped on close. */
-const props = defineProps<{ open: boolean; filteredIds?: string[] | null }>();
+const props = defineProps<{ open: boolean; filteredIds?: string[] | null; playlistIds?: string[] }>();
 const emit = defineEmits<{ close: []; created: [] }>();
 
 const name = ref("");
@@ -42,7 +42,7 @@ async function create(): Promise<void> {
     const made = await watchedClient.createShare({
       title: name.value.trim(),
       include_reviews: reviews.value,
-      ...(filtered.value && props.filteredIds ? { ids: props.filteredIds } : {}),
+      ...(props.playlistIds ? { ids: props.playlistIds } : filtered.value && props.filteredIds ? { ids: props.filteredIds } : {}),
       ...(link.value ? { link: true, expires_in_days: expiry.value } : { recipient }),
     });
     if (mine !== run) return;
@@ -71,7 +71,7 @@ async function create(): Promise<void> {
     <form v-else id="watch-share" class="w-panel" @submit.prevent="create">
       <p class="w-muted">A copy of the list as it is now. Later changes are not added.</p>
       <label class="w-field">List name <input v-model="name" type="text" autofocus required maxlength="120" /></label>
-      <ToggleSwitch v-if="filteredIds" :checked="filtered" @change="filtered = ($event.target as HTMLInputElement).checked">
+      <ToggleSwitch v-if="filteredIds && !playlistIds" :checked="filtered" @change="filtered = ($event.target as HTMLInputElement).checked">
         Only the {{ filteredIds.length }} titles the filter shows
       </ToggleSwitch>
       <ToggleSwitch :checked="reviews" @change="reviews = ($event.target as HTMLInputElement).checked">Include reviews</ToggleSwitch>

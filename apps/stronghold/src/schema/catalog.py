@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from src.schema.models import ChatDoc, ChatFileHoldDoc, ChatFolderDoc, ChatMessagesDoc, Doc, PlaceCommentDoc, PlaceDoc, ShareDoc, UsageAllowanceDoc, UsageRecordDoc, WatchTitleDoc
+from src.schema.models import ChatDoc, ChatFileHoldDoc, ChatFolderDoc, ChatMessagesDoc, Doc, PlaceCommentDoc, PlaceDoc, ShareDoc, UsageAllowanceDoc, UsageRecordDoc, WatchPlaylistsDoc, WatchTitleDoc
 
 STATE = "schema_state"
 
@@ -44,6 +44,7 @@ CATALOG: tuple[Collection, ...] = (
     Collection("brain_blocks", "brain", "<recipient uid>:<blocked uid>", None, "/brain/shares/accounts/{uid}"),
     Collection("brain_proposals", "brain", "<proposal id>", None, "/brain/proposals/accounts/{uid}"),
     Collection("watch_titles", "watch", "<owner uid>:<title id>", WatchTitleDoc, "/watch/accounts/{uid}"),
+    Collection("watch_playlists", "watch", "<owner uid>", WatchPlaylistsDoc, "/watch/accounts/{uid}"),
     Collection("watch_hidden", "watch", "<owner uid>", None, "/watch/accounts/{uid}"),
     Collection("watch_shares", "watch", "<share id> or sha256 of the link token", None, "/watch/accounts/{uid}"),
     Collection("places", "places", "<owner uid>:<place id>", PlaceDoc, "/places/accounts/{uid}"),
