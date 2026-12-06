@@ -48,6 +48,19 @@ describe("MapTab", () => {
     expect(wrapper.text()).toContain("no answer in time");
   });
 
+  it("stops waiting when the permission prompt is never answered", async () => {
+    vi.useFakeTimers();
+    secure(true);
+    position.mockImplementation(() => undefined);
+    const wrapper = page();
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get('[data-test="near-me"]').attributes("disabled")).toBeDefined();
+    await vi.advanceTimersByTimeAsync(36_000);
+    expect(wrapper.get('[data-test="near-me"]').attributes("disabled")).toBeUndefined();
+    expect(wrapper.text()).toContain("Answer the location prompt");
+    vi.useRealTimers();
+  });
+
   it("explains an insecure address and asks for nothing", async () => {
     secure(false);
     const wrapper = page();
