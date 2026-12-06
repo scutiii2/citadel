@@ -162,6 +162,7 @@ class JobProfileDoc(Doc):
     resume_name: str = Field(default="", max_length=200)
     resume_text: str = Field(default="", max_length=30000)
     skills: list[str] = Field(default=[], max_length=100)
+    ats: dict | None = None
     updated_at: str
 
 

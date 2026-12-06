@@ -12,6 +12,7 @@ vi.mock("./api/JobsClient", () => ({
     profile: vi.fn(), saveProfile: vi.fn(), uploadResume: vi.fn(), deleteProfile: vi.fn(),
     searches: vi.fn(), addSearch: vi.fn(), patchSearch: vi.fn(), deleteSearch: vi.fn(), runSearch: vi.fn(),
     listings: vi.fn(), patchListing: vi.fn(), markSeen: vi.fn(), classify: vi.fn(), summary: vi.fn(),
+    structureResume: vi.fn(),
   },
 }));
 
@@ -51,6 +52,7 @@ beforeEach(() => {
   client.listings.mockResolvedValue([]);
   client.searches.mockResolvedValue([]);
   client.summary.mockResolvedValue(summary);
+  client.structureResume.mockResolvedValue({ resume: { name: "Test" } as any, truncated: false });
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); this.dispatchEvent(new Event("close")); };
 });
@@ -98,7 +100,7 @@ describe("JobsView", () => {
   });
 
   it("opens resume drawer with correct title", async () => {
-    client.profile.mockResolvedValue({ resume_name: "cv.pdf", resume_text: "Python", skills: ["python"], updated_at: "2026-12-05T08:00:00Z", suggested: [] });
+    client.profile.mockResolvedValue({ resume_name: "cv.pdf", resume_text: "Python", skills: ["python"], updated_at: "2026-12-05T08:00:00Z", suggested: [], ats: null });
     const { wrapper } = await page();
     await flushPromises();
     await wrapper.get('[aria-label="Resume and skills"]').trigger("click");
@@ -137,5 +139,49 @@ describe("JobsView", () => {
     expect(client.addSearch).toHaveBeenCalledWith({
       name: "python developer", query: "python developer", remote: null, types: [], interval_hours: 6, enabled: true,
     });
+  });
+
+  it("opens resume drawer with ATS check when ats is not friendly", async () => {
+    client.profile.mockResolvedValue({ resume_name: "cv.pdf", resume_text: "Python dev", skills: ["python"], updated_at: "2026-12-05T08:00:00Z", suggested: [], ats: { friendly: false, checked: "text", issues: [{ code: "font", severity: "warning", message: "Use standard fonts" }], checked_at: "2026-12-05T08:00:00Z" } });
+    const { wrapper } = await page();
+    await flushPromises();
+    await wrapper.get('[aria-label="Resume and skills"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("ATS-friendly");
+    expect(wrapper.text()).toContain("Use standard fonts");
+    expect(wrapper.text()).toContain("1 issue");
+  });
+
+  it("shows ATS-friendly badge when ats is friendly", async () => {
+    client.profile.mockResolvedValue({ resume_name: "cv.pdf", resume_text: "Python dev", skills: ["python"], updated_at: "2026-12-05T08:00:00Z", suggested: [], ats: { friendly: true, checked: "docx", issues: [], checked_at: "2026-12-05T08:00:00Z" } });
+    const { wrapper } = await page();
+    await flushPromises();
+    await wrapper.get('[aria-label="Resume and skills"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("ATS-friendly");
+  });
+
+  it("shows 'Make ATS-friendly' when ats not friendly and has tools permission", async () => {
+    client.profile.mockResolvedValue({ resume_name: "cv.pdf", resume_text: "Python dev", skills: ["python"], updated_at: "2026-12-05T08:00:00Z", suggested: [], ats: { friendly: false, checked: "text", issues: [], checked_at: "2026-12-05T08:00:00Z" } });
+    const { wrapper } = await page();
+    await flushPromises();
+    await wrapper.get('[aria-label="Resume and skills"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Make ATS-friendly");
+  });
+
+  it("shows 'tools permission' message when ats not friendly but lacks tools.execute", async () => {
+    const accountWithoutTools = makeAccount({ permissions: ["chat.use", "files.download"] });
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    useAuthStore().account = accountWithoutTools;
+    client.profile.mockResolvedValue({ resume_name: "cv.pdf", resume_text: "Python dev", skills: ["python"], updated_at: "2026-12-05T08:00:00Z", suggested: [], ats: { friendly: false, checked: "text", issues: [], checked_at: "2026-12-05T08:00:00Z" } });
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/jobs", component: JobsView }] });
+    await router.push("/jobs");
+    const wrapper = mount(JobsView, { global: { plugins: [pinia, router] }, attachTo: document.body });
+    await flushPromises();
+    await wrapper.get('[aria-label="Resume and skills"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("tools permission");
   });
 });

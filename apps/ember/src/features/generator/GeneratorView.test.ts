@@ -1,6 +1,9 @@
 import { flushPromises, mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
+import { useAuthStore } from "../../stores/auth";
+import { makeAccount } from "../../testing/account";
 import GeneratorView from "./GeneratorView.vue";
 import { pickerCsv, pickerPreset } from "./pickerInput";
 
@@ -28,7 +31,10 @@ const CODE = { code: "123456", seconds_remaining: 20, period: 30, message: "Vali
 const ok = (structured: Record<string, unknown>) => ({ text: "", isError: false, structured });
 
 async function show(tool = "Password") {
-  const w = mount(GeneratorView);
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  useAuthStore().account = makeAccount(); // DownloadCards needs the account's download permission
+  const w = mount(GeneratorView, { global: { plugins: [pinia] } });
   await flushPromises();
   if (tool) await openTool(w, tool);
   return w;
@@ -63,6 +69,14 @@ beforeEach(() => {
     if (name === "tool_gen_generatePassword") return ok(PASSWORD);
     if (name === "tool_gen_generateTotpSecret") return ok(SECRET);
     if (name === "tool_gen_getTotpCode") return ok(CODE);
+    if (name === "tool_gen_atsResume") return ok({
+      filename: "Maria_Santos_Resume.docx",
+      format: "docx",
+      size: 42000,
+      download_markers: ['[[DOWNLOAD filename="Maria_Santos_Resume.docx" bytes="42000" url="/api/server/download?path=test"]]',],
+      text: "Maria Santos\nmaria@example.com\n\nSUMMARY\nExperienced developer.",
+      message: "Your resume is ready. The download link works for N minutes.",
+    });
     return { text: "unknown tool", isError: true };
   });
 });
@@ -136,11 +150,11 @@ describe("GeneratorView", () => {
     await credentials.trigger("click");
     await filter.trigger("click");
     expect(filter.classes()).toContain("has-filters");
-    expect(w.findAll(".tool-grid li")).toHaveLength(4);
+    expect(w.findAll(".tool-grid li")).toHaveLength(5);
     await search.setValue("password");
     expect(w.text()).toContain("No generators match your filters");
     await tabButton(w, "Clear search and filters").trigger("click");
-    expect(w.findAll(".tool-grid li")).toHaveLength(7);
+    expect(w.findAll(".tool-grid li")).toHaveLength(8);
 
     await filter.trigger("click");
     await codes.trigger("click");
@@ -161,7 +175,7 @@ describe("GeneratorView", () => {
     await search.setValue("unmatched");
     expect(w.text()).toContain("No generators match your search");
     await tabButton(w, "Clear search").trigger("click");
-    expect(w.findAll(".tool-grid li")).toHaveLength(7);
+    expect(w.findAll(".tool-grid li")).toHaveLength(8);
     expect(mocks.runTool).not.toHaveBeenCalled();
   });
 
@@ -363,5 +377,34 @@ describe("GeneratorView", () => {
     await tabButton(w, "Reveal").trigger("click");
     expect(w.get('[data-testid=generated-value]').text()).toBe(PASSWORD.password);
     w.unmount();
+  });
+
+  describe("ATS resume drawer", () => {
+    it("opens from the Documents group and shows the form", async () => {
+      const w = await show("");
+      await w.get('button[aria-label="Open ATS resume"]').trigger("click");
+      await flushPromises();
+      expect(w.text()).toContain("ATS resume");
+      expect(w.find('input[autocomplete="name"]').exists()).toBe(true);
+      expect(mocks.runTool).not.toHaveBeenCalled();
+    });
+
+    it("calls tool_gen_atsResume with the form data and shows the result", async () => {
+      const w = await show("");
+      await w.get('button[aria-label="Open ATS resume"]').trigger("click");
+      await flushPromises();
+      await w.get('input[autocomplete="name"]').setValue("Maria Santos");
+      await w.get('input[type="email"]').setValue("maria@example.com");
+      await w.get("form").trigger("submit");
+      await flushPromises();
+      expect(mocks.runTool).toHaveBeenCalledWith("tool_gen_atsResume", expect.objectContaining({
+        resume: expect.objectContaining({ name: "Maria Santos", email: "maria@example.com" }),
+        format: "docx",
+        font: "Calibri",
+      }));
+      expect(w.text()).toContain("Maria_Santos_Resume.docx");
+      expect(w.text()).toContain("Your resume is ready");
+      expect(w.find("pre.ats-plain").text()).toContain("Maria Santos");
+    });
   });
 });

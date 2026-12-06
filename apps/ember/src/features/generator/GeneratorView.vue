@@ -10,6 +10,7 @@ import { checked } from "../../utils/browser/dom";
 import { readStored, writeStored } from "../../utils/browser/storage";
 import { errorMessage } from "../../utils/errors";
 import { matchesWords } from "../../utils/search";
+import AtsResumeDrawer from "./AtsResumeDrawer.vue";
 import PickerDrawer from "./PickerDrawer.vue";
 
 const groups = [
@@ -25,6 +26,9 @@ const groups = [
   { id: "random", title: "Random tools", tools: [
     { id: "picker", label: "Picker", description: "Draw random entries from a list, with optional weights.", icon: "M12 3v4m0 10v4M3 12h4m10 0h4M5.6 5.6l2.8 2.8m7.2 7.2 2.8 2.8m0-12.8-2.8 2.8m-7.2 7.2-2.8 2.8", tone: "warm" },
     { id: "color", label: "Color", description: "Pick a random color from the spectrum wheel.", icon: "M12 3a9 9 0 1 0 9 9c0 1.5-1 2-2 2h-2a2 2 0 0 0-2 2c0 1 1 1.5 1 2.5 0 1.5-1.5 2.5-4 2.5M7 11h.01M10 7h.01M15 7h.01M18 10h.01", tone: "violet" },
+  ] },
+  { id: "documents", title: "Documents", tools: [
+    { id: "ats-resume", label: "ATS resume", description: "Fill a form and render a DOCX or PDF that applicant tracking systems read reliably.", icon: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z", tone: "blue" },
   ] },
 ] as const;
 type Tool = (typeof groups)[number]["tools"][number];
@@ -46,6 +50,7 @@ const TOOLS: Record<Tab, { tool: string; field: string }> = {
   "totp-secret": { tool: "tool_gen_generateTotpSecret", field: "secret" },
   totp: { tool: "tool_gen_getTotpCode", field: "code" },
   color: { tool: "tool_gen_generateColor", field: "color" },
+  "ats-resume": { tool: "tool_gen_atsResume", field: "resume" },
 };
 const FULL_BITS = 128;
 const AUTO_COPY_COLOR_KEY = "ember.generator.color.autoCopy";
@@ -79,7 +84,8 @@ const summary = computed(() => ({
   totp: `${options.totp.digits} digits · ${options.totp.period}-second period`,
   color: "Hex color",
   picker: "One or more rounds",
-}));
+  "ats-resume": "",
+}) as Record<Tool["id"], string>);
 const result = ref<Result>();
 const busy = ref(false);
 const error = ref("");
@@ -163,6 +169,7 @@ function argsFor(which: Tab): Record<string, unknown> {
     case "totp-secret": return { ...options.totpSecret };
     case "totp": return { ...options.totp };
     case "color": return {};
+    case "ats-resume": throw new Error("ATS resume does not use argsFor");
   }
 }
 
@@ -402,7 +409,8 @@ onBeforeUnmount(() => {
     </div>
 
     <PickerDrawer v-if="selected?.id === 'picker'" @close="closePicker" />
-    <RecordDrawer v-else :open="!!selected" :title="selected?.label ?? 'Generator'" :note="blocked" @close="requestClose">
+    <AtsResumeDrawer v-if="selected?.id === 'ats-resume'" @close="requestClose" />
+    <RecordDrawer v-else-if="!!selected" :open="true" :title="selected?.label ?? 'Generator'" :note="blocked" @close="requestClose">
       <p class="drawer-intro">{{ selected?.description }}</p>
       <section class="output-card" aria-label="Generated value">
         <h3>{{ tab === 'color' ? 'Spectrum wheel' : 'Generated value' }}</h3>

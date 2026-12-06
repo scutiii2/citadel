@@ -11,6 +11,7 @@ vi.mock("../api/JobsClient", () => ({
     profile: vi.fn(), saveProfile: vi.fn(), uploadResume: vi.fn(), deleteProfile: vi.fn(),
     searches: vi.fn(), addSearch: vi.fn(), patchSearch: vi.fn(), deleteSearch: vi.fn(), runSearch: vi.fn(),
     listings: vi.fn(), patchListing: vi.fn(), markSeen: vi.fn(), classify: vi.fn(), summary: vi.fn(),
+    structureResume: vi.fn(),
   },
 }));
 
@@ -30,7 +31,7 @@ const makeSearch = (id: string, extra: Partial<JobSearch> = {}): JobSearch => ({
 });
 
 const summary: JobSummary = { new: 1, last_run: "2026-12-05T08:00:00Z", used: 2, limit: 150 };
-const profile: JobProfile = { resume_name: "cv.pdf", resume_text: "Python dev", skills: ["python"], updated_at: "2026-12-05T08:00:00Z", suggested: [] };
+const profile: JobProfile = { resume_name: "cv.pdf", resume_text: "Python dev", skills: ["python"], updated_at: "2026-12-05T08:00:00Z", suggested: [], ats: null };
 
 function setup() {
   const pinia = createPinia();
@@ -46,6 +47,27 @@ beforeEach(() => {
   client.listings.mockResolvedValue([]);
   client.summary.mockResolvedValue(summary);
   client.profile.mockResolvedValue(profile);
+  client.structureResume.mockResolvedValue({ resume: profile.resume_text ? { name: "Test", email: "test@example.com", phone: "", location: "", links: [], summary: "", experience: [], education: [], skills: [], certifications: [], projects: [] } : { name: "" } as any, truncated: false });
+});
+
+describe("structureResume", () => {
+  it("is called with no text when the profile has a resume", async () => {
+    const store = useJobsStore();
+    client.structureResume.mockResolvedValue({ resume: { name: "Test" } as any, truncated: false });
+    await store.loadProfile();
+    await store.structureResume();
+    expect(client.structureResume).toHaveBeenCalledWith(undefined);
+  });
+
+  it("shows error when structure returns 502", async () => {
+    const store = useJobsStore();
+    const err = new ApiError(502, "Stronghold unreachable");
+    client.structureResume.mockResolvedValue({ resume: { name: "Test" } as any, truncated: false });
+    await store.loadProfile();
+    client.structureResume.mockRejectedValueOnce(err);
+    await store.structureResume();
+    expect(store.error).toBe("Stronghold unreachable");
+  });
 });
 
 describe("useJobsStore", () => {

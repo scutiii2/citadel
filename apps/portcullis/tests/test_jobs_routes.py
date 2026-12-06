@@ -30,6 +30,8 @@ def jobs_stronghold(request: httpx.Request) -> httpx.Response:
         return httpx.Response(201, json={"id": SEARCH_ID, "name": "python"})
     if request.url.path == "/jobs/summary":
         return httpx.Response(200, json={"new": 2, "last_run": None, "used": 3, "limit": 150})
+    if request.url.path == "/jobs/resume/structure":
+        return httpx.Response(200, json={"resume": {"name": "Test"}, "truncated": False})
     return httpx.Response(200, json={})
 
 
@@ -49,6 +51,7 @@ def test_account_without_chat_use_gets_403(client: TestClient, email: FakeEmailS
     limited_account(client, email)  # no permissions at all
     assert client.get("/api/jobs/listings").status_code == 403
     assert client.get("/api/jobs/searches").status_code == 403
+    assert client.post("/api/jobs/resume/structure", json={"text": "test"}).status_code == 403
 
 
 def test_listings_reach_the_fake_stronghold_with_the_requester(client: TestClient, served) -> None:
@@ -66,12 +69,27 @@ def test_listings_reach_the_fake_stronghold_with_the_requester(client: TestClien
     assert requester(call)["sub"] == uid
 
 
+def test_resume_structure_route_passes_on_with_requester(client: TestClient, served) -> None:
+    as_admin(client)
+    uid = uids(client)["root"]
+    served.requests.clear()
+
+    response = client.post("/api/jobs/resume/structure", json={"text": "test resume"})
+
+    assert response.status_code == 200
+    assert response.json() == {"resume": {"name": "Test"}, "truncated": False}
+    call = served.requests[0]
+    assert call.url.path == "/jobs/resume/structure"
+    assert requester(call)["sub"] == uid
+
+
 def test_every_spec_route_is_passed_on(client: TestClient, served) -> None:
     as_admin(client)
     served.requests.clear()
     routes = [
         ("GET", "/jobs/profile"), ("PUT", "/jobs/profile"), ("DELETE", "/jobs/profile"),
         ("POST", "/jobs/profile/resume"),
+        ("POST", "/jobs/resume/structure"),
         ("GET", "/jobs/searches"), ("POST", "/jobs/searches"),
         ("PATCH", f"/jobs/searches/{SEARCH_ID}"), ("DELETE", f"/jobs/searches/{SEARCH_ID}"),
         ("POST", f"/jobs/searches/{SEARCH_ID}/run"),

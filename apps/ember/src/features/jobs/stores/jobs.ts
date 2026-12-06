@@ -161,6 +161,17 @@ export const useJobsStore = defineStore("jobs", () => {
   const saveProfile = (body: Pick<JobProfile, "resume_name" | "resume_text" | "skills">) =>
     keepProfile(() => jobsClient.saveProfile(body));
 
+  /** Asks Stronghold to turn the stored resume text into structured data. A failure sets `error`
+   * to the server's message and answers undefined, so the caller keeps the old form. */
+  const structureResume = async (text?: string) => {
+    try {
+      return await jobsClient.structureResume(text);
+    } catch (err) {
+      error.value = errorMessage(err);
+      return undefined;
+    }
+  };
+
   const uploadResume = (file: File) => keepProfile(() => jobsClient.uploadResume(file));
 
   const deleteProfile = () => change(async () => { await jobsClient.deleteProfile(); profile.value = null; });
@@ -195,5 +206,6 @@ export const useJobsStore = defineStore("jobs", () => {
     status, error, notice, listings, searches, profile, summary, filters, classifying, refreshing, loading,
     load, refreshAll, setState, setEmployment, classifyUnknown, loadProfile,
     saveProfile, uploadResume, deleteProfile, addSearch, patchSearch, deleteSearch, markSeen, forget,
+    structureResume,
   };
 });

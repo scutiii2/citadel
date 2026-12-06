@@ -40,12 +40,34 @@ export interface JobListing {
   updated_at: string;
 }
 
+export interface AtsCheck {
+  friendly: boolean;
+  checked: "docx" | "pdf" | "text";
+  issues: { code: string; severity: "error" | "warning"; message: string }[];
+  checked_at: string;
+}
+
 export interface JobProfile {
   resume_name: string;
   resume_text: string;
   skills: string[];
   updated_at: string;
   suggested: string[];
+  ats: AtsCheck | null;
+}
+
+export interface ResumeData {
+  name: string;
+  email: string;
+  phone: string;
+  location: string;
+  links: string[];
+  summary: string;
+  experience: { title: string; company: string; location: string; start: string; end: string; bullets: string[] }[];
+  education: { school: string; degree: string; location: string; start: string; end: string; details: string }[];
+  skills: string[];
+  certifications: string[];
+  projects: { name: string; description: string; bullets: string[] }[];
 }
 
 export interface JobSummary {
@@ -132,6 +154,8 @@ export const jobsClient = {
   classify: () => apiRequest<{ classified: number; remaining: number }>("POST", "/api/jobs/classify"),
   /** GET /jobs/summary */
   summary: async (): Promise<JobSummary> => apiRequest<JobSummary>("GET", "/api/jobs/summary"),
+  /** POST /api/jobs/resume/structure */
+  structureResume: (text?: string) => apiRequest<{ resume: ResumeData; truncated: boolean }>("POST", "/api/jobs/resume/structure", text ? { text } : {}),
 };
 
 /** Base64 of a file (the same one-way upload the attachments client uses). */

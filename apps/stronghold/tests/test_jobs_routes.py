@@ -20,8 +20,11 @@ def test_profile_save_suggests_and_is_private(client):
     assert body["resume_name"] == "cv.pdf"
     assert {"python", "django", "docker"} <= set(body["suggested"])
     assert [s for s in body["skills"]] == ["python", "sql"]  # lower-cased on save
+    assert "ats" in body  # ATS check result included
     assert "owner" not in body and "key" not in body
-    assert client.get("/jobs/profile").json()["skills"] == ["python", "sql"]
+    profile = client.get("/jobs/profile").json()
+    assert profile["skills"] == ["python", "sql"]
+    assert profile["ats"] == body["ats"]  # GET returns same ATS data
     login(client, "bob")
     assert client.get("/jobs/profile").json()["resume_name"] == ""
     assert client.delete("/jobs/profile").status_code == 204
@@ -119,3 +122,37 @@ def test_the_key_is_write_only_and_test_reports_errors(client):
     assert tested.status_code == 200
     client.put("/admin/jobs-settings", json={"key": ""})
     assert client.post("/admin/jobs-settings/test").json() == {"ok": False, "message": "No JSearch key is saved."}
+
+
+def test_text_upload_returns_ats_and_profile_shows_ats(client):
+    login(client, "alice")
+    content = b"Maria Santos\nmaria@example.com | Senior Developer at Acme\n\nSkills: Python, SQL\n"
+    answer = client.post("/jobs/profile/resume",
+                         json={"filename": "cv.txt", "data": base64.b64encode(content).decode()})
+    assert answer.status_code == 200
+    body = answer.json()
+    # Profile save includes ATS check result
+    assert "ats" in body
+    assert "checked" in body["ats"]
+    assert "issues" in body["ats"]
+    # GET /jobs/profile returns the same ATS data
+    profile = client.get("/jobs/profile").json()
+    assert profile["ats"] == body["ats"]
+
+
+def test_resume_structure_route_needs_text_or_file_content(client):
+    login(client, "alice")
+    # No text in profile and no text provided -> 422
+    response = client.post("/jobs/resume/structure", json={"text": None})
+    assert response.status_code == 422
+    assert "No resume text available" in response.json()["detail"]
+
+
+def test_profile_saved_before_the_check_existed_still_gets_one(client):
+    import asyncio
+    from tests.helpers import uid_of
+
+    login(client, "alice")
+    asyncio.run(client.app.state.jobs.save_profile(uid_of("alice"), "", "no contact here " * 30, [], None))
+    body = client.get("/jobs/profile").json()
+    assert body["ats"]["checked"] == "text" and not body["ats"]["friendly"]

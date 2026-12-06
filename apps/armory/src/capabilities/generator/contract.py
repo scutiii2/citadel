@@ -59,3 +59,12 @@ class TotpCodeResult(BaseModel):
     period: int = Field(description="Length of one code window in seconds.")
     emailed_to: str | None = Field(default=None, description=_EMAILED)
     message: str = Field(description="Human-readable summary, safe to relay verbatim.")
+
+
+class AtsResumeResult(BaseModel):
+    filename: str = Field(description="Generated resume filename.")
+    format: str = Field(description="File format: docx or pdf.")
+    size: int = Field(description="File size in bytes.")
+    download_markers: list[str] = Field(description="Download marker(s) for the file.")
+    text: str = Field(description="Plain text version of the resume.")
+    message: str = Field(description="Summary message, safe to relay verbatim.")

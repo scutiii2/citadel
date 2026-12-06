@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from src.agents.gateway import Caller
 from src.attachments.extraction import ExtractionError, extract_text_async
-from src.jobs import vocabulary
+from src.jobs import ats, vocabulary
 from src.jobs.rules import Employment, JobsError, State
 from src.requester import Requester, current_requester
 
@@ -67,6 +67,10 @@ class ListingPatch(Body):
     employment: Employment | None = None
 
 
+class ResumeStructureIn(Body):
+    text: str | None = Field(default=None, max_length=30000)
+
+
 def _state(request: Request) -> Any:
     return request.app.state
 
@@ -78,14 +82,20 @@ def _view(doc: dict[str, Any]) -> dict[str, Any]:
 
 @router.get("/profile")
 async def get_profile(request: Request, who: Requester = Depends(current_requester)) -> dict:
-    return _view(await _state(request).jobs.profile(who.uid))
+    profile = _view(await _state(request).jobs.profile(who.uid))
+    if profile.get("resume_text") and not profile.get("ats"):
+        profile["ats"] = ats.check(None, None, profile["resume_text"])  # a resume saved before the check existed
+    return profile
 
 
 @router.put("/profile")
 async def put_profile(body: ProfileIn, request: Request,
                       who: Requester = Depends(current_requester)) -> dict:
     state = _state(request)
-    saved = await state.jobs.save_profile(who.uid, body.resume_name, body.resume_text, body.skills)
+    # Run ATS check on the text
+    ats_result = ats.check(None, None, body.resume_text)
+    saved = await state.jobs.save_profile(who.uid, body.resume_name, body.resume_text, body.skills,
+                                          ats=ats_result)
     return {**_view(saved), "suggested": vocabulary.suggest(saved["resume_text"])}
 
 
@@ -103,9 +113,12 @@ async def upload_resume(body: ResumeIn, request: Request, who: Requester = Depen
         extracted = await extract_text_async(body.filename, content)
     except ExtractionError as error:
         raise JobsError(422, str(error)) from error
+    # Run ATS check on the uploaded file
+    ats_result = ats.check(body.filename, content, extracted.text)
     current = await state.jobs.profile(who.uid)
     saved = await state.jobs.save_profile(who.uid, body.filename[:200],
-                                          extracted.text[:30000], current.get("skills") or [])
+                                          extracted.text[:30000], current.get("skills") or [],
+                                          ats=ats_result)
     return {**_view(saved), "suggested": vocabulary.suggest(saved["resume_text"])}
 
 
@@ -113,6 +126,23 @@ async def upload_resume(body: ResumeIn, request: Request, who: Requester = Depen
 async def delete_profile(request: Request, who: Requester = Depends(current_requester)) -> Response:
     await _state(request).jobs.delete_profile(who.uid)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/resume/structure")
+async def structure_resume(body: ResumeStructureIn, request: Request,
+                           who: Requester = Depends(current_requester)) -> dict:
+    """Structure raw resume text into structured data via the resume-writer agent."""
+    state = _state(request)
+    profile = await state.jobs.profile(who.uid)
+
+    # Use stored text if no text provided
+    text = body.text or profile.get("resume_text", "")
+    if not text:
+        raise JobsError(422, "No resume text available. Upload a resume file or save text in your profile first.")
+
+    caller = Caller(who.username, who.email, who.uid)
+    structured, truncated = await state.jobs_resume_writer.structure(caller, text)
+    return {"resume": structured, "truncated": truncated}
 
 
 @router.get("/searches")
