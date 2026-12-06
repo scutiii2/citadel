@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from src.schema.models import ChatDoc, ChatFileHoldDoc, ChatFolderDoc, ChatMessagesDoc, Doc, PlaceCommentDoc, PlaceDoc, ShareDoc, UsageAllowanceDoc, UsageRecordDoc, WatchPlaylistsDoc, WatchTitleDoc
+from src.schema.models import ChatDoc, ChatFileHoldDoc, ChatFolderDoc, ChatMessagesDoc, Doc, JobListingDoc, JobProfileDoc, JobSearchDoc, PlaceCommentDoc, PlaceDoc, ShareDoc, UsageAllowanceDoc, UsageRecordDoc, WatchPlaylistsDoc, WatchTitleDoc
 
 STATE = "schema_state"
 
@@ -47,6 +47,9 @@ CATALOG: tuple[Collection, ...] = (
     Collection("watch_playlists", "watch", "<owner uid>", WatchPlaylistsDoc, "/watch/accounts/{uid}"),
     Collection("watch_hidden", "watch", "<owner uid>", None, "/watch/accounts/{uid}"),
     Collection("watch_shares", "watch", "<share id> or sha256 of the link token", None, "/watch/accounts/{uid}"),
+    Collection("job_profile", "jobs", "<owner uid>", JobProfileDoc, "/jobs/accounts/{uid}"),
+    Collection("job_searches", "jobs", "<owner uid>:<search id>", JobSearchDoc, "/jobs/accounts/{uid}"),
+    Collection("job_listings", "jobs", "<owner uid>:<job id>", JobListingDoc, "/jobs/accounts/{uid}"),
     Collection("places", "places", "<owner uid>:<place id>", PlaceDoc, "/places/accounts/{uid}"),
     Collection("place_comments", "places", "<owner uid>:<comment id>", PlaceCommentDoc, "/places/accounts/{uid}"),
     Collection(STATE, "schema", "stronghold"),
