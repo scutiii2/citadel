@@ -110,7 +110,7 @@ async function generate(): Promise<void> {
       <PanelHelp title="ATS resume">Fill the form, then render a resume file that applicant tracking systems read reliably: one column, standard headings, standard fonts.</PanelHelp>
     </template>
 
-    <form class="ats-form" @submit.prevent="generate">
+    <form id="ats-resume-form" class="ats-form" @submit.prevent="generate">
       <ResumeForm v-model="resume" />
 
       <section class="ats-output" aria-label="Result">
@@ -142,7 +142,7 @@ async function generate(): Promise<void> {
     </form>
 
     <template #footer>
-      <button type="submit" class="pill-btn primary" :aria-busy="busy" :disabled="busy || !!blocked" autofocus>Generate resume</button>
+      <button type="submit" form="ats-resume-form" class="pill-btn primary" :aria-busy="busy" :disabled="busy || !!blocked" autofocus>Generate resume</button>
     </template>
   </RecordDrawer>
 </template>

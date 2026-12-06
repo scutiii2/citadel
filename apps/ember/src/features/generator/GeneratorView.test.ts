@@ -410,6 +410,8 @@ describe("GeneratorView", () => {
       await flushPromises();
       await w.get('input[autocomplete="name"]').setValue("Maria Santos");
       await w.get('input[type="email"]').setValue("maria@example.com");
+      const generate = w.findAll("button").find((b) => b.text() === "Generate resume")!;
+      expect(generate.attributes("form")).toBe(w.get("form").attributes("id"));
       await w.get("form").trigger("submit");
       await flushPromises();
       expect(mocks.runTool).toHaveBeenCalledWith("tool_gen_atsResume", expect.objectContaining({
