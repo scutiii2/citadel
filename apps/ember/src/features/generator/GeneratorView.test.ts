@@ -17,7 +17,8 @@ beforeAll(() => {
   };
 });
 
-const mocks = vi.hoisted(() => ({ runTool: vi.fn() }));
+const mocks = vi.hoisted(() => ({ runTool: vi.fn(), apiRequest: vi.fn() }));
+vi.mock("../../api/http", async (orig) => ({ ...(await orig<object>()), apiRequest: mocks.apiRequest }));
 vi.mock("../../api/tools/McpServerClient", () => ({
   McpServerClient: class {
     runTool = mocks.runTool;
@@ -387,6 +388,20 @@ describe("GeneratorView", () => {
       expect(w.text()).toContain("ATS resume");
       expect(w.find('input[autocomplete="name"]').exists()).toBe(true);
       expect(mocks.runTool).not.toHaveBeenCalled();
+    });
+
+    it("fills the form from an attached file through the resume-writer", async () => {
+      mocks.apiRequest.mockResolvedValueOnce({ resume: { name: "Maria Santos", email: "m@example.com" }, truncated: false });
+      const w = await show("");
+      await w.get('button[aria-label="Open ATS resume"]').trigger("click");
+      await flushPromises();
+      const input = w.get('input[aria-label="Resume file"]');
+      Object.defineProperty(input.element, "files", { value: [new File(["Maria"], "cv.txt")] });
+      await input.trigger("change");
+      await vi.waitFor(() => expect(mocks.apiRequest).toHaveBeenCalled());
+      await flushPromises();
+      expect(mocks.apiRequest).toHaveBeenCalledWith("POST", "/api/jobs/resume/structure", expect.objectContaining({ filename: "cv.txt", data: expect.any(String) }));
+      expect((w.get('input[autocomplete="name"]').element as HTMLInputElement).value).toBe("Maria Santos");
     });
 
     it("calls tool_gen_atsResume with the form data and shows the result", async () => {

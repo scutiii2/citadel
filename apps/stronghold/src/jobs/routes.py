@@ -69,6 +69,8 @@ class ListingPatch(Body):
 
 class ResumeStructureIn(Body):
     text: str | None = Field(default=None, max_length=30000)
+    filename: str | None = Field(default=None, min_length=1, max_length=255)  # a PDF/DOCX/text file as base64 `data`
+    data: str | None = Field(default=None, min_length=1, max_length=RESUME_MAX_BYTES * 4 // 3 + 8)
 
 
 def _state(request: Request) -> Any:
@@ -78,6 +80,21 @@ def _state(request: Request) -> Any:
 def _view(doc: dict[str, Any]) -> dict[str, Any]:
     """Answers carry no internal fields."""
     return {k: v for k, v in doc.items() if k not in ("key", "owner")}
+
+
+async def _file_text(filename: str, data: str, keep_bytes: bool = False) -> Any:
+    """Decodes a base64 resume file and extracts its text; answers the text, or (bytes, text) with keep_bytes."""
+    try:
+        content = base64.b64decode(data, validate=True)
+    except (binascii.Error, ValueError) as error:
+        raise JobsError(400, "data must be base64") from error
+    if len(content) > RESUME_MAX_BYTES:
+        raise JobsError(413, "The resume file is larger than 5 MB.")
+    try:
+        extracted = await extract_text_async(filename, content)
+    except ExtractionError as error:
+        raise JobsError(422, str(error)) from error
+    return (content, extracted) if keep_bytes else extracted
 
 
 @router.get("/profile")
@@ -103,16 +120,7 @@ async def put_profile(body: ProfileIn, request: Request,
 async def upload_resume(body: ResumeIn, request: Request, who: Requester = Depends(current_requester)) -> dict:
     """The file arrives as base64 JSON, like attachments: Portcullis forwards JSON bodies only."""
     state = _state(request)
-    try:
-        content = base64.b64decode(body.data, validate=True)
-    except (binascii.Error, ValueError) as error:
-        raise JobsError(400, "data must be base64") from error
-    if len(content) > RESUME_MAX_BYTES:
-        raise JobsError(413, "The resume file is larger than 5 MB.")
-    try:
-        extracted = await extract_text_async(body.filename, content)
-    except ExtractionError as error:
-        raise JobsError(422, str(error)) from error
+    content, extracted = await _file_text(body.filename, body.data, keep_bytes=True)
     # Run ATS check on the uploaded file
     ats_result = ats.check(body.filename, content, extracted.text)
     current = await state.jobs.profile(who.uid)
@@ -135,8 +143,15 @@ async def structure_resume(body: ResumeStructureIn, request: Request,
     state = _state(request)
     profile = await state.jobs.profile(who.uid)
 
-    # Use stored text if no text provided
-    text = body.text or profile.get("resume_text", "")
+    text = body.text
+    if body.data is not None:
+        if not body.filename:
+            raise JobsError(422, "filename is required with data")
+        text = (await _file_text(body.filename, body.data)).text
+        if not text.strip():
+            raise JobsError(422, "No text could be read from the file.")
+    # Use stored text if nothing was sent
+    text = text or profile.get("resume_text", "")
     if not text:
         raise JobsError(422, "No resume text available. Upload a resume file or save text in your profile first.")
 

@@ -156,3 +156,20 @@ def test_profile_saved_before_the_check_existed_still_gets_one(client):
     asyncio.run(client.app.state.jobs.save_profile(uid_of("alice"), "", "no contact here " * 30, [], None))
     body = client.get("/jobs/profile").json()
     assert body["ats"]["checked"] == "text" and not body["ats"]["friendly"]
+
+
+def test_structure_reads_an_attached_file(client):
+    login(client, "alice")
+    seen = {}
+
+    class Writer:
+        async def structure(self, caller, text):
+            seen["text"] = text
+            return {"name": "Maria"}, False
+
+    client.app.state.jobs_resume_writer = Writer()
+    data = base64.b64encode(b"Maria Santos\nSkills: python").decode()
+    ok = client.post("/jobs/resume/structure", json={"filename": "cv.txt", "data": data})
+    assert ok.status_code == 200 and "Maria Santos" in seen["text"]
+    assert client.post("/jobs/resume/structure", json={"data": data}).status_code == 422
+    assert client.post("/jobs/resume/structure", json={"filename": "cv.exe", "data": data}).status_code == 422
