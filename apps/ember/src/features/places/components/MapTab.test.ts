@@ -39,6 +39,15 @@ describe("MapTab", () => {
     expect(wrapper.find('[aria-label="Add Fort"]').exists()).toBe(true);
   });
 
+  it("tries again with low accuracy, then says why it failed", async () => {
+    secure(true);
+    position.mockImplementation((_found, failed) => failed({ code: 3, PERMISSION_DENIED: 1, TIMEOUT: 3 }));
+    const wrapper = page();
+    await flushPromises();
+    expect(position.mock.calls.map((call) => call[2].enableHighAccuracy)).toEqual([true, false]);
+    expect(wrapper.text()).toContain("no answer in time");
+  });
+
   it("explains an insecure address and asks for nothing", async () => {
     secure(false);
     const wrapper = page();

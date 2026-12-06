@@ -65,6 +65,11 @@ function locate(): void {
   }
   locating.value = true;
   locationNote.value = "";
+  askPosition(true);
+}
+
+/** A PC without GPS often cannot answer a precise request, so any failure but a refusal gets a coarse second try. */
+function askPosition(precise: boolean): void {
   navigator.geolocation.getCurrentPosition(
     ({ coords }) => {
       if (!alive) return;
@@ -75,12 +80,16 @@ function locate(): void {
     },
     (failure) => {
       if (!alive) return;
+      const denied = failure.code === failure.PERMISSION_DENIED;
+      if (precise && !denied) return askPosition(false);
       locating.value = false;
-      locationNote.value = failure.code === failure.PERMISSION_DENIED
+      locationNote.value = denied
         ? "Location is blocked. Allow it for this site to see what is around you."
-        : "Your location could not be found.";
+        : `Your location could not be found (${failure.code === failure.TIMEOUT ? "no answer in time" : "this device gave no position"}). Click the map to see landmarks around a pin.`;
     },
-    { enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 },
+    precise
+      ? { enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 }
+      : { enableHighAccuracy: false, timeout: 20_000, maximumAge: 600_000 },
   );
 }
 onMounted(locate);
