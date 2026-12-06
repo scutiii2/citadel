@@ -3,7 +3,7 @@ import { ref, watch } from "vue";
 import { ApiError } from "../../../api/http";
 import { useAuthStore } from "../../../stores/auth";
 import { errorMessage } from "../../../utils/errors";
-import { watchedClient, type WatchTitle } from "../api/WatchedClient";
+import { watchedClient, type WatchTitle, type WatchTitleChanges } from "../api/WatchedClient";
 
 /** The account's watched titles: ratings, reviews, watch log, watchlist.
  * Everything is private: `forget()` and a change of account drop it, and a reply that
@@ -43,7 +43,7 @@ export const useWatchedStore = defineStore("watched", () => {
       const result = await work();
       if (started !== epoch) return undefined;
       await load();
-      return result;
+      return started === epoch ? result : undefined;
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 409)) throw err;
       if (started !== epoch) return undefined;
@@ -56,7 +56,7 @@ export const useWatchedStore = defineStore("watched", () => {
   const add = (input: { media: "movie" | "series"; tmdb_id?: number; name?: string; year?: number; status?: string }) =>
     change(() => watchedClient.add(input as { media: "movie" | "series"; tmdb_id?: number; name?: string; year?: number; status?: "watchlist" | "watching" | "watched" | "dropped" }));
 
-  const save = (id: string, changes: { updated_at: string; status?: string; rating?: number | null; review?: string }) =>
+  const save = (id: string, changes: WatchTitleChanges) =>
     change(() => watchedClient.save(id, changes));
 
   const deleteTitle = (id: string) =>

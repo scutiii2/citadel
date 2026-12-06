@@ -4,7 +4,7 @@ import { computed, ref, watch } from "vue";
 import CharacterCount from "../../../components/ui/status/CharacterCount.vue";
 import DangerZone from "../../../components/ui/status/DangerZone.vue";
 import { errorMessage } from "../../../utils/errors";
-import type { WatchTitle } from "../api/WatchedClient";
+import type { WatchSeason, WatchTitle } from "../api/WatchedClient";
 import { MEDIA_LABEL, STATUS_LABEL, starsText, today } from "../labels";
 import { useWatchedStore } from "../stores/watched";
 import type { Act } from "./act";
@@ -13,7 +13,7 @@ import PosterBox from "./PosterBox.vue";
 
 /** One title: status, stars, review, watch log, episodes and deletion. The parent keys it by title id,
  * so drafts never move from one title to another. */
-const props = defineProps<{ title: WatchTitle }>();
+const props = defineProps<{ title: WatchTitle; latest?: WatchSeason | null }>();
 const emit = defineEmits<{ close: [] }>();
 const store = useWatchedStore();
 
@@ -112,6 +112,7 @@ function confirm(): void {
         <div class="art"><PosterBox :path="title.poster_path" :name="title.name" /></div>
         <div class="w-what">
           <p class="w-muted">{{ [title.year, MEDIA_LABEL[title.media], ...title.genres].filter(Boolean).join(" · ") }}</p>
+          <p v-if="latest" class="w-muted">Latest season {{ latest.season }} · {{ latest.episode_count }} episodes</p>
           <p v-if="title.overview" class="w-text">{{ title.overview }}</p>
         </div>
       </div>
@@ -136,6 +137,8 @@ function confirm(): void {
           <button type="submit" class="pill-btn primary" :aria-busy="busy === 'review'" :disabled="!!busy || !dirty">Save review</button>
         </div>
       </form>
+
+      <slot />
 
       <section class="w-section" aria-label="Watch log">
         <h4 class="w-heading">Watch log</h4>

@@ -14,6 +14,7 @@ vi.mock("./api/WatchedClient", () => ({
     rateEpisode: vi.fn(), deleteEpisode: vi.fn(), logWatch: vi.fn(), deleteLog: vi.fn(),
     search: vi.fn(), seasons: vi.fn(), episodes: vi.fn(), recommendations: vi.fn(), hide: vi.fn(), stats: vi.fn(),
     shares: vi.fn(), share: vi.fn(), createShare: vi.fn(), deleteShare: vi.fn(),
+    playlists: vi.fn(), createPlaylist: vi.fn(), removePlaylist: vi.fn(), setPlaylistTitle: vi.fn(), latestSeason: vi.fn(),
   },
 }));
 
@@ -24,12 +25,12 @@ const heat: WatchTitle = {
   updated_at: "2026-01-01T00:00:00Z", effective_rating: 9, rating_is_average: false,
 };
 
-async function page() {
+async function page(path = "/watched") {
   const pinia = createPinia();
   setActivePinia(pinia);
   useAuthStore().account = makeAccount();
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/watched", component: WatchedView }] });
-  await router.push("/watched");
+  await router.push(path);
   const wrapper = mount(WatchedView, { global: { plugins: [pinia, router] }, attachTo: document.body });
   await flushPromises();
   return { wrapper, router };
@@ -44,10 +45,8 @@ const button = (wrapper: Awaited<ReturnType<typeof page>>["wrapper"], text: stri
 beforeEach(() => {
   vi.resetAllMocks();
   client.list.mockResolvedValue([heat]);
-  client.stats.mockResolvedValue({
-    total: 1, by_media: { movie: 1 }, by_status: { watched: 1 }, average_rating: 9, ratings: { "9": 1 },
-    genres: [{ genre: "Crime", count: 1 }], months: [{ month: "2026-01", count: 0 }],
-  });
+  client.playlists.mockResolvedValue([]);
+  client.recommendations.mockResolvedValue({ items: [], popular: [], watchlist: [], note: "" });
   // jsdom has no modal dialogs.
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
@@ -58,36 +57,85 @@ afterEach(() => {
 });
 
 describe("WatchedView", () => {
-  it("shows the library and keeps the tab in the query", async () => {
-    const { wrapper, router } = await page();
-    expect(wrapper.text()).toContain("Heat");
-    expect(wrapper.text()).toContain("4.5 of 5 stars");
-    await wrapper.get("#watched-tab-stats").trigger("click");
-    await flushPromises();
-    expect(router.currentRoute.value.query.tab).toBe("stats");
-    expect(wrapper.text()).toContain("Rating spread");
+  it("shows four shelves and keeps the same grid when filtering or expanding", async () => {
+    client.list.mockResolvedValue([{ ...heat, status: "watching" }]);
+    const { wrapper } = await page();
+    expect(wrapper.find('[role="tablist"]').exists()).toBe(false);
+    expect(wrapper.findAll(".w-shelf").filter(shelf => shelf.isVisible())).toHaveLength(4);
+    const shelf = wrapper.get('[aria-label="Continue Watching"]');
+    expect(shelf.get(".w-posters").classes()).toContain("w-rail");
+    await wrapper.get('[aria-label="Library filters"]').trigger("click");
+    expect(wrapper.get("#watched-filters").findAll("button").map(option => option.text())).toEqual(["Films", "Series"]);
+    await button(wrapper, "Series").trigger("click");
+    expect(shelf.find(".w-cover").exists()).toBe(false);
+    await button(wrapper, "Series").trigger("click");
+    await wrapper.get('[aria-label="View more Continue Watching"]').trigger("click");
+    expect(shelf.get(".w-posters").classes()).not.toContain("w-rail");
+    expect(wrapper.findAll(".w-shelf").filter(section => section.isVisible())).toHaveLength(1);
+    await wrapper.get('[aria-label="Collapse Continue Watching"]').trigger("click");
+    expect(shelf.get(".w-posters").classes()).toContain("w-rail");
     wrapper.unmount();
   });
 
-  it("lists what is popular this week under For you", async () => {
+  it("keeps personalized and popular suggestions separate and supports old For you links", async () => {
+    const movie = { media: "movie" as const, tmdb_id: 5, name: "Collateral", year: 2004, genres: [], overview: "", poster_path: "", score: 7, because: [] };
     client.recommendations.mockResolvedValue({
-      items: [], watchlist: [], note: "Rate a few titles.",
-      popular: [{ media: "movie", tmdb_id: 5, name: "Collateral", year: 2004, genres: [], overview: "", poster_path: "", score: 7, because: [] }],
+      items: [movie], watchlist: [], note: "",
+      popular: [movie, { ...movie, tmdb_id: 7, name: "Thief" }],
     });
-    const { wrapper } = await page();
-    await wrapper.get("#watched-tab-foryou").trigger("click");
+    const { wrapper } = await page("/watched?tab=foryou");
+    expect(wrapper.find('[aria-label="Collapse For you"]').exists()).toBe(true);
+    const created = { ...heat, id: "b", name: movie.name, tmdb_id: movie.tmdb_id, status: "watchlist" as const };
+    client.add.mockResolvedValue(created);
+    client.list.mockResolvedValue([heat, created]);
+    await wrapper.get('[aria-label="Add Collateral to Watch Next"]').trigger("click");
     await flushPromises();
-    expect(wrapper.text()).toContain("Popular this week");
-    expect(wrapper.text()).toContain("Collateral");
+    expect(client.add).toHaveBeenCalledWith({ media: "movie", tmdb_id: 5, status: "watchlist" });
+    expect(wrapper.get('[aria-label="Collateral is in Watch Next"]').attributes("aria-disabled")).toBe("true");
+    await wrapper.get('[aria-label="Collapse For you"]').trigger("click");
+    expect(wrapper.get('section[aria-label="Suggestions"]').text()).toContain("Thief");
+    expect(wrapper.get('section[aria-label="Suggestions"]').text()).not.toContain("Collateral");
+    wrapper.unmount();
+  });
+
+  it("creates a private playlist through the toolbar and waits for a saved review before favoriting", async () => {
+    client.createPlaylist.mockResolvedValue({ id: "weekend", name: "Weekend", title_ids: [] });
+    const { wrapper } = await page();
+    const toolbar = wrapper.get('.w-toolbar [aria-label="Create playlist"]');
+    await toolbar.trigger("click");
+    const form = wrapper.get("dialog[open] form");
+    await form.get("input").setValue("Weekend");
+    await form.trigger("submit");
+    await flushPromises();
+    expect(client.createPlaylist).toHaveBeenCalledWith("Weekend");
+    expect(wrapper.get('section[aria-label="Playlists"]').text()).toContain("Weekend");
+    await wrapper.get("#watched-back-playlists").trigger("click");
+    expect(wrapper.get('section[aria-label="Playlists"]').findAll(".w-cover").map(card => card.attributes("aria-label")))
+      .toEqual(["Watch Next", "Favorites", "All titles", "Weekend"]);
+    await wrapper.get("#watched-list-all").trigger("click");
+    await wrapper.get('.w-cover[aria-label="Heat"]').trigger("click");
+    const favorite = button(wrapper, "Add to Favorites");
+    expect(favorite.attributes()).toHaveProperty("disabled");
+    await wrapper.get("dialog[open] textarea").setValue("A classic.");
+    expect(favorite.attributes()).toHaveProperty("disabled");
+    const reviewed = { ...heat, review: "A classic.", updated_at: "2026-01-02T00:00:00Z" };
+    client.save.mockResolvedValue(reviewed);
+    client.list.mockResolvedValue([reviewed]);
+    await wrapper.get("dialog[open] form").trigger("submit");
+    await flushPromises();
+    expect(favorite.attributes("disabled")).toBeUndefined();
+    await favorite.trigger("click");
+    await flushPromises();
+    expect(client.save).toHaveBeenLastCalledWith(heat.id, { updated_at: reviewed.updated_at, favorite: true });
     wrapper.unmount();
   });
 
   it("still offers manual add when TMDB is not configured", async () => {
     client.search.mockRejectedValue(new ApiError(503, "[1001] DEP_NOT_CONFIGURED tmdb not configured"));
-    const { wrapper } = await page();
+    const { wrapper } = await page("/watched?tab=watchlist");
     vi.useFakeTimers();
     await wrapper.get('[data-test="add-title"]').trigger("click");
-    await wrapper.get('input[type="search"][maxlength="200"]').setValue("alien");
+    await wrapper.get('dialog[open] input[type="search"]').setValue("alien");
     await vi.advanceTimersByTimeAsync(300);
     vi.useRealTimers();
     await flushPromises();
@@ -99,7 +147,8 @@ describe("WatchedView", () => {
 
   it("focuses Cancel when asking to delete a title", async () => {
     const { wrapper } = await page();
-    await wrapper.findAll("button").find((b) => b.text().includes("Heat"))!.trigger("click");
+    await wrapper.get("#watched-list-all").trigger("click");
+    await wrapper.get('.w-cover[aria-label="Heat"]').trigger("click");
     await flushPromises();
     await button(wrapper, "Delete title").trigger("click");
     await flushPromises();

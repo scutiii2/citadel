@@ -114,6 +114,31 @@ async def recommendations(request: Request, account: Account = Depends(require_c
     return await pass_on(request, stronghold, account, "/watch/recommendations")
 
 
+@router.get("/catalog/series/{catalog_id}/latest-season")
+async def latest_season(request: Request, catalog_id: int = Path(ge=1), account: Account = Depends(require_chat),
+                        stronghold: StrongholdForwarder = Depends(get_stronghold)) -> Response:
+    return await pass_on(request, stronghold, account, f"/watch/catalog/series/{catalog_id}/latest-season")
+
+
+@router.api_route("/playlists", methods=["GET", "POST"])
+async def playlists(request: Request, account: Account = Depends(require_chat),
+                    stronghold: StrongholdForwarder = Depends(get_stronghold)) -> Response:
+    return await pass_on(request, stronghold, account, "/watch/playlists")
+
+
+@router.put("/playlists/{playlist_id}/titles/{title_id}")
+async def set_playlist_title(request: Request, playlist_id: str = Path(pattern=HEX), title_id: str = TitleId,
+                             account: Account = Depends(require_chat),
+                             stronghold: StrongholdForwarder = Depends(get_stronghold)) -> Response:
+    return await pass_on(request, stronghold, account, f"/watch/playlists/{playlist_id}/titles/{title_id}")
+
+
+@router.delete("/playlists/{playlist_id}")
+async def delete_playlist(request: Request, playlist_id: str = Path(pattern=HEX), account: Account = Depends(require_chat),
+                          stronghold: StrongholdForwarder = Depends(get_stronghold)) -> Response:
+    return await pass_on(request, stronghold, account, f"/watch/playlists/{playlist_id}")
+
+
 @router.post("/recommendations/hide")
 async def hide_recommendation(request: Request, account: Account = Depends(require_chat),
                               stronghold: StrongholdForwarder = Depends(get_stronghold)) -> Response:
