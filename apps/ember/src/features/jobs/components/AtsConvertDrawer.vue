@@ -10,7 +10,7 @@ import ResumeForm from "../../../components/resume/ResumeForm.vue";
 import ResumeFormats from "../../../components/resume/ResumeFormats.vue";
 import { McpServerClient } from "../../../api/tools/McpServerClient";
 import { emptyResume, toToolArguments, type ResumeData, type ResumeFormat } from "../../../components/resume/resumeData";
-import { downloadMarkersOf } from "../../../utils/content/downloads";
+import { downloadMarkersOf, parseDownloads } from "../../../utils/content/downloads";
 import { errorMessage } from "../../../utils/errors";
 import { useJobsStore } from "../stores/jobs";
 
@@ -100,11 +100,7 @@ async function useAsResume(): Promise<void> {
   }
 }
 
-const downloadCards = computed(() => downloadMarkers.value.map((marker) => {
-  const m = marker.match(/\[\[DOWNLOAD filename="([^"]+)" bytes="(\d+)" url="([^"]+)"(?: label="([^"]+)")?(?: expires="(\d+)")?\]\]/);
-  if (!m) return { filename: "resume.docx", bytes: 0, href: null, label: "RESUME" };
-  return { filename: m[1], bytes: Number(m[2]), href: m[3].startsWith("/api/") ? m[3] : null, label: m[4] || "RESUME", expiresAt: m[5] ? Number(m[5]) : undefined };
-}));
+const downloadCards = computed(() => parseDownloads(downloadMarkers.value.join(" ")).downloads);
 
 watch(() => props.open, async (open) => {
   if (!open) return;

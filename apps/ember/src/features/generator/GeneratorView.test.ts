@@ -74,7 +74,7 @@ beforeEach(() => {
       filename: "Maria_Santos_Resume.docx",
       format: "docx",
       size: 42000,
-      download_markers: ['[[DOWNLOAD filename="Maria_Santos_Resume.docx" bytes="42000" url="/api/server/download?path=test"]]',],
+      download_markers: ['[[DOWNLOAD filename="Maria_Santos_Resume.docx" bytes="42000" url="/server/download?path=abc" label="RESUME" expires="9999999999"]]',],
       text: "Maria Santos\nmaria@example.com\n\nSUMMARY\nExperienced developer.",
       message: "Your resume is ready. The download link works for N minutes.",
     });
@@ -436,6 +436,7 @@ describe("GeneratorView", () => {
         font: "Calibri",
       }));
       expect(w.text()).toContain("Maria_Santos_Resume.docx");
+      expect(w.find("a.file").attributes("href")).toBe("/api/server/download?path=abc"); // a real Armory marker, not "unavailable"
       expect(w.text()).toContain("Your resume is ready");
       expect(w.find("pre.ats-plain").text()).toContain("Maria Santos");
     });

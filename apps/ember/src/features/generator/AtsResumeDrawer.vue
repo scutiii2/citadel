@@ -10,7 +10,7 @@ import DownloadCards from "../../components/content/DownloadCards.vue";
 import ResumeForm from "../../components/resume/ResumeForm.vue";
 import ResumeFormats from "../../components/resume/ResumeFormats.vue";
 import { emptyResume, hasContent, toToolArguments, type ResumeData, type ResumeFormat } from "../../components/resume/resumeData";
-import { downloadMarkersOf } from "../../utils/content/downloads";
+import { downloadMarkersOf, parseDownloads } from "../../utils/content/downloads";
 import { errorMessage } from "../../utils/errors";
 
 const emit = defineEmits<{ close: [] }>();
@@ -41,11 +41,7 @@ const blocked = computed(() => !hasContent(resume.value)
   ? "Enter a name and one more detail to render a resume."
   : "");
 
-const parseCards = computed(() => downloads.value.flatMap((marker) => {
-  const m = marker.match(/\[\[DOWNLOAD filename="([^"]+)" bytes="(\d+)" url="([^"]+)"(?: label="([^"]+)")?(?: expires="(\d+)")?\]\]/);
-  if (!m) return [];
-  return [{ filename: m[1], bytes: Number(m[2]), href: m[3].startsWith("/api/") ? m[3] : null, label: m[4] || "RESUME", expiresAt: m[5] ? Number(m[5]) : undefined }];
-}));
+const parseCards = computed(() => parseDownloads(downloads.value.join(" ")).downloads);
 
 /** Asks the resume-writer agent to fill the form from pasted text or an attached PDF/DOCX/text file. */
 async function fill(body: () => Promise<Record<string, string>>): Promise<void> {
