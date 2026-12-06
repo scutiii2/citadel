@@ -4,6 +4,7 @@
 import { computed, ref, watch } from "vue";
 import { ActionMessage, CopyButton, PanelHelp, RecordDrawer } from "@citadel/ui";
 import { apiRequest } from "../../api/http";
+import { toBase64 } from "../../api/files/AttachmentsClient";
 import { McpServerClient } from "../../api/tools/McpServerClient";
 import DownloadCards from "../../components/content/DownloadCards.vue";
 import ResumeForm from "../../components/resume/ResumeForm.vue";
@@ -19,6 +20,7 @@ const format = ref<"docx" | "pdf">("docx");
 const font = ref("Calibri");
 const pasteText = ref("");
 const filling = ref(false);
+const fileInput = ref<HTMLInputElement | null>(null);
 const fillNotice = ref("");
 const fillError = ref("");
 const busy = ref(false);
@@ -44,27 +46,36 @@ const parseCards = computed(() => downloads.value.flatMap((marker) => {
   return [{ filename: m[1], bytes: Number(m[2]), href: m[3].startsWith("/api/") ? m[3] : null, label: m[4] || "RESUME", expiresAt: m[5] ? Number(m[5]) : undefined }];
 }));
 
-async function fillFromPaste(): Promise<void> {
+/** Asks the resume-writer agent to fill the form from pasted text or an attached PDF/DOCX/text file. */
+async function fill(body: () => Promise<Record<string, string>>): Promise<void> {
   if (filling.value || busy.value) return;
-  const text = pasteText.value.trim();
-  if (!text) {
-    fillError.value = "Paste your resume text first.";
-  } else {
-    const mine = ++run;
-    filling.value = true;
-    fillError.value = fillNotice.value = "";
-    try {
-      const answer = await apiRequest<{ resume: ResumeData; truncated: boolean }>("POST", "/api/jobs/resume/structure", { text });
-      if (mine === run) {
-        resume.value = { ...emptyResume(), ...answer.resume };
-        if (answer.truncated) fillNotice.value = "Only the first part of the text fit; check the end of the resume.";
-      }
-    } catch (err) {
-      if (mine === run) fillError.value = errorMessage(err);
-    } finally {
-      if (mine === run) filling.value = false;
+  const mine = ++run;
+  filling.value = true;
+  fillError.value = fillNotice.value = "";
+  try {
+    const answer = await apiRequest<{ resume: ResumeData; truncated: boolean }>("POST", "/api/jobs/resume/structure", await body());
+    if (mine === run) {
+      resume.value = { ...emptyResume(), ...answer.resume };
+      fillNotice.value = answer.truncated ? "Only the first part of the text fit; check the end of the resume." : "Form filled. Check every field.";
     }
+  } catch (err) {
+    if (mine === run) fillError.value = errorMessage(err);
+  } finally {
+    if (mine === run) filling.value = false;
   }
+}
+
+function fillFromPaste(): void {
+  const text = pasteText.value.trim();
+  if (text) void fill(async () => ({ text }));
+  else fillError.value = "Paste your resume text first.";
+}
+
+function fillFromFile(event: Event): void {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (file) void fill(async () => ({ filename: file.name, data: await toBase64(file) }));
 }
 
 async function generate(): Promise<void> {
@@ -116,14 +127,17 @@ async function generate(): Promise<void> {
         <p v-if="!downloads.length && !error && !resultText" class="ats-meta">Your download and the plain text appear here after Generate.</p>
       </section>
 
-      <section class="ats-paste" aria-label="Fill from a pasted resume">
-        <h3>Fill from a pasted resume</h3>
-        <p class="ats-meta">Paste the text of an existing resume; a model turns it into the form. Check every field afterwards.</p>
+      <section class="ats-paste" aria-label="Fill from an existing resume">
+        <h3>Fill from an existing resume</h3>
+        <p class="ats-meta">Attach a PDF, DOCX or text file, or paste its text; a model turns it into the form. Check every field afterwards.</p>
+        <button type="button" class="pill-btn" :aria-busy="filling" :disabled="filling || busy" @click="fileInput?.click()">Attach PDF, DOCX or text</button>
+        <input ref="fileInput" type="file" accept=".pdf,.docx,.txt" hidden aria-label="Resume file" @change="fillFromFile" />
         <label class="r-field">Resume text
           <textarea v-model="pasteText" rows="4" maxlength="30000" placeholder="Paste your current resume here."></textarea>
         </label>
         <button type="button" class="pill-btn" :aria-busy="filling" :disabled="filling || busy || !pasteText.trim()" @click="fillFromPaste">Fill the form</button>
         <ActionMessage v-if="fillError && !filling" kind="warning" :text="fillError" />
+        <ActionMessage v-else-if="fillNotice && !filling" kind="ok" :text="fillNotice" />
       </section>
     </form>
 
