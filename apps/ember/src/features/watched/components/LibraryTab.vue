@@ -222,10 +222,15 @@ async function saveMembership(title: WatchTitle, fields: { favorite?: boolean; w
     throw new Error(store.error || "Playlist change could not be saved.");
 }
 
+/** Adds a suggestion to Watch Next, or takes it off again when it is already there. The title stays in the library. */
 function bookmark(item: Recommendation) {
-  if (isQueued(item)) return;
   void act(key(item), async () => {
     let title = catalog.value.get(key(item));
+    if (isQueued(item)) {
+      if (title && queued(title)) await saveMembership(title, { watch_next: false });
+      announcement.value = "Removed " + item.name + " from Watch Next.";
+      return;
+    }
     if (!title) title = await store.add({ media: item.media, tmdb_id: item.tmdb_id, status: "watchlist" });
     if (!active) return;
     if (!title) throw new Error(store.error || "Title could not be added.");
@@ -386,9 +391,9 @@ function deletePlaylist() {
               @open="openTitle(item)" @preview="loadSeason(item)">
               <template v-if="isRecommendation(item)" #actions>
                 <button class="admin-icon w-bookmark" :class="{ 'w-bookmarked': isQueued(item) }" type="button" :aria-busy="busy === key(item)"
-                  :aria-disabled="isQueued(item) || !!busy"
-                  :aria-label="isQueued(item) ? item.name + ' is in Watch Next' : 'Add ' + item.name + ' to Watch Next'"
-                  :title="isQueued(item) ? 'In Watch Next' : 'Add to Watch Next'" @click="bookmark(item)">
+                  :aria-disabled="!!busy"
+                  :aria-label="isQueued(item) ? 'Remove ' + item.name + ' from Watch Next' : 'Add ' + item.name + ' to Watch Next'"
+                  :title="isQueued(item) ? 'In Watch Next, press to remove' : 'Add to Watch Next'" @click="bookmark(item)">
                   <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v15l-6-4-6 4z" /></svg>
                 </button>
               </template>
@@ -425,8 +430,8 @@ function deletePlaylist() {
         </div>
         <ActionMessage v-if="actionError" kind="error" :text="actionError" />
         <div class="w-row">
-          <button class="pill-btn primary" type="button" :disabled="!!busy || isQueued(recommendation)"
-            @click="bookmark(recommendation)">{{ isQueued(recommendation) ? "In Watch Next" : "Add to Watch Next" }}</button>
+          <button class="pill-btn primary" type="button" :disabled="!!busy"
+            @click="bookmark(recommendation)">{{ isQueued(recommendation) ? "Remove from Watch Next" : "Add to Watch Next" }}</button>
           <button class="link-btn" type="button" :disabled="!!busy" @click="hideRecommendation(recommendation)">Hide recommendation</button>
         </div>
       </div>

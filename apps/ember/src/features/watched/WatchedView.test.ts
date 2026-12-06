@@ -91,7 +91,13 @@ describe("WatchedView", () => {
     await wrapper.get('[aria-label="Add Collateral to Watch Next"]').trigger("click");
     await flushPromises();
     expect(client.add).toHaveBeenCalledWith({ media: "movie", tmdb_id: 5, status: "watchlist" });
-    expect(wrapper.get('[aria-label="Collateral is in Watch Next"]').attributes("aria-disabled")).toBe("true");
+    const removed = { ...created, watch_next: false };
+    client.save.mockResolvedValue(removed);
+    client.list.mockResolvedValue([heat, removed]);
+    await wrapper.get('[aria-label="Remove Collateral from Watch Next"]').trigger("click");
+    await flushPromises();
+    expect(client.save).toHaveBeenCalledWith("b", expect.objectContaining({ watch_next: false }));
+    expect(wrapper.find('[aria-label="Add Collateral to Watch Next"]').exists()).toBe(true);
     await wrapper.get('[aria-label="Collapse For you"]').trigger("click");
     expect(wrapper.get('section[aria-label="Suggestions"]').text()).toContain("Thief");
     expect(wrapper.get('section[aria-label="Suggestions"]').text()).not.toContain("Collateral");
