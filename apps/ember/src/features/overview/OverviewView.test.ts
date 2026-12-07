@@ -9,6 +9,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import type { Account } from "../../api/auth/AuthClient";
 import { NAV_PAGES } from "../../router/pages";
 import { useAuthStore } from "../../stores/auth";
+import { useChatStore } from "../chat/stores/chat";
 import OverviewView from "./OverviewView.vue";
 
 function setup(permissions: string[], emailVerified = true) {
@@ -29,11 +30,13 @@ function setup(permissions: string[], emailVerified = true) {
   return { wrapper, auth, router };
 }
 
+const hrefs = (wrapper: ReturnType<typeof setup>["wrapper"]) => wrapper.findAll(".jump-link").map((link) => link.attributes("href"));
+
 beforeEach(() => {
   vi.spyOn(ticketsClient, "unreadCount").mockResolvedValue(2);
   vi.spyOn(agentsClient, "list").mockResolvedValue([{ status: "running" }, { status: "offline" }] as never);
   vi.spyOn(commandsClient, "capabilities").mockResolvedValue([{ enabled: true }, { enabled: false }, { enabled: true }] as never);
-  vi.spyOn(usageClient, "mine").mockResolvedValue({ report: { total_tokens: 1234 } } as never);
+  vi.spyOn(usageClient, "mine").mockResolvedValue({ report: { total_tokens: 1234 }, six_hour: { used: 1, limit: 10 }, weekly: { used: 0, limit: 0 } } as never);
 });
 
 describe("OverviewView", () => {
@@ -47,52 +50,59 @@ describe("OverviewView", () => {
     ]);
     expect(tiles[0]).toContain("Unavailable");
     expect(tiles[1]).toContain("2");
-    expect(tiles[2]).toContain("1234");
+    expect(tiles[2]).toContain("1,234");
   });
 
   it("only offers permitted pages, with real links and an account shortcut", async () => {
     const { wrapper, router } = setup(["chat.use", "tools.execute", "files.upload", "files.download", "chat.share", "extensions.personal.manage", "watchers.view"]);
-    expect(wrapper.find(".primary").attributes("href")).toBe("/");
-    expect(wrapper.findAll(".card").map((link) => link.attributes("href"))).toEqual([
-      "/agents", "/capabilities", "/brain", "/shares", "/global", "/generator", "/capabilities/pdf_merger", "/capabilities/media_downloader", "/usage", "/settings", "/account",
-    ]);
-    expect(wrapper.text()).toContain("Signed in as ada");
-    await wrapper.find('.card[href="/capabilities"]').trigger("click");
+    expect(wrapper.find(".ask").exists()).toBe(true);
+    expect(hrefs(wrapper)).toEqual(expect.arrayContaining(["/agents", "/capabilities", "/brain", "/shares", "/global", "/generator", "/usage", "/settings", "/account"]));
+    expect(hrefs(wrapper)).not.toContain("/tickets");
+    expect(wrapper.text()).toContain("ada");
+    await wrapper.find('.jump-link[href="/capabilities"]').trigger("click");
     await router.isReady();
     expect(router.currentRoute.value.path).toBe("/capabilities");
   });
 
-  it("hides chat and empty groups without permissions, while keeping Account", async () => {
+  it("hides chat without permissions, while keeping Account", async () => {
     const { wrapper, auth } = setup([]);
-    expect(wrapper.find(".hero").exists()).toBe(false);
-    expect(wrapper.find("#monitor-heading").exists()).toBe(false);
-    expect(wrapper.findAll(".card").map((link) => link.attributes("href"))).toEqual(["/account"]);
+    expect(wrapper.find(".ask").exists()).toBe(false);
+    expect(hrefs(wrapper)).toEqual(["/account"]);
     auth.account = { ...auth.account!, permissions: ["traffic.view", "roles.manage"] };
     await wrapper.vm.$nextTick();
-    expect(wrapper.findAll(".card").map((link) => link.attributes("href"))).toEqual([
-      "/account", "http://localhost:26501/overview",
-    ]);
-    expect(wrapper.find(".hero").exists()).toBe(false);
+    expect(hrefs(wrapper)).toEqual(["/account", "http://localhost:26501/overview"]);
     expect(wrapper.get(".admin-shortcut").attributes("target")).toBe("_blank");
     expect(wrapper.get(".admin-shortcut").attributes("rel")).toBe("noopener noreferrer");
   });
 
+  it("sends the question in a new chat and moves to the chat page", async () => {
+    const { wrapper, router } = setup(["chat.use"]);
+    const chat = useChatStore();
+    chat.listReady = true;
+    const send = vi.spyOn(chat, "send").mockResolvedValue(true);
+    await router.push("/account");
+    await wrapper.get(".ask input").setValue("  hello  ");
+    await wrapper.get(".ask").trigger("submit");
+    await flushPromises();
+    expect(send).toHaveBeenCalledWith("hello");
+    expect(router.currentRoute.value.path).toBe("/");
+  });
+
   it("does not offer permission-gated actions to unverified accounts", () => {
     const { wrapper } = setup(["chat.use", "tools.view", "traffic.view", "roles.manage", "tools.execute", "files.upload", "files.download", "chat.share", "extensions.personal.manage"], false);
-    expect(wrapper.find(".hero").exists()).toBe(false);
-    expect(wrapper.findAll(".card").map((link) => link.attributes("href"))).toEqual(["/account"]);
+    expect(wrapper.find(".ask").exists()).toBe(false);
+    expect(hrefs(wrapper)).toEqual(["/account"]);
   });
 });
 
 describe("pages hidden by the administrator", () => {
-  it("leaves them out of the cards", async () => {
+  it("leaves them out of the links", async () => {
     const { wrapper } = setup(["chat.use"]);
     const { usePageVisibilityStore } = await import("../../stores/navigation/pageVisibility");
     usePageVisibilityStore().hidden = ["/usage"];
     await wrapper.vm.$nextTick();
 
-    const hrefs = wrapper.findAll(".card").map((link) => link.attributes("href"));
-    expect(hrefs).not.toContain("/usage");
-    expect(hrefs).toContain("/agents");
+    expect(wrapper.find('.jump-link[href="/usage"]').exists()).toBe(false);
+    expect(hrefs(wrapper)).toContain("/agents");
   });
 });

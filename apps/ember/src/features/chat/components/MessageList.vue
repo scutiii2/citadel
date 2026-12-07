@@ -426,7 +426,6 @@ const { hasNew, stickToBottom, flashIndex, onScroll, jumpToNew } = useMessageScr
   transform: translateY(8px);
 }
 .column {
-  max-width: 768px;
   margin: 0 auto;
   padding: 24px 16px 8px;
   display: flex;

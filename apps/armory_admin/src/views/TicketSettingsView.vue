@@ -165,7 +165,7 @@ function discard() {
 .error { color: var(--danger); }
 .muted { color: var(--muted); }
 .form { display: grid; }
-.group { display: grid; gap: 12px; max-width: 720px; padding: 16px; }
+.group { display: grid; gap: 12px; padding: 16px; }
 .group + .group { border-top: 1px solid var(--border); }
 .group h3 { margin: 0; font-size: 1em; }
 .tag { display: grid; grid-template-columns: minmax(80px, 160px) minmax(0, 1fr) auto; gap: 8px; align-items: center; }

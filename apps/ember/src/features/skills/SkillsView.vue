@@ -407,7 +407,7 @@ function review(skill: Skill, decision: "apply" | "dismiss"): void {
 .skills.in-brain :deep(.page-head) { display: none; }
 .board-search { flex: 0 1 280px; min-width: 0; }
 .board { display: flex; flex: 1; flex-direction: column; min-height: 0; padding: 5px 7px 24px; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; }
-.board-inner { width: 100%; max-width: 1120px; margin-inline: auto; }
+.board-inner { width: 100%; }
 .skill-group + .skill-group { margin-top: 28px; }
 .group-heading { margin-bottom: 12px; }
 .group-heading h2 { margin: 0; font-size: .9rem; font-weight: 650; }

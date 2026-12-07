@@ -115,7 +115,6 @@ const plain = (text: string) => text.replace(/<!-- ember:note-items -->\s*/g, ""
 </template>
 
 <style scoped>
-.file-board { max-width: 1120px; margin-inline: auto; }
 .file-group + .file-group { margin-top: 24px; }
 .file-group h3 { margin: 0 0 10px 2px; color: var(--muted); font-size: .85em; }
 .file-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 216px), 1fr)); align-items: start; gap: 12px; padding: 0; margin: 0; list-style: none; }

@@ -743,7 +743,7 @@ watch(() => auth.account?.id, () => {
 .notes.in-brain :deep(.page-head) { display: none; }
 .note-suggestions { margin-bottom: 12px; }
 .board-files { width: 100%; }
-.board-status { width: 100%; max-width: 1120px; margin-inline: auto; }
+.board-status { width: 100%; }
 .first-note { display: grid; flex: 1 0 auto; align-content: center; justify-items: center; gap: 20px; padding: 24px 12px; text-align: center; }
 .note-illustration { position: relative; isolation: isolate; display: grid; place-items: center; width: 80px; height: 88px; color: var(--accent); }
 .note-illustration::before, .note-illustration::after { content: ""; position: absolute; z-index: -1; width: 56px; height: 70px; border: 1px solid var(--border); border-radius: var(--radius-lg); }

@@ -216,6 +216,12 @@ async function onSend(question: string): Promise<void> {
   if (!(await chat.send(question))) input.value?.restore(question);
 }
 
+watch(() => chat.returned, (question) => {
+  if (question === null) return;
+  input.value?.restore(question);
+  chat.returned = null;
+});
+
 /** /clear, /compact, /export and /share: the same as the buttons in the chat
  * header, with the same confirms and the same rules. False when refused (an
  * error says why), so the typed text is given back. */

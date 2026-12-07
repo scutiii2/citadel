@@ -327,12 +327,11 @@ table.admin-records thead th { overflow-wrap: normal; white-space: nowrap; }
 .admin-panel-card .muted, .record-drawer .muted { color: var(--muted); }
 .admin-panel-card .error, .record-drawer .error { color: var(--danger); }
 .admin-panel-card code, .record-drawer code { font-family: var(--mono); overflow-wrap: anywhere; }
-.admin-editor { display: grid; gap: 8px; max-width: 720px; }
+.admin-editor { display: grid; gap: 8px; }
 .admin-editor :is(input, textarea, select) { min-width: 0; min-height: 44px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); color: var(--text); font: inherit; }
 .admin-editor textarea { resize: vertical; }
 .admin-editor p { margin-block: 0 8px; }
 .admin-editor > button { justify-self: start; }
-.admin-details { max-width: 720px; }
 .admin-details dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; padding-block: 12px; border-block: 1px solid var(--border); }
 .admin-details dt { color: var(--muted); }
 .admin-details dd { margin: 0; text-align: end; overflow-wrap: anywhere; }

@@ -179,7 +179,7 @@ function discard() {
 .error { color: var(--danger); }
 .muted { color: var(--muted); }
 .form { display: grid; }
-.group { display: grid; gap: 16px; max-width: 720px; padding: 16px; }
+.group { display: grid; gap: 16px; padding: 16px; }
 .group + .group { border-top: 1px solid var(--border); }
 .group h3 { margin: 0; font-size: 1em; }
 .field { display: grid; gap: 4px; min-width: 0; }

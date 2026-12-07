@@ -1,8 +1,6 @@
 /* Shared page geometry and typography for Ember Web and Ember Admin. */
 .page-column {
   width: 100%;
-  max-width: 1060px;
-  margin-inline: auto;
   padding: 24px 32px 40px;
 }
 .page-title {

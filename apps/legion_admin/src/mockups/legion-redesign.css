@@ -58,7 +58,7 @@
 .sidebar-collapsed .rail span { display: none; }
 
 .workspace { grid-area: workspace; container-type: inline-size; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.workspace :deep(.page-column) { max-width: 1440px; padding: 22px clamp(16px, 2.2cqi, 30px) 28px; }
+.workspace :deep(.page-column) { padding: 22px clamp(16px, 2.2cqi, 30px) 28px; }
 .workspace :deep(.page-head) { display: none; }
 
 .overview { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 14px; padding: 5px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); }
@@ -147,7 +147,6 @@ dialog.record-drawer.side-modal.expanded { width: 90vw; }
 .empty p { margin-top: 0; }
 .notice { padding-inline: 0; }
 
-.connections, .settings { max-width: 820px; }
 .connections { display: grid; gap: 12px; }
 .resources table { table-layout: fixed; }
 .resources th:first-child { width: 44%; }
