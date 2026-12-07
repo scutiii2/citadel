@@ -140,7 +140,6 @@ useOutsideClose(root, open, close);
   padding: 6px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  outline: none;
   color: var(--text);
   background: var(--bg);
   font: inherit;

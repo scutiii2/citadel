@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./base.css": "./src/styles/base.css",
     "./checkbox.css": "./src/styles/checkbox.css",
+    "./focus.css": "./src/styles/focus.css",
     "./admin.css": "./src/styles/admin.css",
     "./infoPage.css": "./src/styles/infoPage.css",
     "./pageLayout.css": "./src/styles/pageLayout.css"

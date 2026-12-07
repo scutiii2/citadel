@@ -1,5 +1,6 @@
 @import "./pageLayout.css";
 @import "./checkbox.css";
+@import "./focus.css";
 
 /* ember_admin theme (same tokens as ember_web): tokens first, then a full-height app shell. Each token is
    light-dark(light, dark), resolved by the page's `color-scheme`: "light dark"
@@ -130,11 +131,6 @@ a[href],
 button:not(:disabled):active,
 a[href]:active,
 [role="button"]:active { transform: scale(0.97); }
-
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
 
 /* The visible viewport follows mobile browser chrome and the keyboard. */
 #app {

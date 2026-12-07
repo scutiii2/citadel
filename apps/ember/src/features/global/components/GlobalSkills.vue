@@ -294,6 +294,8 @@ h3, h4, p { margin: 0; }
 pre { margin: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
 .field { display: grid; gap: 6px; min-width: 0; }
 .field:has(textarea) { padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.field:has(textarea:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.field textarea:focus-visible { outline: none; }
 .field label { font-weight: 600; }
 .field :is(input, textarea) { width: 100%; min-width: 0; padding: 4px 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); }
 .field textarea { font-size: max(1em, 16px); resize: vertical; scrollbar-gutter: stable; }

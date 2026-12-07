@@ -478,6 +478,9 @@ function review(skill: Skill, decision: "apply" | "dismiss"): void {
 .editor input, .editor textarea { width: 100%; min-width: 0; padding: 4px 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-weight: 400; }
 .editor .editor-title input { font-weight: 650; }
 .editor-field input, .editor-field textarea { font-size: max(1em, 16px); }
+/* The row draws the ring, inward because the group box clips it. */
+.editor-field:has(:is(input, textarea):focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.editor-field :is(input, textarea):focus-visible { outline: none; }
 .editor p { color: var(--muted); font-size: .9em; }
 .drawer-action, .manage-actions button { min-height: 44px; }
 @media (max-width: 767px) {

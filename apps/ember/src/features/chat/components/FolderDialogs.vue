@@ -179,7 +179,6 @@ input[type="text"] {
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  outline: none;
   color: var(--text);
   background: var(--bg);
   font: inherit;

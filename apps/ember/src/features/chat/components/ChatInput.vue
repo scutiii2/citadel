@@ -880,8 +880,9 @@ button.dictation.ending { color: var(--danger); }
   --box-fill: var(--bg);
   background: var(--box-fill);
 }
-.box:focus-within {
-  border-color: var(--accent);
+.box:has(textarea:focus, [contenteditable]:focus) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 /* An answer is being written: the border takes the thinking bar's gradient and turns.
  * The negative margin pays for the wider border, so nothing inside moves. */

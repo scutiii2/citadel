@@ -159,7 +159,6 @@ defineExpose({ clearDraft: (): void => { draft.value = ""; } });
   box-sizing: border-box; width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-md);
   background: var(--bg); color: var(--text); font: inherit; resize: vertical;
 }
-.add textarea:focus { border-color: var(--accent); }
 .add textarea[aria-invalid="true"] { border-color: var(--danger); }
 @media (max-width: 767px) {
   .icon-btn, .pill-btn, :deep(button.chip) { min-width: 44px; min-height: 44px; }
