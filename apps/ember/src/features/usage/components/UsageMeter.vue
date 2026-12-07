@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The header's usage ring: it shows the fuller of the account's token limits and opens the numbers.
 // Not a modal: it closes on Esc, a press outside or a page change. The panel is always in the page and slides in and out.
-import { computed, onMounted, ref, useId, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import { ProgressRing } from "@citadel/ui";
 import { resetText, useUsageLimitsStore } from "../stores/usageLimits";
@@ -35,9 +35,16 @@ const label = computed(() => {
   return `Usage limits: ${parts.join(", ")}${almost.value ? ", almost used up" : ""}`;
 });
 
+// One overlay at a time: opening this announces itself, and any other overlay (the chats drawer) closes on it.
 function toggle(): void {
   open.value = !open.value;
-  if (open.value) void store.load();
+  if (open.value) {
+    window.dispatchEvent(new CustomEvent("ember:overlay", { detail: "usage" }));
+    void store.load();
+  }
+}
+function onOverlay(event: Event): void {
+  if ((event as CustomEvent).detail !== "usage") open.value = false;
 }
 
 function close(refocus = false): void {
@@ -53,7 +60,11 @@ function onEscape(event: KeyboardEvent): void {
   close(true);
 }
 
-onMounted(() => void store.load());
+onMounted(() => {
+  void store.load();
+  window.addEventListener("ember:overlay", onOverlay);
+});
+onBeforeUnmount(() => window.removeEventListener("ember:overlay", onOverlay));
 watch(() => auth.account?.id, () => {
   close();
   void store.load();

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
-import { computed, nextTick, onActivated, onDeactivated, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onActivated, onDeactivated, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ConfirmModal } from "@citadel/ui";
 import ChatHeader from "../components/ChatHeader.vue";
 import ChatInput from "../components/ChatInput.vue";
@@ -256,7 +256,12 @@ function runCommandForm(text: string): void {
 const drawerOpen = ref(false);
 const historyButton = ref<HTMLButtonElement | null>(null);
 const closeHistoryButton = ref<HTMLButtonElement | null>(null);
+// One overlay at a time: the usage sheet announces itself and this drawer closes.
+const closeOnOverlay = (event: Event): void => { if ((event as CustomEvent).detail !== "drawer") drawerOpen.value = false; };
+onMounted(() => window.addEventListener("ember:overlay", closeOnOverlay));
+onBeforeUnmount(() => window.removeEventListener("ember:overlay", closeOnOverlay));
 watch(drawerOpen, async (open) => {
+  if (open) window.dispatchEvent(new CustomEvent("ember:overlay", { detail: "drawer" }));
   await nextTick();
   if (open) closeHistoryButton.value?.focus({ preventScroll: true });
   else if (shown.value) historyButton.value?.focus({ preventScroll: true });
@@ -794,16 +799,6 @@ useChatShortcuts({
     z-index: 2;
     padding-top: 12px;
     background: var(--bg);
-  }
-  .sheet-heading::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: calc(50% - 18px);
-    width: 36px;
-    height: 4px;
-    border-radius: var(--radius-full);
-    background: var(--border);
   }
   .sheet-heading h2 { margin: 0; font-size: 1.2em; }
   .sidebar :deep(.new-chat) {

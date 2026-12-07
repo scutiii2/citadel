@@ -569,7 +569,8 @@ nav a.current::before {
 
 /* Narrow screens: no sidebar, a bar of five equal buttons. */
 @media (max-width: 767px) {
-  .rail {
+  .rail,
+  .rail.labeled {
     flex-direction: row;
     width: 100%;
     height: var(--rail-height);
@@ -596,7 +597,7 @@ nav a.current::before {
     border-radius: 0;
     font-weight: 400;
   }
-  .tabs a::before, .tabs a::after { content: none; }
+  nav.tabs a::before, nav.tabs a::after { content: none; }
   .tab-label { font-size: 12px; line-height: 1.2; }
   .tabs a.router-link-exact-active, .tabs a.current {
     color: var(--accent);
