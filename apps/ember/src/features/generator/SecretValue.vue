@@ -23,8 +23,8 @@ const props = defineProps<{
 const emit = defineEmits<{ reveal: []; start: [] }>();
 
 const FULL_BITS = 128;
-/** With a value shown, a press on the free parts of the box makes a new one. */
-const pressable = computed(() => !!props.result && !props.busy && !props.blocked);
+/** A press on the free parts of the box generates, before and after a value exists. */
+const pressable = computed(() => !props.busy && !props.blocked);
 const pressBox = (event: Event): void => {
   if (pressable.value && isBoxPress(event)) emit("start");
 };
@@ -45,7 +45,7 @@ const characters = computed(() => props.revealed && (props.tool === "password" |
   <section class="gen-hero" :class="{ sealed, pressable }" :data-tone="strength?.tone" aria-label="Generated value" @click="pressBox">
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <template v-if="result">
-      <code class="gen-value" :class="{ long: result.value.length > 24, digits }" data-testid="generated-value">
+      <code class="gen-value" :class="{ long: result.value.length > 24, digits }" data-testid="generated-value" data-value>
         <template v-if="decoding.length"><span v-for="(glyph, i) in decoding" :key="glyph.done ? i : i + glyph.char" :class="{ spin: !glyph.done }" aria-hidden="true">{{ glyph.char }}</span></template>
         <template v-else-if="characters.length"><span v-for="(item, i) in characters" :key="i" :class="item.kind">{{ item.char }}</span></template>
         <template v-else>{{ shown }}</template>
@@ -57,7 +57,6 @@ const characters = computed(() => props.revealed && (props.tool === "password" |
     </template>
     <template v-else>
       <code class="gen-value gen-idle" :class="{ digits, still }" aria-hidden="true"><span v-for="(glyph, i) in idle" :key="i" :style="{ '--n': i }">{{ glyph }}</span></code>
-      <!-- Its ::after covers the whole box, so a press anywhere on the empty panel generates. -->
       <button type="button" class="gen-start" :disabled="busy || !!blocked" @click="emit('start')">{{ blocked || "Press here to generate." }}</button>
     </template>
 

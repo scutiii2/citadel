@@ -27,19 +27,15 @@
 .gen-time { width: 100%; height: 4px; overflow: hidden; border-radius: var(--radius-full); background: var(--border); }
 .gen-time i { display: block; height: 100%; background: var(--accent); transform-origin: left; animation: gen-drain linear forwards; }
 
-/* Empty box: a press anywhere generates. */
+/* The box generates on a press of any free part (see isBoxPress); a shown value stays selectable. */
 .gen-start { padding: 0; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; }
-.gen-start::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-xl); }
 .gen-start:disabled { cursor: default; }
 .gen-start:focus-visible { outline: none; }
-.gen-start:focus-visible::after { outline: 2px solid var(--accent); outline-offset: 2px; }
-.gen-hero:has(.gen-start:hover:not(:disabled)) { border-color: var(--accent); }
-.gen-hero:has(.gen-start:hover:not(:disabled)) .gen-start { color: var(--text); }
-
-/* With a value: the free parts of the box still generate; the value stays selectable. */
+.gen-hero:has(.gen-start:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .gen-hero.pressable { cursor: pointer; }
-.gen-hero.pressable .gen-value { cursor: text; }
-.gen-hero.pressable:hover:not(:has(button:hover, .gen-value:hover)) { border-color: var(--accent); }
+.gen-hero.pressable [data-value] { cursor: text; }
+.gen-hero.pressable:hover:not(:has(button:not(.gen-start):hover, [data-value]:hover)) { border-color: var(--accent); }
+.gen-hero.pressable:hover .gen-start { color: var(--text); }
 
 /* Waiting, decoding and the finish. */
 .gen-value.gen-idle { color: var(--muted); }

@@ -197,7 +197,7 @@ describe("GeneratorView", () => {
 
   it("makes a new value from a press on the free part of the box, not on the value or a button", async () => {
     const w = await show();
-    await w.get("button.gen-start").trigger("click");
+    await w.get(".gen-hero").trigger("click");
     await flushPromises();
     await w.get("[data-testid=generated-value]").trigger("click");
     await w.get('[aria-label="Reveal generated value"]').trigger("click");
