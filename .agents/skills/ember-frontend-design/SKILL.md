@@ -17,6 +17,7 @@ Entry point. Use the target app's `AGENTS.md` for routing, permissions, and API 
 | Ember task pages, workspaces, nav placement | `ember-page-layouts` |
 | Narrow layouts, touch, keyboard, sheets, async state | global `mobile-ui` (Citadel specifics below) |
 | Forms, contrast, semantics, scroll, hierarchy | global `ux-checks` |
+| Login, register, verify, connect, legal/help pages | global `auth-page` (reference code `apps/ember/src/components/auth/`) |
 | New page, store, API call, or route | `ember-feature-scaffold` |
 
 ## Pick the app
