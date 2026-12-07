@@ -58,6 +58,8 @@ const when = (at: number): string => whenLabel(at, new Date());
 .flame { width: auto; height: 64px; margin-bottom: 8px; fill: var(--accent); }
 h2 { margin: 0; font-size: 2rem; line-height: 1.2; letter-spacing: -0.01em; }
 .starts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+/* Cards stretched across a wide screen read as banners, so the starters keep a narrow column under the greeting. */
+.starts, .saved, .recent { width: 100%; max-width: 640px; margin-inline: auto; }
 button { font: inherit; color: var(--text); cursor: pointer; }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .start {
