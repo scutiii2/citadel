@@ -134,7 +134,8 @@ dialog.record-drawer.expanded.fullscreen:modal { width: 100vw; max-width: 100vw;
 /* The record card. Layout and position never depend on [open]: both are still needed while it animates out. */
 dialog.record-drawer.record-card.record-card {
   position: fixed; inset: 0; margin: auto; flex-direction: column;
-  width: min(640px, calc(100vw - 64px)); max-width: none; height: min(512px, calc(100dvh - 64px)); max-height: calc(100dvh - 64px);
+  /* Grows with its content so a short form never scrolls; the screen is the only limit. */
+  width: min(640px, calc(100vw - 64px)); max-width: none; height: fit-content; min-height: min(512px, calc(100dvh - 64px)); max-height: calc(100dvh - 64px); interpolate-size: allow-keywords;
   padding: 0; overflow: hidden; scrollbar-gutter: auto; background: var(--bg);
   opacity: 0; transform: scale(.96);
   transition: opacity .2s, transform .3s cubic-bezier(.2,.8,.2,1), width .3s cubic-bezier(.2,.8,.2,1), height .3s cubic-bezier(.2,.8,.2,1), overlay .3s allow-discrete, display .3s allow-discrete;
@@ -147,7 +148,9 @@ dialog.record-drawer.record-card[open]::backdrop { opacity: 1; }
   dialog.record-drawer.record-card.record-card[open] { opacity: 0; transform: scale(.96); }
   dialog.record-drawer.record-card[open]::backdrop { opacity: 0; }
 }
-.record-card .drawer-body { padding-top: 8px; }
+.record-card .drawer-body { flex-basis: auto; padding-top: 8px; }
+/* On a screen too short for the content the small card still scrolls, without a bar. */
+.record-card:not(.expanded) .drawer-body { scrollbar-width: none; scrollbar-gutter: auto; }
 /* Delete sits apart on the left, quiet beside the filled primary button, in a softer red than --danger. */
 .record-card .drawer-footer :deep(button.delete-button) {
   --soft-delete: light-dark(#a8443f, #e08a85);
