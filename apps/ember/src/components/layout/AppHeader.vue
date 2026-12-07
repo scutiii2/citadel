@@ -72,21 +72,24 @@ const crumbs = computed(() => {
 </template>
 
 <style scoped>
-.app-header { position: relative; z-index: 31; display: flex; align-items: center; gap: 16px; flex-shrink: 0; height: 56px; padding: 0 16px; background: var(--bg); }
-.toggle { display: grid; place-items: center; width: 40px; height: 40px; margin-inline-start: -8px; padding: 0; border: none; border-radius: var(--radius-full); background: transparent; color: var(--muted); cursor: pointer; transition: background 0.15s, transform 0.1s; }
+.app-header { position: relative; z-index: 31; display: flex; align-items: center; gap: 16px; flex-shrink: 0; height: 56px; padding: 0 8px; background: var(--bg); }
+.toggle { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: none; border-radius: var(--radius-md); background: transparent; color: var(--muted); cursor: pointer; transition: background 0.15s, transform 0.1s; }
 .toggle:hover { background: var(--surface); color: var(--text); }
 .toggle:active { transform: scale(0.94); }
 .toggle svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.brand { flex: none; padding-inline-end: 16px; border-inline-end: 1px solid var(--border); color: var(--text); font-family: Palatino, "Palatino Linotype", "Book Antiqua", Georgia, serif; font-size: 24px; font-weight: 700; line-height: 1; text-decoration: none; border-radius: var(--radius-md); transition: transform 0.1s; }
+.brand { display: inline-block; flex: none; color: var(--text); font-family: "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif; font-size: 24px; font-weight: 600; letter-spacing: 0.01em; line-height: 1; text-decoration: none; border-radius: var(--radius-md); cursor: pointer; transition: transform 0.1s; }
 .brand:active { transform: scale(0.97); }
-.crumbs { min-width: 0; }
-.crumbs ol { display: flex; align-items: center; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.crumbs li { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.crumbs a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 0.88rem; text-decoration: none; }
+.brand:focus-visible { outline: 2px solid var(--accent); outline-offset: 8px; }
+/* The title is vertically centred with the rest of the header: no headroom above the letters. */
+.brand :deep(.ember-title) { padding-top: 0; }
+.crumbs { min-width: 0; height: 24px; padding-inline-start: 16px; border-inline-start: 1px solid var(--border); }
+.crumbs ol { display: flex; align-items: center; gap: 8px; height: 24px; margin: 0; padding: 0; list-style: none; white-space: nowrap; }
+.crumbs li { display: flex; align-items: center; gap: 8px; min-width: 0; line-height: 24px; }
+.crumbs a { overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 1rem; text-decoration: none; }
 .crumbs a:hover { color: var(--text); }
-.crumbs a.current { color: var(--text); font-weight: 700; }
+.crumbs a.current { color: var(--text); font-weight: 600; }
 .sep { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.header-controls { display: flex; margin-inline-start: auto; margin-inline-end: -8px; }
+.header-controls { display: flex; margin-inline-start: auto; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 767px) { .app-header { display: none; } }
 </style>

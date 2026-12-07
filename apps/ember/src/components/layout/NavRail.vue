@@ -599,6 +599,13 @@ nav a.current::before {
   }
   nav.tabs a::before, nav.tabs a::after { content: none; }
   .tab-label { font-size: 12px; line-height: 1.2; }
+  /* Hover and press: the icon lifts and grows, the label darkens; a press dips the whole button. */
+  .tabs a { transition: color 0.15s, transform 0.1s; }
+  .tabs a svg { transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .tabs a:hover, .tabs a:focus-visible { color: var(--text); }
+  .tabs a:hover svg, .tabs a:focus-visible svg { transform: translateY(-2px) scale(1.12); }
+  .tabs a:active { transform: scale(0.92); }
+  .tabs a.router-link-exact-active:hover, .tabs a.current:hover { color: var(--accent); }
   .tabs a.router-link-exact-active, .tabs a.current {
     color: var(--accent);
     background: transparent;

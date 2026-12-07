@@ -146,15 +146,14 @@ onServerLost(() => {
   flex-direction: column;
 }
 
-/* Wide: the page sits in its own panel, flush against the sidebar. Tokens step one shade so cards keep contrast. */
+/* Wide: the page sits in its own panel, flush against the sidebar. The panel is the base surface; --bg cards sit darker on it as in the mockup, --surface steps one shade lighter. */
 .page.framed {
-  --bg: light-dark(#f6f6f7, #1f1f23);
   --surface: light-dark(#ececee, #27272c);
   margin: 0 8px 8px 0;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-2xl);
-  background: var(--bg);
+  background: light-dark(#f6f6f7, #1f1f23);
 }
 
 @media (max-width: 767px) {
