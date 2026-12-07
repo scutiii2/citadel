@@ -3,6 +3,7 @@ export { default as AuthCard } from "./components/AuthCard.vue";
 export { default as BaseModal } from "./components/BaseModal.vue";
 export { default as DeleteButton } from "./components/DeleteButton.vue";
 export { default as PageLayout } from "./components/PageLayout.vue";
+export { default as PageSkeleton } from "./components/PageSkeleton.vue";
 export { default as PasswordInput } from "./components/PasswordInput.vue";
 export { default as ThemeSelect } from "./components/ThemeSelect.vue";
 export { default as CopyButton } from "./components/CopyButton.vue";

@@ -1,10 +1,15 @@
 import AuthView from "../features/auth/views/AuthView.vue";
+import { defineAsyncComponent, type Component } from "vue";
 import { createRouter, createWebHistory, type RouteLocationRaw } from "vue-router";
+import RouteSkeleton from "../components/layout/RouteSkeleton.vue";
 import { useAuthStore } from "../stores/auth";
 import ChatView from "../features/chat/views/ChatView.vue";
 import { commandsClient } from "../api/tools/CommandsClient";
 import { NATIVE_CAPABILITY_ROUTES } from "./capabilityPages";
 import { ensureServer, isDesktop } from "../utils/server";
+
+/** A page loaded on demand. The route changes at once and a skeleton shows until its code arrives. */
+const lazy = (loader: () => Promise<{ default: Component }>): Component => defineAsyncComponent({ loader, loadingComponent: RouteSkeleton, delay: 0 });
 
 declare module "vue-router" {
   interface RouteMeta {
@@ -38,13 +43,13 @@ export const router = createRouter({
     // The same page with one chat open; ChatView keeps the address and the open chat in step.
     { path: "/chat/:id", name: "chat-id", component: ChatView, meta: { permission: "chat.use" } },
     // Lazy: each of these loads its own chunk only when first opened.
-    { path: "/overview", name: "overview", component: () => import("../features/overview/OverviewView.vue") },
+    { path: "/overview", name: "overview", component: lazy(() => import("../features/overview/OverviewView.vue")) },
     // The Tools page was merged into Capabilities; old links and bookmarks still work.
     { path: "/tools", redirect: (to) => ({ path: "/capabilities", query: to.query }) },
     {
       path: "/capabilities",
       name: "capabilities",
-      component: () => import("../features/capabilities/views/CapabilitiesView.vue"),
+      component: lazy(() => import("../features/capabilities/views/CapabilitiesView.vue")),
       // tools.view for the capabilities and tools, chat.use for switching extensions.
       meta: { permission: ["tools.view", "chat.use"] },
     },
@@ -59,7 +64,7 @@ export const router = createRouter({
     {
       path: "/capabilities/:name",
       name: "capability-page",
-      component: () => import("../features/capabilities/views/CapabilityPageView.vue"),
+      component: lazy(() => import("../features/capabilities/views/CapabilityPageView.vue")),
       meta: { permission: "tools.view" },
     },
     // The Extensions page was merged into Capabilities; old links and bookmarks still work.
@@ -69,64 +74,64 @@ export const router = createRouter({
     {
       path: "/agents",
       name: "agents",
-      component: () => import("../features/agents/AgentsView.vue"),
+      component: lazy(() => import("../features/agents/AgentsView.vue")),
       meta: { permission: "chat.use" },
     },
     {
       path: "/usage",
       name: "usage",
-      component: () => import("../features/usage/UsageView.vue"),
+      component: lazy(() => import("../features/usage/UsageView.vue")),
       meta: { permission: "chat.use" },
     },
     {
       path: "/brain",
-      component: () => import("../features/brain/BrainView.vue"),
+      component: lazy(() => import("../features/brain/BrainView.vue")),
       meta: { permission: "chat.use" },
       children: [
-        { path: "", name: "notes", component: () => import("../features/notes/NotesView.vue") },
-        { path: "skills", name: "skills", component: () => import("../features/skills/SkillsView.vue") },
+        { path: "", name: "notes", component: lazy(() => import("../features/notes/NotesView.vue")) },
+        { path: "skills", name: "skills", component: lazy(() => import("../features/skills/SkillsView.vue")) },
       ],
     },
-    { path: "/watched", name: "watched", component: () => import("../features/watched/WatchedView.vue"), meta: { permission: "chat.use" } },
-    { path: "/jobs", name: "jobs", component: () => import("../features/jobs/JobsView.vue"), meta: { permission: "chat.use" } },
-    { path: "/places", name: "places", component: () => import("../features/places/PlacesView.vue"), meta: { permission: "chat.use" } },
+    { path: "/watched", name: "watched", component: lazy(() => import("../features/watched/WatchedView.vue")), meta: { permission: "chat.use" } },
+    { path: "/jobs", name: "jobs", component: lazy(() => import("../features/jobs/JobsView.vue")), meta: { permission: "chat.use" } },
+    { path: "/places", name: "places", component: lazy(() => import("../features/places/PlacesView.vue")), meta: { permission: "chat.use" } },
     { path: "/notes", redirect: (to) => ({ name: "notes", query: to.query, hash: to.hash }) },
     { path: "/skills", redirect: (to) => ({ name: "skills", query: to.query, hash: to.hash }) },
-    { path: "/shares", name: "shares", component: () => import("../features/sharing/SharesView.vue"), meta: { permission: "chat.use" } },
-    { path: "/global", name: "global", component: () => import("../features/global/GlobalView.vue"), meta: { permission: "chat.use" } },
+    { path: "/shares", name: "shares", component: lazy(() => import("../features/sharing/SharesView.vue")), meta: { permission: "chat.use" } },
+    { path: "/global", name: "global", component: lazy(() => import("../features/global/GlobalView.vue")), meta: { permission: "chat.use" } },
     {
       path: "/generator",
       name: "generator",
-      component: () => import("../features/generator/GeneratorView.vue"),
+      component: lazy(() => import("../features/generator/GeneratorView.vue")),
       meta: { permission: "tools.execute" },
     },
     {
       path: "/tickets/:id?",
       name: "tickets",
-      component: () => import("../features/tickets/TicketsView.vue"),
+      component: lazy(() => import("../features/tickets/TicketsView.vue")),
       meta: { permission: "tickets.create" },
     },
     {
       path: "/folders",
       name: "folders",
-      component: () => import("../features/folders/FoldersView.vue"),
+      component: lazy(() => import("../features/folders/FoldersView.vue")),
       meta: { permission: "folders.use" },
     },
     {
       path: "/settings",
       name: "settings",
-      component: () => import("../features/settings/SettingsView.vue"),
+      component: lazy(() => import("../features/settings/SettingsView.vue")),
       meta: { permission: "chat.use" },
     },
     // Portrait only: the Profile tab, a page listing every page that is not in the bottom bar.
-    { path: "/more", name: "more", component: () => import("../features/account/ProfileMenuView.vue"), meta: { anyAccount: true } },
+    { path: "/more", name: "more", component: lazy(() => import("../features/account/ProfileMenuView.vue")), meta: { anyAccount: true } },
     {
       path: "/account",
       name: "account",
-      component: () => import("../features/account/AccountView.vue"),
+      component: lazy(() => import("../features/account/AccountView.vue")),
       meta: { anyAccount: true },
     },
-    { path: "/connect", name: "connect", component: () => import("../features/auth/views/ConnectView.vue"), meta: { connect: true } },
+    { path: "/connect", name: "connect", component: lazy(() => import("../features/auth/views/ConnectView.vue")), meta: { connect: true } },
     // One component for both: the page stays mounted between them, so the form morphs instead of remounting.
     { path: "/login", name: "login", component: AuthView, props: { mode: "login" }, meta: { guestOnly: true } },
     {
@@ -136,24 +141,24 @@ export const router = createRouter({
       props: { mode: "register" },
       meta: { guestOnly: true },
     },
-    { path: "/verify-email", name: "verify-email", component: () => import("../features/auth/views/VerifyEmailView.vue") },
-    { path: "/no-access", name: "no-access", component: () => import("../features/auth/views/NoAccessView.vue") },
+    { path: "/verify-email", name: "verify-email", component: lazy(() => import("../features/auth/views/VerifyEmailView.vue")) },
+    { path: "/no-access", name: "no-access", component: lazy(() => import("../features/auth/views/NoAccessView.vue")) },
     {
       path: "/shared/:token",
       name: "shared",
-      component: () => import("../features/chat/views/SharedChatView.vue"),
+      component: lazy(() => import("../features/chat/views/SharedChatView.vue")),
       meta: { public: true },
     },
     {
       path: "/folder/:token",
       name: "shared-folder",
-      component: () => import("../features/folders/SharedFolderView.vue"),
+      component: lazy(() => import("../features/folders/SharedFolderView.vue")),
       meta: { public: true },
     },
     ...(["privacy", "cookies", "terms", "help"] as const).map((name) => ({
       path: `/${name}`,
       name,
-      component: () => import("../features/auth/views/LegalView.vue"),
+      component: lazy(() => import("../features/auth/views/LegalView.vue")),
       meta: { legal: true },
     })),
     { path: "/:pathMatch(.*)*", redirect: "/" },
