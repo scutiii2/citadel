@@ -139,30 +139,23 @@ describe("GeneratorView", () => {
 
   it("combines category filters with search and resets the selected categories", async () => {
     const w = await show("");
-    const filter = w.get('button[aria-controls="generator-filters"]');
     const search = w.get<HTMLInputElement>('input[type="search"]');
-    expect(filter.attributes("aria-expanded")).toBe("false");
-    await filter.trigger("click");
     const credentials = tabButton(w, "Passwords & PINs");
     const codes = tabButton(w, "One-time codes");
-    expect(credentials.attributes("aria-pressed")).toBe("true");
-    expect(codes.attributes("aria-pressed")).toBe("true");
+    expect(credentials.attributes("aria-pressed")).toBe("false");
 
-    await credentials.trigger("click");
-    await filter.trigger("click");
-    expect(filter.classes()).toContain("has-filters");
-    expect(w.findAll(".tool-grid li")).toHaveLength(5);
+    await codes.trigger("click");
+    expect(w.findAll(".tool-grid li")).toHaveLength(2);
     await search.setValue("password");
     expect(w.text()).toContain("No generators match your filters");
     await tabButton(w, "Clear search and filters").trigger("click");
     expect(w.findAll(".tool-grid li")).toHaveLength(8);
 
-    await filter.trigger("click");
-    await codes.trigger("click");
+    await credentials.trigger("click");
     await search.setValue("pin");
     await tabButton(w, "Reset").trigger("click");
     expect(search.element.value).toBe("pin");
-    expect(codes.attributes("aria-pressed")).toBe("true");
+    expect(credentials.attributes("aria-pressed")).toBe("false");
     expect(w.find('button[aria-label="Open PIN"]').exists()).toBe(true);
     expect(mocks.runTool).not.toHaveBeenCalled();
     w.unmount();
@@ -185,7 +178,7 @@ describe("GeneratorView", () => {
     await w.get('input[type="range"]').setValue("40");
     await closeTool(w);
     await openTool(w, "Password");
-    expect(w.text()).toContain("Length: 40");
+    expect(w.text()).toContain("Length 40");
     expect(mocks.runTool).not.toHaveBeenCalled();
     await generate(w);
     expect(mocks.runTool).toHaveBeenCalledWith("tool_gen_generatePassword", expect.objectContaining({ length: 40 }));
@@ -307,7 +300,7 @@ describe("GeneratorView", () => {
       await w.get('button[aria-label="Discard value"]').trigger("click");
       await flushPromises();
       await openTool(w, "PIN");
-      expect(w.text()).toContain("Digits: 6");
+      expect(w.text()).toContain("Digits 6");
       expect(w.find("[data-testid=generated-value]").exists()).toBe(false);
       await closeTool(w);
       await openTool(w, "Password");
