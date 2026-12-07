@@ -12,7 +12,7 @@ COPY apps/legion_admin/package.json apps/legion_admin/
 COPY apps/portcullis_admin/package.json apps/portcullis_admin/
 COPY apps/stronghold_admin/package.json apps/stronghold_admin/
 COPY apps/treasury_admin/package.json apps/treasury_admin/
-RUN corepack enable && pnpm install --frozen-lockfile --filter "./apps/${APP}..."
+RUN corepack enable && pnpm install --frozen-lockfile --filter "./apps/${APP}..." --filter "./libs/citadel_ui"
 COPY libs/citadel_ui libs/citadel_ui
 COPY apps/${APP} apps/${APP}
 WORKDIR /src/apps/${APP}
