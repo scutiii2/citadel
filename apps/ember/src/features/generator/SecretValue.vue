@@ -56,8 +56,11 @@ const characters = computed(() => props.revealed && (props.tool === "password" |
       </div>
     </template>
     <template v-else>
-      <code class="gen-value gen-idle" :class="{ digits, still }" aria-hidden="true"><span v-for="(glyph, i) in idle" :key="i" :style="{ '--n': i }">{{ glyph }}</span></code>
-      <button type="button" class="gen-start" :disabled="busy || !!blocked" @click="emit('start')">{{ blocked || "Press here to generate." }}</button>
+      <code class="gen-value" :class="{ digits, still, 'gen-idle': !decoding.length }" aria-hidden="true">
+        <template v-if="decoding.length"><span v-for="(glyph, i) in decoding" :key="i + glyph.char" class="spin">{{ glyph.char }}</span></template>
+        <template v-else><span v-for="(glyph, i) in idle" :key="i" :style="{ '--n': i }">{{ glyph }}</span></template>
+      </code>
+      <button type="button" class="gen-start" :disabled="busy || !!blocked" @click="emit('start')">{{ blocked || (busy ? "Generating…" : "Press here to generate.") }}</button>
     </template>
 
     <div v-if="sized" class="gen-strength" :data-tone="strength?.tone">

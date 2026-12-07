@@ -207,6 +207,8 @@ a[href]:active,
   border: 1px solid var(--border);
   border-radius: var(--radius-full);
   cursor: pointer;
+  color: var(--text);
+  background: transparent;
 }
 .pill-btn:disabled {
   cursor: not-allowed;
