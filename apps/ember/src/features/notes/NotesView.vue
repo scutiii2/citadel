@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { ConfirmModal, PageLayout, PanelHelp, RecordDrawer } from "@citadel/ui";
+import { ConfirmModal, DeleteButton, PageLayout, PanelHelp, RecordDrawer } from "@citadel/ui";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useId, watch } from "vue";
 import "@citadel/ui/infoPage.css";
 import SearchField from "../../components/ui/lists/SearchField.vue";
 import StateMessage from "../../components/ui/status/StateMessage.vue";
-import DangerZone from "../../components/ui/status/DangerZone.vue";
 import { ApiError } from "../../api/http";
 import { useAuthStore } from "../../stores/auth";
 import { useUnsavedGuard } from "../../composables/useUnsavedGuard";
@@ -26,6 +25,7 @@ import { pointFromContext, type MenuPoint } from "../../components/ui/menus/menu
 import { useBrainStore } from "./stores/brain";
 
 defineProps<{ inBrain?: boolean }>();
+const emit = defineEmits<{ count: [notes: number] }>();
 
 /** The account's long-term memory board. The drawer holds a draft until Save. */
 
@@ -59,7 +59,6 @@ const reverting = ref(false);
 const formError = ref("");
 const notice = ref("");
 const query = ref("");
-const filtersOpen = ref(false);
 const archive = ref(false);
 const selectedTags = ref<string[]>([]);
 const history = ref<NoteVersion[] | null>(null);
@@ -132,6 +131,19 @@ const knownTags = computed(() => {
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .map(([tag, count]) => ({ tag, count }));
 });
+
+watch(() => store.status === "ready" ? store.files.filter(file => !file.archived).length : undefined,
+  (total) => { if (total !== undefined) emit("count", total); }, { immediate: true });
+const filtering = computed(() => archive.value || selectedTags.value.length > 0);
+const quotaShare = computed(() => {
+  const s = store.summary;
+  return s ? Math.min(100, Math.max(s.files / s.max_files, s.bytes / s.max_total_bytes) * 100) : 0;
+});
+
+function resetFilters(event: MouseEvent): void {
+  (event.currentTarget as HTMLElement).parentElement?.querySelector<HTMLElement>("button")?.focus();
+  clearFilters();
+}
 
 const inScope = (file: { archived?: boolean }) => !!file.archived === archive.value;
 const boardTags = computed(() => [...new Set(store.files.flatMap(noteTags))].sort());
@@ -531,7 +543,6 @@ function resetPage(): void {
   query.value = "";
   selectedTags.value = [];
   archive.value = false;
-  filtersOpen.value = false;
   resetHistory();
   editing.value = moreOpen.value = confirmCancel.value = false;
   fillEditor(null);
@@ -551,15 +562,12 @@ watch(() => auth.account?.id, () => {
           <p>Search your notes or narrow them by tags. Open Archive to find notes moved off the board.</p>
           <p>Pins are saved on this device for this account.</p>
         </PanelHelp>
-        <button ref="newFileButton" type="button" class="admin-icon accent notes-add" aria-label="New note" title="New note"
+        <SearchField id="notes-query" v-model="query" class="notes-search" label="Search notes" placeholder="Search your notes…" maxlength="200" />
+        <button ref="newFileButton" type="button" class="notes-add" aria-label="New note" title="New note"
           :disabled="busy || store.status !== 'ready'" @click="startNew">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          <span>New note</span>
         </button>
-        <button type="button" class="admin-icon brain-filter-button" :class="{ 'has-filters': archive || selectedTags.length }"
-          aria-label="Note filters" title="Note filters" :aria-expanded="filtersOpen" aria-controls="note-filters" @click="filtersOpen = !filtersOpen">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10m-7 6h4" /></svg>
-        </button>
-        <SearchField id="notes-query" v-model="query" class="notes-search" label="Search notes" placeholder="Search…" maxlength="200" />
       </Teleport>
     </template>
 
@@ -567,22 +575,27 @@ watch(() => auth.account?.id, () => {
       :id="inBrain ? 'brain-panel-notes' : undefined" :role="inBrain ? 'tabpanel' : undefined"
       :aria-labelledby="inBrain ? 'brain-tab-notes' : undefined" :tabindex="inBrain ? 0 : undefined"
       @contextmenu.prevent="boardMenu = pointFromContext($event, newFileButton)">
-      <div v-show="filtersOpen" id="note-filters" class="brain-filters" role="group" aria-label="Note filters">
+      <div id="note-filters" class="brain-filters" role="group" aria-label="Note filters">
+        <button v-for="tag in boardTags" :key="tag" type="button" class="chip" :aria-pressed="selectedTags.includes(tag)" @click="toggleTag(tag)">{{ tag }}</button>
         <button type="button" class="chip archive-toggle" :aria-pressed="archive" @click="switchArchive">
           <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16v13H4zM3 3h18v5H3zM10 12h4" /></svg>
           Archive
         </button>
-        <button v-for="tag in boardTags" :key="tag" type="button" class="chip" :aria-pressed="selectedTags.includes(tag)" @click="toggleTag(tag)">{{ tag }}</button>
-        <button type="button" class="pill-btn ghost" :disabled="!archive && !selectedTags.length" @click="clearFilters">Clear</button>
+        <button type="button" class="filter-reset" :class="{ idle: !filtering }" @click="resetFilters">
+          <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>Reset
+        </button>
       </div>
       <div class="board-status">
         <p v-if="quotaText" class="quota" :class="quotaLevel" data-test="quota">
+          <span class="meter" aria-hidden="true"><i :style="{ width: quotaShare + '%' }" /></span>
           <svg v-if="quotaLevel" class="line-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2l6.5 11.5h-13zM8 6.5v3M8 11.5v.5" /></svg>
           {{ quotaText }}<template v-if="quotaLevel === 'full'"> · full</template><template v-else-if="quotaLevel === 'near'"> · nearly full</template>
         </p>
-        <button v-if="proposals.items.length" type="button" class="chip note-suggestions"
-          :aria-label="'Suggestions (' + proposals.items.length + ')'"
-          :disabled="busy" @click="suggesting = true">Suggestions ({{ proposals.items.length }})</button>
+        <div v-if="proposals.items.length" class="suggestion-banner">
+          <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" /></svg>
+          <span><strong>{{ proposals.items.length }} {{ proposals.items.length === 1 ? "suggestion" : "suggestions" }}</strong> from your agents {{ proposals.items.length === 1 ? "is" : "are" }} waiting.</span>
+          <button type="button" class="note-suggestions" :aria-label="'Suggestions (' + proposals.items.length + ')'" :disabled="busy" @click="suggesting = true">Review</button>
+        </div>
         <p v-if="store.summary?.skipped" class="muted note" role="status">
           {{ store.summary.skipped }} {{ store.summary.skipped === 1 ? "file" : "files" }} in your brain folder could not be read and {{ store.summary.skipped === 1 ? "is" : "are" }} not shown.
         </p>
@@ -609,7 +622,7 @@ watch(() => auth.account?.id, () => {
       :items="[{ id: 'new', label: 'New note', disabled: busy || store.status !== 'ready' }, { id: 'archive', label: archive ? 'Show Notes' : 'Show Archive' }]"
       @select="chooseBoardAction" @close="boardMenu = null; focusBoard()" />
 
-    <RecordDrawer :open="selected !== null" :title="drawerTitle" :confirm-close="dirty"
+    <RecordDrawer card :open="selected !== null" :title="drawerTitle" :confirm-close="dirty"
       :busy="saving || removing || reverting" :note="dirty ? 'Unsaved changes' : notice || undefined"
       :fallback-focus="focusBoard" @close="show(null)">
       <template #help>
@@ -668,6 +681,7 @@ watch(() => auth.account?.id, () => {
             </button>
           </template>
           <template v-else-if="opened">
+            <DeleteButton label="Delete" :disabled="busy || !!conflict" @click="chooseNoteAction('delete')" />
             <div ref="moreRoot" class="more-actions" @keydown.esc="escapeMore">
               <button ref="moreButton" type="button" class="chip more-button"
                 :aria-expanded="moreOpen" :aria-controls="moreOpen ? moreId : undefined" :disabled="busy || !!conflict"
@@ -679,9 +693,6 @@ watch(() => auth.account?.id, () => {
                 <button type="button" class="chip" :aria-pressed="historyOpen" @click="chooseNoteAction('history')">Version history</button>
                 <button type="button" class="chip" :disabled="!canShare" @click="chooseNoteAction('archive')">{{ opened.archived ? "Move to Notes" : "Archive note" }}</button>
                 <button v-if="opened.edited" type="button" class="chip" :disabled="!canRevert" @click="chooseNoteAction('revert')">Restore original</button>
-                <DangerZone label="Danger zone">
-                  <button type="button" class="danger" @click="chooseNoteAction('delete')">Delete this file</button>
-                </DangerZone>
               </div>
             </div>
             <button ref="editButton" type="button" class="primary" :disabled="busy || !!conflict" @click="startEditing">Edit note</button>
@@ -738,10 +749,22 @@ watch(() => auth.account?.id, () => {
 .notes :deep(.page-actions) { flex: 1; flex-wrap: nowrap; min-width: 0; }
 .archive-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; }
 .archive-toggle svg { width: 15px; height: 15px; }
-.notes-search { flex: 0 1 280px; min-width: 0; }
+.notes-search { flex: 1; min-width: 0; min-height: 40px; border-radius: var(--radius-full); }
+.notes-add { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px; border: 0; border-radius: var(--radius-full); background: var(--accent); color: var(--accent-contrast); font: inherit; font-weight: 600; cursor: pointer; }
+.notes-add:disabled { opacity: .5; cursor: default; }
+.notes-add svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+/* Reset keeps its space while idle, so nothing moves when it appears. */
+.filter-reset { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 16px; border: 0; border-radius: var(--radius-full); background: none; color: var(--accent); font: inherit; font-size: .85em; font-weight: 600; cursor: pointer; }
+.filter-reset svg { width: 16px; height: 16px; }
+.filter-reset.idle { visibility: hidden; }
+.meter { width: 128px; height: 4px; overflow: hidden; border-radius: var(--radius-full); background: var(--surface); }
+.meter i { display: block; height: 100%; background: var(--accent); }
+.suggestion-banner { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; padding: 8px 8px 8px 16px; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border)); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--accent) 8%, transparent); font-size: 14px; }
+.suggestion-banner > svg { flex: none; width: 24px; height: 24px; color: var(--accent); }
+.suggestion-banner > span { flex: 1; min-width: 0; }
+.note-suggestions { min-height: 40px; padding: 0 16px; border: 1px solid var(--accent); border-radius: var(--radius-full); background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
 .board { display: flex; flex-direction: column; min-height: 0; flex: 1; padding: 0 6px 24px; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; }
 .notes.in-brain :deep(.page-head) { display: none; }
-.note-suggestions { margin-bottom: 12px; }
 .board-files { width: 100%; }
 .board-status { width: 100%; }
 .first-note { display: grid; flex: 1 0 auto; align-content: center; justify-items: center; gap: 20px; padding: 24px 12px; text-align: center; }
@@ -763,7 +786,6 @@ watch(() => auth.account?.id, () => {
 .conflict-actions button { overflow-wrap: anywhere; }
 .form-error { margin: 12px 20px; }
 .drawer-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: 1 0 auto; }
-.drawer-actions:has(.more-actions) { justify-content: space-between; }
 .drawer-actions > button, .more-button { min-height: 44px; }
 .more-actions { position: relative; }
 .more-button { display: inline-flex; align-items: center; gap: 6px; }
@@ -781,7 +803,10 @@ watch(() => auth.account?.id, () => {
   .notes :deep(.page-head) { flex-direction: row; gap: 0; }
   .notes :deep(.page-head-copy) { position: absolute; width: 1px; height: 1px; overflow: clip; clip-path: inset(50%); white-space: nowrap; }
   .notes :deep(.page-actions) { gap: 4px; }
-  .notes-search { flex: 1; min-width: 0; gap: 4px; padding-inline: 6px; }
+  .notes-search { gap: 4px; min-height: 44px; padding-inline: 8px; }
+  .notes-add { justify-content: center; width: 44px; min-height: 44px; padding: 0; }
+  .notes-add span { display: none; }
+  .meter { flex: 1; }
   .notes :deep(.board button:not(.card-body)), .conflict-actions button,
   .notes :deep(.record-drawer [role="option"]) { min-width: 44px; min-height: 44px; }
 }

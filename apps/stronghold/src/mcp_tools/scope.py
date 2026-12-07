@@ -83,6 +83,14 @@ async def resolve_scope(app):
         yield Scope(who.uid, chat_id)
 
 
+async def current_chat_id(app, uid: str) -> str:
+    """The chat this call came from when the account owns it, else "". For records that do not require one."""
+    chat_id = _credentials()[2].get("chat_id")
+    if isinstance(chat_id, str) and _CHAT_ID.fullmatch(chat_id) and await app.state.chats.exists(uid, chat_id):
+        return chat_id
+    return ""
+
+
 @asynccontextmanager
 async def resolve_account(app, *, outside_ok: bool = False):
     """For account-wide tools (long-term memory): the verified account, no chat id needed."""

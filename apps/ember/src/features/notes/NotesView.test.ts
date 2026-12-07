@@ -168,9 +168,6 @@ describe("NotesView", () => {
       row("c", "Tea", { folder: "tea", board_tags: ["tea"] }),
       row("d", "Archived", { tags: ["food"], archived: true }),
     ]);
-    const filters = w.get('button[aria-label="Note filters"]');
-    expect(filters.attributes("aria-expanded")).toBe("false");
-    await filters.trigger("click");
     await buttonByText(w, "food")!.trigger("click");
     expect(rows(w).map(r => r.get(".file-title").text())).toEqual(["Food"]);
     await buttonByText(w, "tea")!.trigger("click");
@@ -178,7 +175,7 @@ describe("NotesView", () => {
     await buttonByText(w, "Archive")!.trigger("click");
     expect(rows(w).map(r => r.get(".file-title").text())).toEqual(["Archived"]);
     expect(w.find('[aria-label="Pin Archived"]').exists()).toBe(false);
-    await buttonByText(w, "Clear")!.trigger("click");
+    await buttonByText(w, "Reset")!.trigger("click");
     expect(buttonByText(w, "Archive")!.attributes("aria-pressed")).toBe("false");
     expect(buttonByText(w, "food")!.attributes("aria-pressed")).toBe("false");
     expect(rows(w)).toHaveLength(3);
@@ -228,7 +225,6 @@ describe("NotesView", () => {
 
   it("creates a top-level note using the selected tag", async () => {
     const w = await setup([row("b", "Food", { tags: ["food"] })]);
-    await w.get('button[aria-label="Note filters"]').trigger("click");
     await buttonByText(w, "food")!.trigger("click");
     await w.get('button[aria-label="New note"]').trigger("click");
     await flushPromises();
@@ -379,7 +375,7 @@ describe("NotesView", () => {
     client.get.mockResolvedValue(full("a", "Tea"));
     const w = await setup([row("a", "Tea"), row("b", "Plan")]);
     await open(w, "a");
-    await more(w, "Delete this file");
+    await w.get('.drawer-footer button[aria-label="Delete"]').trigger("click");
     await flushPromises();
     expect(client.remove).not.toHaveBeenCalled();
     client.remove.mockResolvedValue(undefined);

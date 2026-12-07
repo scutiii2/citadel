@@ -78,9 +78,10 @@ class SkillTools:
             return {"ok": True, "id": skill.id, "message": f"A skill with that title already exists as {skill.id}; nothing changed."}
         return {"ok": True, "id": skill.id, "message": f"Proposed as skill {skill.id}. It stays unused until the user approves it."}
 
-    async def mark(self, account: Account, skill_id: int, outcome: str) -> dict[str, Any]:
+    async def mark(self, account: Account, skill_id: int, outcome: str, reason: str = "",
+                   chat_id: str = "") -> dict[str, Any]:
         try:
-            skill = await self._files.mark(account.uid, skill_id, outcome)
+            skill = await self._files.mark(account.uid, skill_id, outcome, chat_id, reason)
         except BrainError as error:
             return _refused(error)
         if skill is None:

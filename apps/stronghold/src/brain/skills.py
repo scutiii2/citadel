@@ -1,7 +1,7 @@
 """Skills: learned how-tos kept in the Brain, one small Markdown file each.
 
 <root>/accounts/<uid>/.skills/<id>.md has a header of `key: <JSON>` lines (id, title, when_to_use, tools, status,
-successes, failures, created_at) and the steps as its body. The dot folder keeps skills out of the notes scan
+successes, failures, created_at, and the newest runs) and the steps as its body. The dot folder keeps skills out of the notes scan
 and the notes quota; the account purge already deletes it. An agent can only propose, search and mark; making a
 skill usable (status active), editing and deleting are the user's, reached through the /skills routes.
 Paths come from a validated uid and an integer id and are confined to the account folder before use. The
@@ -38,7 +38,9 @@ STATUSES = (PROPOSED, ACTIVE, RETIRED)
 SUCCESS, FAILURE = "success", "failure"
 _FILE = re.compile(r"[1-9][0-9]{0,8}\.md")
 _MAX_ID = 999_999_999
-_MAX_FILE_BYTES = 16_384
+_MAX_FILE_BYTES = 65_536
+MAX_RUNS, MAX_RUN_REASON = 20, 160
+_CHAT_ID = re.compile(r"[A-Za-z0-9_-]{0,64}")
 _FENCE = "---"
 MAX_UPDATE_REASON = 240
 _UPDATE_ID = re.compile(r"[0-9a-f]{32}")
@@ -54,6 +56,16 @@ class SkillUpdate:
 
 
 @dataclass(frozen=True)
+class SkillRun:
+    """One time an agent followed the skill. chat_id and reason may be empty."""
+
+    at: str
+    outcome: str
+    chat_id: str = ""
+    reason: str = ""
+
+
+@dataclass(frozen=True)
 class Skill:
     id: int
     title: str
@@ -66,6 +78,8 @@ class Skill:
     created_at: str
     shared_from: str = ""
     pending_update: SkillUpdate | None = None
+    # Newest first, at most MAX_RUNS. Editing resets the counts but keeps this history.
+    runs: tuple[SkillRun, ...] = ()
 
     @property
     def failing(self) -> bool:
@@ -124,6 +138,21 @@ def _parse_update(value: object) -> SkillUpdate | None:
                        _clean_text(raw["title"], raw["when_to_use"], raw["steps"], raw["tools"]))
 
 
+def _parse_runs(value: object) -> tuple[SkillRun, ...]:
+    if not isinstance(value, list):
+        raise RecordError("runs must be a list.")
+    runs = []
+    for item in value[:MAX_RUNS]:
+        fields = [item.get(key) for key in ("at", "outcome", "chat_id", "reason")] if isinstance(item, dict) else []
+        if not fields or not all(isinstance(field, str) for field in fields):
+            raise RecordError("Invalid skill run.")
+        at, outcome, chat_id, reason = fields
+        if outcome not in (SUCCESS, FAILURE) or not _CHAT_ID.fullmatch(chat_id):
+            raise RecordError("Invalid skill run.")
+        runs.append(SkillRun(at[:32], outcome, chat_id, reason[:MAX_RUN_REASON]))
+    return tuple(runs)
+
+
 def render(skill: Skill) -> str:
     header = {
         "id": skill.id, "title": skill.title, "when_to_use": skill.when_to_use, "tools": skill.tools,
@@ -133,6 +162,8 @@ def render(skill: Skill) -> str:
         header["shared_from"] = skill.shared_from
     if skill.pending_update is not None:
         header["pending_update"] = asdict(skill.pending_update)
+    if skill.runs:
+        header["runs"] = [asdict(run) for run in skill.runs]
     lines = [_FENCE, *(f"{key}: {json.dumps(value, ensure_ascii=False)}" for key, value in header.items()), _FENCE, "", skill.steps]
     return "\n".join(lines) + "\n"
 
@@ -171,13 +202,14 @@ def parse(text: str, expected_id: int) -> Skill:
         steps = _clean("steps", steps, MAX_STEPS)
         tools = _clean("tools list", text_of("tools"), MAX_TOOLS, required=False)
         pending_update = _parse_update(values.get("pending_update"))
+        runs = _parse_runs(values.get("runs", []))
     except BrainError as error:
         raise RecordError(str(error)) from None
     shared_from = values.get("shared_from", "")
     if not isinstance(shared_from, str) or len(shared_from) > 80:
         raise RecordError("shared_from is not valid.")
     return Skill(expected_id, title, when, steps, tools, status, count_of("successes"), count_of("failures"),
-                 text_of("created_at"), shared_from, pending_update)
+                 text_of("created_at"), shared_from, pending_update, runs)
 
 
 def _linked_folder(home: Path) -> bool:
@@ -373,14 +405,16 @@ class SkillFiles:
             await self._save(account, home, changed)
             return changed
 
-    async def mark(self, uid: str, skill_id: int, outcome: str) -> Skill | None:
+    async def mark(self, uid: str, skill_id: int, outcome: str, chat_id: str = "", reason: str = "") -> Skill | None:
         if outcome not in (SUCCESS, FAILURE):
             raise BrainError(422, f"The outcome must be {SUCCESS!r} or {FAILURE!r}.")
+        run = SkillRun(_now(), outcome, chat_id, _clean("reason", reason, MAX_RUN_REASON, required=False))
         async with self._brain.locked(uid) as (home, account):
             skill = (await self._load(home)).get(skill_id)
             if skill is None or skill.status != ACTIVE:
                 return None
-            changed = replace(skill, successes=skill.successes + (outcome == SUCCESS), failures=skill.failures + (outcome == FAILURE))
+            changed = replace(skill, successes=skill.successes + (outcome == SUCCESS), failures=skill.failures + (outcome == FAILURE),
+                              runs=(run, *skill.runs)[:MAX_RUNS])
             await self._save(account, home, changed)
             return changed
 

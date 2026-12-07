@@ -17,7 +17,7 @@ from src.citadel_auth.failure import Failure, parse
 from src.mcp_tools.failures import guarded
 from src.mcp_tools.brain_tools import BrainTools
 from src.mcp_tools.proposal_tools import ProposalTools
-from src.mcp_tools.scope import ScopeError, resolve_account, resolve_scope
+from src.mcp_tools.scope import ScopeError, resolve_account, resolve_scope, current_chat_id
 from src.mcp_tools.skill_tools import SkillTools
 from src.mcp_tools.speech_tools import SpeechTools
 from src.mcp_tools.stack_tools import StackTools
@@ -236,9 +236,15 @@ def build_server(app, host: str) -> FastMCP:
 
     @server.tool(meta={"keywords": ["skill", "feedback", "outcome"], "display_label": "Recording a skill result"},
                  annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False))
-    async def tool_skill_mark(skill_id: SkillId, outcome: Outcome) -> dict[str, Any]:
+    async def tool_skill_mark(
+        skill_id: SkillId, outcome: Outcome,
+        reason: Annotated[str, Field(description="One sentence on why it failed, shown to the user in the skill's run log. No secrets or personal data. Leave empty on success.", max_length=160)] = "",
+    ) -> dict[str, Any]:
         """After you followed an approved skill, record whether it solved the task. Call it once per skill per task. Be honest: a skill that keeps failing (3 or more times, more often than it worked) stops being offered until the user edits or retires it."""
-        return await run_account(skills.mark, skill_id, outcome)
+        async def mark(account):
+            return await skills.mark(account, skill_id, outcome, reason, await current_chat_id(app, account.uid))
+
+        return await run_account(mark)
 
     @server.tool(meta={"keywords": ["ticket", "bug", "report", "feature", "issue", "support"], "display_label": "Filing a ticket"},
                      annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False))

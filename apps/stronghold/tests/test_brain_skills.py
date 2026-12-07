@@ -188,3 +188,20 @@ async def test_a_skills_folder_that_is_a_link_is_never_followed(skills, brain, t
 
 async def test_a_bad_account_is_refused(skills):
     await refused(skills.list("../x"), 400)
+
+
+async def test_the_run_log_keeps_the_newest_runs_and_survives_an_edit(skills):
+    made = await propose(skills)
+    await skills.set_status(U1, made.id, "active")
+    await skills.mark(U1, made.id, "failure", "chat_1", "  The port\nwas taken. ")
+    for _ in range(25):
+        await skills.mark(U1, made.id, "success")
+    kept = (await skills.list(U1))[0]
+    assert kept.successes == 25 and len(kept.runs) == 20 and {run.outcome for run in kept.runs} == {"success"}
+
+    await skills.mark(U1, made.id, "failure", "chat_2", "The port was taken.")
+    await skills.update(U1, made.id, "Restart it", "When it hangs", "Restart.")
+    edited = (await skills.list(U1))[0]
+    assert (edited.successes, edited.failures) == (0, 0)
+    assert (edited.runs[0].outcome, edited.runs[0].chat_id, edited.runs[0].reason) == ("failure", "chat_2", "The port was taken.")
+    await refused(skills.mark(U1, made.id, "failure", reason="x" * 161), 422)

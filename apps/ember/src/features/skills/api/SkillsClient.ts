@@ -16,7 +16,12 @@ export interface Skill {
   /** It failed often and more often than it worked, so Ember is no longer offered it. Editing resets the counts. */
   failing: boolean;
   pending_update?: SkillUpdate | null;
+  /** The newest runs, newest first. Older servers do not send it. */
+  runs?: SkillRun[];
 }
+
+/** One time an agent followed the skill. */
+export interface SkillRun { at: string; outcome: "success" | "failure"; chat_id: string; reason: string; }
 
 export type SkillText = Pick<Skill, "title" | "when_to_use" | "steps" | "tools">;
 export interface SkillUpdate { id: string; reason: string; text: SkillText; stale: boolean; }
