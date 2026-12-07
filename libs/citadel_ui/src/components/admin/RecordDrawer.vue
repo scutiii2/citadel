@@ -23,11 +23,13 @@ const props = defineProps<{
   fallbackFocus?: () => void;
   /** A record card: a centred modal on wide screens and an 85% bottom sheet on narrow ones, not a side drawer. */
   card?: boolean;
+  /** Open full screen, for content that needs the room. Narrow screens keep the bottom sheet. */
+  startFull?: boolean;
 }>();
 const emit = defineEmits<{ edit: []; close: []; discard: []; save: [] }>();
 const fullscreen = inject(FULLSCREEN_DRAWERS_KEY, false);
 // A card opens small even where side drawers open full screen.
-const startExpanded = () => !props.card && fullscreen;
+const startExpanded = () => !!props.startFull || (!props.card && fullscreen);
 const expanded = ref(startExpanded());
 const confirmation = ref<"save" | "discard" | "close">();
 const editButton = ref<HTMLButtonElement>();
