@@ -15,26 +15,25 @@ import PickerDrawer from "./PickerDrawer.vue";
 
 const groups = [
   { id: "credentials", title: "Passwords & PINs", tools: [
-    { id: "password", label: "Password", description: "Create a random string for a sign-in or account.", icon: "M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4", tone: "warm" },
-    { id: "passphrase", label: "Passphrase", description: "Use a string of words that’s easier to type.", icon: "M4 5h16M4 10h12M4 15h16M4 20h8", tone: "violet" },
-    { id: "pin", label: "PIN", description: "Create a numeric code for a device or keypad.", icon: "M5 6h.01M12 6h.01M19 6h.01M5 12h.01M12 12h.01M19 12h.01M5 18h.01M12 18h.01M19 18h.01", tone: "blue" },
+    { id: "password", label: "Password", description: "A random string for a sign-in or account.", icon: "M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" },
+    { id: "passphrase", label: "Passphrase", description: "Words that are easier to type.", icon: "M4 5h16M4 10h12M4 15h16M4 20h8" },
+    { id: "pin", label: "PIN", description: "A numeric code for a device or keypad.", icon: "M5 6h.01M12 6h.01M19 6h.01M5 12h.01M12 12h.01M19 12h.01M5 18h.01M12 18h.01M19 18h.01" },
   ] },
   { id: "one-time-codes", title: "One-time codes", tools: [
-    { id: "totp-secret", label: "TOTP secret", description: "Create the setup key for an authenticator.", icon: "M12 22s7-3 7-9V5l-7-3-7 3v8c0 6 7 9 7 9zM9 12l2 2 4-4", tone: "blue" },
-    { id: "totp", label: "TOTP code", description: "Get a time-based code from an existing secret.", icon: "M12 7v5l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z", tone: "violet" },
+    { id: "totp-secret", label: "TOTP secret", description: "The setup key for an authenticator.", icon: "M12 22s7-3 7-9V5l-7-3-7 3v8c0 6 7 9 7 9zM9 12l2 2 4-4" },
+    { id: "totp", label: "TOTP code", description: "A time-based code from an existing secret.", icon: "M12 7v5l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z" },
   ] },
   { id: "random", title: "Random tools", tools: [
-    { id: "picker", label: "Picker", description: "Draw random entries from a list, with optional weights.", icon: "M12 3v4m0 10v4M3 12h4m10 0h4M5.6 5.6l2.8 2.8m7.2 7.2 2.8 2.8m0-12.8-2.8 2.8m-7.2 7.2-2.8 2.8", tone: "warm" },
-    { id: "color", label: "Color", description: "Pick a random color from the spectrum wheel.", icon: "M12 3a9 9 0 1 0 9 9c0 1.5-1 2-2 2h-2a2 2 0 0 0-2 2c0 1 1 1.5 1 2.5 0 1.5-1.5 2.5-4 2.5M7 11h.01M10 7h.01M15 7h.01M18 10h.01", tone: "violet" },
+    { id: "picker", label: "Picker", description: "Draw random entries from a list.", icon: "M12 3v4m0 10v4M3 12h4m10 0h4M5.6 5.6l2.8 2.8m7.2 7.2 2.8 2.8m0-12.8-2.8 2.8m-7.2 7.2-2.8 2.8" },
+    { id: "color", label: "Color", description: "A random color from the spectrum wheel.", icon: "M12 3a9 9 0 1 0 9 9c0 1.5-1 2-2 2h-2a2 2 0 0 0-2 2c0 1 1 1.5 1 2.5 0 1.5-1.5 2.5-4 2.5M7 11h.01M10 7h.01M15 7h.01M18 10h.01" },
   ] },
   { id: "documents", title: "Documents", tools: [
-    { id: "ats-resume", label: "ATS resume", description: "Fill a form and render a DOCX or PDF that applicant tracking systems read reliably.", icon: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z", tone: "blue" },
+    { id: "ats-resume", label: "ATS resume", description: "A DOCX or PDF that applicant tracking systems read.", icon: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" },
   ] },
 ] as const;
 type Tool = (typeof groups)[number]["tools"][number];
 type Tab = Exclude<Tool["id"], "picker">;
 type Category = (typeof groups)[number]["id"];
-const categories = groups.map(group => group.id);
 
 interface Result {
   value: string;
@@ -66,10 +65,10 @@ const options = reactive({
 });
 const query = ref("");
 const search = ref<InstanceType<typeof SearchField>>();
-const filtersOpen = ref(false);
-const selectedCategories = ref<Category[]>([...categories]);
-const hasFilters = computed(() => selectedCategories.value.length !== categories.length);
-const shownGroups = computed(() => groups.filter(group => selectedCategories.value.includes(group.id)).map(group => ({
+/** Empty means every category. */
+const selectedCategories = ref<Category[]>([]);
+const hasFilters = computed(() => selectedCategories.value.length > 0);
+const shownGroups = computed(() => groups.filter(group => !hasFilters.value || selectedCategories.value.includes(group.id)).map(group => ({
   title: group.title,
   tools: group.tools.filter(tool => matchesWords(query.value, tool.label, tool.description, group.title)),
 })).filter(group => group.tools.length));
@@ -84,7 +83,7 @@ const summary = computed(() => ({
   totp: `${options.totp.digits} digits · ${options.totp.period}-second period`,
   color: "Hex color",
   picker: "One or more rounds",
-  "ats-resume": "",
+  "ats-resume": "DOCX or PDF",
 }) as Record<Tool["id"], string>);
 const result = ref<Result>();
 const busy = ref(false);
@@ -153,7 +152,7 @@ function toggleCategory(category: Category): void {
 }
 
 function resetCategories(): void {
-  selectedCategories.value = [...categories];
+  selectedCategories.value = [];
 }
 
 function clearSearchAndFilters(): void {
@@ -368,29 +367,24 @@ onBeforeUnmount(() => {
 <template>
   <PageLayout title="Generator" class="generator info-content" wide fill>
     <template #actions>
-      <div class="brain-actions">
-        <PanelHelp title="Generator">Search or filter generators by category. Generated values clear when you close the tool.</PanelHelp>
-        <button type="button" class="admin-icon brain-filter-button" :class="{ 'has-filters': hasFilters }"
-          aria-label="Generator category filters" title="Generator category filters"
-          :aria-expanded="filtersOpen" aria-controls="generator-filters" @click="filtersOpen = !filtersOpen">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10m-7 6h4" /></svg>
-        </button>
-        <SearchField ref="search" v-model="query" class="board-search" label="Search generators" placeholder="Search…" />
-      </div>
+      <PanelHelp title="Generator">Search or filter generators by category. Generated values clear when you close the tool.</PanelHelp>
+      <SearchField ref="search" v-model="query" class="board-search" label="Search generators" placeholder="Search generators…" />
     </template>
     <div class="board">
-      <div v-show="filtersOpen" id="generator-filters" class="brain-filters" role="group" aria-label="Generator categories">
+      <div id="generator-filters" class="brain-filters" role="group" aria-label="Generator categories">
         <button v-for="group in groups" :key="group.id" type="button" class="chip"
           :aria-pressed="selectedCategories.includes(group.id)" @click="toggleCategory(group.id)">{{ group.title }}</button>
-        <button type="button" class="pill-btn ghost" :disabled="!hasFilters" @click="resetCategories">Reset</button>
+        <button type="button" class="filter-reset" :class="{ idle: !hasFilters }" @click="resetCategories">
+          <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>Reset
+        </button>
       </div>
       <div class="board-inner">
         <section v-for="group in shownGroups" :key="group.title" class="tool-group" :aria-label="group.title">
           <h2>{{ group.title }}</h2>
           <ul class="tool-grid">
-            <li v-for="tool in group.tools" :key="tool.id" :data-tone="tool.tone">
+            <li v-for="tool in group.tools" :key="tool.id">
               <SelectableCard :aria-label="'Open ' + tool.label" @click="openTool(tool, $event)">
-                <svg class="line-icon tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="tool.icon" /></svg>
+                <span class="tool-icon" :class="{ dots: tool.id === 'pin' }"><svg viewBox="0 0 24 24" aria-hidden="true"><path :d="tool.icon" /></svg></span>
                 <strong>{{ tool.label }}</strong>
                 <span class="tool-description">{{ tool.description }}</span>
                 <span class="tool-meta">{{ summary[tool.id] }}</span>
@@ -410,10 +404,8 @@ onBeforeUnmount(() => {
 
     <PickerDrawer v-if="selected?.id === 'picker'" @close="closePicker" />
     <AtsResumeDrawer v-if="selected?.id === 'ats-resume'" @close="requestClose" />
-    <RecordDrawer v-else-if="!!selected" :open="true" :title="selected?.label ?? 'Generator'" :note="blocked" @close="requestClose">
-      <p class="drawer-intro">{{ selected?.description }}</p>
-      <section class="output-card" aria-label="Generated value">
-        <h3>{{ tab === 'color' ? 'Spectrum wheel' : 'Generated value' }}</h3>
+    <RecordDrawer v-else-if="!!selected" card :open="true" :title="selected?.label ?? 'Generator'" :note="blocked" @close="requestClose">
+      <section class="output-card" :class="{ empty: !result && tab !== 'color' }" aria-label="Generated value">
         <div v-if="tab === 'color'" class="color-wheel" aria-hidden="true">
           <div ref="colorShade" class="color-shade" :style="{ opacity: 1 - colorBrightness }" />
           <div ref="colorMarker" class="color-marker" :class="{ visible: busy || colorPosition }"
@@ -466,9 +458,8 @@ onBeforeUnmount(() => {
         </div>
       </Transition>
       <form v-if="selected" v-show="tab !== 'color'" :id="formId" class="options-body" @submit.prevent="generate">
-        <h3>Options</h3>
         <template v-if="tab === 'password'">
-          <label class="field">Length: {{ options.password.length }}
+          <label class="field wide"><span>Length <b>{{ options.password.length }}</b></span>
             <RangeSlider v-model="options.password.length" :min="8" :max="128" />
           </label>
           <ToggleSwitch small :checked="options.password.use_upper" @change="options.password.use_upper = checked($event)">Uppercase A-Z</ToggleSwitch>
@@ -478,17 +469,17 @@ onBeforeUnmount(() => {
           <ToggleSwitch small :checked="options.password.exclude_ambiguous" @change="options.password.exclude_ambiguous = checked($event)">Leave out look-alikes (I l 1 O 0 o)</ToggleSwitch>
         </template>
         <template v-else-if="tab === 'passphrase'">
-          <label class="field">Words: {{ options.passphrase.words }}
+          <label class="field wide"><span>Words <b>{{ options.passphrase.words }}</b></span>
             <RangeSlider v-model="options.passphrase.words" :min="3" :max="12" />
           </label>
-          <label class="field">Separator
+          <label class="field wide">Separator
             <input v-model="options.passphrase.separator" type="text" maxlength="3" aria-label="Separator" />
           </label>
           <ToggleSwitch small :checked="options.passphrase.capitalize" @change="options.passphrase.capitalize = checked($event)">Capitalise each word</ToggleSwitch>
           <ToggleSwitch small :checked="options.passphrase.add_number" @change="options.passphrase.add_number = checked($event)">Add a digit</ToggleSwitch>
         </template>
         <template v-else-if="tab === 'pin'">
-          <label class="field">Digits: {{ options.pin.length }}
+          <label class="field wide"><span>Digits <b>{{ options.pin.length }}</b></span>
             <RangeSlider v-model="options.pin.length" :min="4" :max="12" />
           </label>
         </template>
@@ -501,7 +492,7 @@ onBeforeUnmount(() => {
           </label>
         </template>
         <template v-else-if="tab === 'totp'">
-          <label class="field">Secret
+          <label class="field wide">Secret
             <input v-model="options.totp.secret" type="password" autocomplete="off" spellcheck="false" autofocus />
           </label>
           <label class="field">Digits
@@ -541,32 +532,36 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.generator :deep(.page-head) { flex-flow: row nowrap; align-items: center; gap: 12px; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
-.generator :deep(.page-actions) { flex: 1; min-width: 0; }
-.generator :deep(.page-title) { margin-bottom: 0; }
-.board-search { flex: 0 1 280px; }
+.generator :deep(.page-head) { flex-flow: row nowrap; align-items: center; margin-bottom: 16px; padding-bottom: 0; border-bottom: 0; }
+.generator :deep(.page-head-copy) { position: absolute; width: 1px; height: 1px; overflow: clip; clip-path: inset(50%); white-space: nowrap; }
+.generator :deep(.page-actions) { flex: 1; flex-wrap: nowrap; gap: 16px; min-width: 0; }
+.board-search { flex: 1; min-width: 0; min-height: 40px; border-radius: var(--radius-full); }
 .board { flex: 1; min-height: 0; padding: 4px 7px 24px; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; }
 .board-inner { width: 100%; }
+/* Reset keeps its space while idle, so nothing moves when it appears. */
+.filter-reset { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 16px; border: 0; border-radius: var(--radius-full); background: none; color: var(--accent); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.filter-reset svg { width: 16px; height: 16px; }
+.filter-reset.idle { visibility: hidden; }
 
-.tool-group + .tool-group { margin-top: 26px; }
-.tool-group h2 { margin: 0 0 10px; font-size: .92rem; font-weight: 650; }
-.tool-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 224px), 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
-.tool-grid li { min-width: 0; }
-.tool-grid :deep(.selectable-card) { height: 100%; }
-.tool-grid :deep(.card-body) { grid-template-rows: auto auto 1fr auto; gap: 7px; min-height: 144px; height: 100%; }
-[data-tone="warm"], .output-card { --card-background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
-[data-tone="blue"] { --card-background: color-mix(in srgb, var(--context-builtin-tools) 9%, var(--surface)); }
-[data-tone="violet"] { --card-background: color-mix(in srgb, var(--context-agents) 10%, var(--surface)); }
-.tool-icon { width: 21px; height: 21px; margin-bottom: 2px; }
-.tool-description, .drawer-intro { font-size: .86rem; line-height: 1.45; }
-.tool-meta { justify-self: start; margin-top: 5px; padding: 3px 8px; border-radius: var(--radius-full); background: var(--bg); color: var(--text); font-size: .73rem; }
-.drawer-intro { margin: 0 0 12px; color: var(--muted); }
-.output-card { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card-background); }
-.output-card h3, .options-body h3 { margin: 0; font-size: .9rem; }
-.output-value { display: block; overflow-wrap: anywhere; white-space: pre-wrap; font: 500 1.05rem/1.6 var(--mono); }
-.output-value.code { font-size: 1.4rem; letter-spacing: .08em; }
-.result-meta, .storage-note { margin: 0; color: var(--muted); font-size: .82rem; overflow-wrap: anywhere; }
-.strength { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: .8rem; }
+.tool-group + .tool-group { margin-top: 24px; }
+.tool-group h2 { margin: 0 0 8px; color: var(--muted); font-size: 14px; }
+.tool-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 256px), 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.tool-grid li { display: grid; min-width: 0; }
+.tool-grid li > :deep(.selectable-card) { --card-background: var(--bg); display: flex; flex-direction: column; transition: border-color .15s, transform .15s; }
+.tool-grid li > :deep(.selectable-card:hover) { border-color: var(--accent); transform: translateY(-2px); }
+.tool-grid :deep(.card-body) { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 160px; padding: 16px; }
+.tool-icon { display: grid; place-items: center; width: 32px; height: 32px; margin-bottom: 8px; border-radius: var(--radius-md); background: var(--surface); color: var(--accent); }
+.tool-icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tool-icon.dots svg { stroke-width: 3.5; }
+.tool-description { color: var(--muted); font-size: 14px; }
+.tool-meta { margin-top: auto; padding-top: 16px; color: var(--muted); font-size: 12px; }
+
+.output-card { display: grid; justify-items: center; align-content: center; gap: 8px; min-height: 96px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); text-align: center; }
+.output-card.empty { border-style: dashed; background: none; }
+.output-value { display: block; overflow-wrap: anywhere; white-space: pre-wrap; font: 500 24px/1.5 var(--mono); }
+.output-value.code { letter-spacing: .08em; }
+.result-meta, .storage-note { margin: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.strength { display: flex; align-items: center; gap: 8px; width: 100%; color: var(--muted); font-size: 12px; }
 .strength-track { flex: 1; height: 4px; border-radius: var(--radius-full); background: var(--border); overflow: hidden; }
 .strength-track span { display: block; height: 100%; background: var(--accent); }
 .output-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
@@ -576,7 +571,7 @@ onBeforeUnmount(() => {
   position: relative;
   pointer-events: none;
   justify-self: center;
-  width: min(100%, 320px);
+  width: min(100%, 192px);
   aspect-ratio: 1;
   margin: 8px;
   border-radius: var(--radius-full);
@@ -615,21 +610,30 @@ onBeforeUnmount(() => {
   from { opacity: .45; transform: scale(1); }
   to { opacity: 0; transform: scale(1.45); }
 }
-.options-body { display: grid; gap: 10px; margin-top: 20px; }
-.storage-note { margin-top: 12px; }
-.field { display: grid; gap: 7px; font-size: .85rem; }
+.options-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 8px 32px; margin-top: 16px; }
+.storage-note { margin-top: 16px; }
+.field { display: grid; align-content: start; gap: 8px; font-size: 14px; }
+.field.wide { grid-column: 1 / -1; }
 .field input:not([type=range]), .field select { width: 100%; min-width: 0; }
-.options-body :deep(.toggle) { display: flex; flex-direction: row-reverse; justify-content: space-between; gap: 10px; min-height: 34px; }
+.options-body :deep(.toggle) { display: flex; flex-direction: row-reverse; justify-content: space-between; gap: 8px; min-height: 32px; }
 .error { margin: 0; font-size: .85rem; overflow-wrap: anywhere; }
-.generate { min-height: 44px; }
+.generate { min-height: 44px; white-space: nowrap; }
 @media (max-width: 767px) {
   .generator :deep(.page-column) { padding: 12px 12px 32px; }
-  .generator :deep(.page-head) { gap: 6px; }
-  .generator :deep(.page-head-copy) { flex: none; }
+  .generator :deep(.page-head) { margin-bottom: 8px; }
+  .generator :deep(.page-actions) { gap: 4px; }
   .board { padding-inline: 3px; }
-  .board-search { flex: 1 1 280px; }
-  .tool-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 144px), 1fr)); }
+  #generator-filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  #generator-filters > * { flex: none; }
+  .filter-reset { position: sticky; inset-inline-end: 0; background: var(--bg); }
+  .tool-grid { grid-template-columns: 1fr; gap: 8px; }
+  /* One compact row per tool: icon, then name over its line. */
+  .tool-grid :deep(.card-body) { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 16px; min-height: 64px; }
+  .tool-icon { grid-row: span 2; margin: 0; }
+  .tool-meta { display: none; }
+  .options-body { grid-template-columns: 1fr; }
   .field input:not([type=range]), .field select { font-size: max(1em, 16px); }
+  .generate { flex: 1; }
 }
 @media (pointer: coarse), (max-width: 767px) {
   .options-body :deep(.toggle), .field input:not([type=range]), .field select, .output-actions :deep(button) { min-height: 44px; }
