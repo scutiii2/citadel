@@ -1,6 +1,6 @@
 import AuthView from "../features/auth/views/AuthView.vue";
 import { defineAsyncComponent, type Component } from "vue";
-import { createRouter, createWebHistory, type RouteLocationRaw } from "vue-router";
+import { createRouter, createWebHistory, type RouteLocationRaw, type RouteMeta } from "vue-router";
 import RouteSkeleton from "../components/layout/RouteSkeleton.vue";
 import { useAuthStore } from "../stores/auth";
 import ChatView from "../features/chat/views/ChatView.vue";
@@ -27,7 +27,16 @@ declare module "vue-router" {
      * so a mistyped email can be fixed). */
     anyAccount?: boolean;
     capability?: string;
+    /** The page exists in one layout only: the other one has no way to reach it. */
+    layout?: "portrait" | "landscape";
   }
+}
+
+/** The shell's portrait layout (bottom bar, no header) starts under 768px. */
+const PORTRAIT_QUERY = "(max-width: 767px)";
+
+function wrongLayout(meta: RouteMeta): boolean {
+  return meta.layout !== undefined && meta.layout !== (window.matchMedia?.(PORTRAIT_QUERY).matches ? "portrait" : "landscape");
 }
 
 // Pages a logged-in, verified user may land on, in order of preference.
@@ -43,7 +52,8 @@ export const router = createRouter({
     // The same page with one chat open; ChatView keeps the address and the open chat in step.
     { path: "/chat/:id", name: "chat-id", component: ChatView, meta: { permission: "chat.use" } },
     // Lazy: each of these loads its own chunk only when first opened.
-    { path: "/overview", name: "overview", component: lazy(() => import("../features/overview/OverviewView.vue")) },
+    // Landscape only: reached from the header title.
+    { path: "/overview", name: "overview", component: lazy(() => import("../features/overview/OverviewView.vue")), meta: { layout: "landscape" } },
     // The Tools page was merged into Capabilities; old links and bookmarks still work.
     { path: "/tools", redirect: (to) => ({ path: "/capabilities", query: to.query }) },
     {
@@ -124,7 +134,7 @@ export const router = createRouter({
       meta: { permission: "chat.use" },
     },
     // Portrait only: the Profile tab, a page listing every page that is not in the bottom bar.
-    { path: "/more", name: "more", component: lazy(() => import("../features/account/ProfileMenuView.vue")), meta: { anyAccount: true } },
+    { path: "/more", name: "more", component: lazy(() => import("../features/account/ProfileMenuView.vue")), meta: { anyAccount: true, layout: "portrait" } },
     {
       path: "/account",
       name: "account",
@@ -170,6 +180,7 @@ export const router = createRouter({
 router.beforeEach(async (to): Promise<true | RouteLocationRaw> => {
   // Windows app: nothing opens until the saved server has answered. The connect screen is the only way past.
   if (to.meta.connect) return true;
+  if (wrongLayout(to.meta)) return { path: "/" };
   if (isDesktop() && !(await ensureServer())) {
     return { name: "connect", query: to.fullPath === "/" ? {} : { redirect: to.fullPath } };
   }
@@ -208,4 +219,9 @@ router.beforeEach(async (to): Promise<true | RouteLocationRaw> => {
     }
   }
   return true;
+});
+
+// Rotating or resizing can leave an open page in a layout that does not have it.
+window.matchMedia?.(PORTRAIT_QUERY).addEventListener?.("change", () => {
+  if (wrongLayout(router.currentRoute.value.meta)) void router.replace("/");
 });
