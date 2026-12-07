@@ -1,8 +1,7 @@
 import { mount, flushPromises, type VueWrapper } from "@vue/test-utils";
 import { beforeEach, expect, it, vi } from "vitest";
 import { ApiError } from "../../../api/http";
-import LoginView from "./LoginView.vue";
-import RegisterView from "./RegisterView.vue";
+import AuthView from "./AuthView.vue";
 import VerifyEmailView from "./VerifyEmailView.vue";
 const { auth, replace } = vi.hoisted(() => ({
  auth: { account: { email: "a@example.com" }, login: vi.fn(), register: vi.fn(), verifyEmail: vi.fn(), resendVerification: vi.fn() },
@@ -11,11 +10,17 @@ const { auth, replace } = vi.hoisted(() => ({
 vi.mock("../../../stores/auth", () => ({ useAuthStore: () => auth }));
 vi.mock("vue-router", () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({ replace }), RouterLink: { template: "<a><slot /></a>" } }));
 beforeEach(() => vi.resetAllMocks());
-for (const [name, view, action] of [["login", LoginView, "login"], ["registration", RegisterView, "register"], ["verification", VerifyEmailView, "verifyEmail"]] as const) {
+// Registration has two layers: validate the invite and email first, then username and password.
+async function toAccountStep(w: VueWrapper): Promise<void> {
+  await w.get("form").trigger("submit");
+  await flushPromises();
+}
+for (const [name, view, action, props] of [["login", AuthView, "login", { mode: "login" }], ["registration", AuthView, "register", { mode: "register" }], ["verification", VerifyEmailView, "verifyEmail", {}]] as const) {
  it(`guards repeated ${name} submissions and announces pending and failure`, async () => {
   let reject!: (error: Error) => void;
   auth[action].mockImplementation(() => new Promise((_resolve, fail) => { reject = fail; }));
-  const w = mount(view);
+  const w = mount(view, { props });
+  if (name === "registration") await toAccountStep(w);
   await w.get("form").trigger("submit");
   await w.get("form").trigger("submit");
   expect(auth[action]).toHaveBeenCalledOnce();
@@ -32,16 +37,40 @@ for (const [name, view, action] of [["login", LoginView, "login"], ["registratio
   w.unmount();
  });
 }
-it("uses the invited address and opens chat after registration", async () => {
+it("takes the invite and email first, then asks for the password twice while it is hidden", async () => {
   auth.register.mockResolvedValue({ account: { email_verified: true } });
-  const wrapper = mount(RegisterView);
-
-  await wrapper.get("form").trigger("submit");
-  await flushPromises();
-
-  expect(replace).toHaveBeenCalledExactlyOnceWith({ name: "chat" });
+  const wrapper = mount(AuthView, { props: { mode: "register" } });
+  expect(wrapper.get("button.primary").text()).toBe("Next");
   expect(wrapper.get(".subtitle").text()).toBe("Registration needs an invite code sent to your email.");
   expect(wrapper.text()).toContain("Use the email address the invite was sent to.");
+
+  await toAccountStep(wrapper);
+  expect(auth.register).not.toHaveBeenCalled();
+  expect(wrapper.get("button.primary").text()).toBe("Create account");
+
+  const [password, repeat] = wrapper.findAll("input[type=password]");
+  await password!.setValue("long enough pw");
+  await repeat!.setValue("different");
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  expect(wrapper.get('[role="alert"]').text()).toBe("The two passwords do not match.");
+  expect(auth.register).not.toHaveBeenCalled();
+
+  await repeat!.setValue("long enough pw");
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  expect(replace).toHaveBeenCalledExactlyOnceWith({ name: "chat" });
+  wrapper.unmount();
+});
+
+it("sends the user back to the invite layer with the reason when the server refuses the invite", async () => {
+  auth.register.mockRejectedValue(new Error("Invalid or expired invite code"));
+  const wrapper = mount(AuthView, { props: { mode: "register" } });
+  await toAccountStep(wrapper);
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  expect(wrapper.get('[role="alert"]').text()).toBe("Invalid or expired invite code");
+  expect(wrapper.get("button.primary").text()).toBe("Next");
   wrapper.unmount();
 });
 
