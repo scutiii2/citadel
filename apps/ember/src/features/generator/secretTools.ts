@@ -66,4 +66,4 @@ export function strengthOf(tool: SecretTool, value: string, bits: number): Stren
 }
 
 /** A press on a value box counts, unless it lands on a control or on the value itself. */
-export const isBoxPress = (event: Event): boolean => !(event.target as Element).closest("button, [data-testid=generated-value]");
+export const isBoxPress = (event: Event): boolean => !(event.target as Element).closest("button, [data-value]");

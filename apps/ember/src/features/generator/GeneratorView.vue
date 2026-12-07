@@ -180,7 +180,7 @@ function generateFromBox(): void {
 }
 
 function pressColorBox(event: Event): void {
-  if (result.value && !busy.value && isBoxPress(event)) generateFromBox();
+  if (!busy.value && isBoxPress(event)) generateFromBox();
 }
 
 function toggleReveal(): void {
@@ -447,7 +447,7 @@ onBeforeUnmount(() => {
       </div>
       <div v-else-if="tab === 'color'" class="gen-wrap">
         <div class="gen">
-          <section class="gen-hero gen-side" :class="{ pressable: result && !busy }" aria-label="Generated value" @click="pressColorBox">
+          <section class="gen-hero gen-side" :class="{ pressable: !busy }" aria-label="Generated value" @click="pressColorBox">
             <div class="color-wheel" :class="{ idle: !result && !busy && !skipAnimation }" aria-hidden="true">
               <div ref="colorShade" class="color-shade" :style="{ opacity: 1 - colorBrightness }" />
               <div ref="colorMarker" class="color-marker" :class="{ visible: busy || colorPosition }" :style="{ transform: colorPosition || undefined }"><span /></div>
@@ -456,7 +456,7 @@ onBeforeUnmount(() => {
             <div class="gen-side-text">
               <div class="gen-hex">
                 <span class="gen-chip" :class="{ none: !result }" :style="result ? { backgroundColor: result.value } : undefined" aria-hidden="true" />
-                <code class="gen-value" data-testid="generated-value">{{ result?.value ?? "#------" }}</code>
+                <code class="gen-value" data-testid="generated-value" :data-value="result?.value">{{ result?.value ?? "#------" }}</code>
               </div>
               <div v-if="result" class="gen-actions"><CopyButton :key="result.value" :text="result.value" label="Copy hex color" /></div>
               <button v-else type="button" class="gen-start" :disabled="busy" @click="generateFromBox">Press here to generate.</button>
