@@ -16,6 +16,8 @@ RUN corepack enable && pnpm install --frozen-lockfile --filter "./apps/${APP}...
 COPY libs/citadel_ui libs/citadel_ui
 COPY apps/${APP} apps/${APP}
 WORKDIR /src/apps/${APP}
+# Without this, `pnpm run` sees only one app installed and downloads the whole workspace before building.
+ENV pnpm_config_verify_deps_before_run=false
 RUN pnpm run build
 
 FROM nginx:1.27-alpine
