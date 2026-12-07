@@ -5,6 +5,13 @@ import { MAX, emptyJob, emptyProject, emptySchool, type ResumeData } from "./res
 
 const resume = defineModel<ResumeData>({ required: true });
 
+/** The list fields hold one entry per line. A blank line stays while typing and is dropped when sent. */
+const lines = (event: Event): string[] => {
+  const text = (event.target as HTMLTextAreaElement).value;
+  return text ? text.split("\n") : [];
+};
+const filled = (list: string[]): number => list.filter(item => item.trim()).length;
+
 function move<T>(list: T[], index: number, step: -1 | 1): void {
   const target = index + step;
   if (target < 0 || target >= list.length) return;
@@ -31,8 +38,8 @@ function move<T>(list: T[], index: number, step: -1 | 1): void {
       <label class="r-field">Location
         <input v-model="resume.location" type="text" :maxlength="MAX.contact" />
       </label>
-      <label class="r-field">Links, one per line ({{ resume.links.length }}/{{ MAX.links }})
-        <textarea v-model="resume.links" rows="2" :maxlength="MAX.links * (MAX.link + 1)" placeholder="linkedin.com/in/you" spellcheck="false"></textarea>
+      <label class="r-field">Links, one per line ({{ filled(resume.links) }}/{{ MAX.links }})
+        <textarea :value="resume.links.join('\n')" @input="resume.links = lines($event)" rows="2" :maxlength="MAX.links * (MAX.link + 1)" placeholder="linkedin.com/in/you" spellcheck="false"></textarea>
       </label>
       <label class="r-field">Summary
         <textarea v-model="resume.summary" rows="3" :maxlength="MAX.summary"></textarea>
@@ -75,8 +82,8 @@ function move<T>(list: T[], index: number, step: -1 | 1): void {
             <input v-model="job.end" type="text" :maxlength="MAX.date" placeholder="Present" />
           </label>
         </div>
-        <label class="r-field">Achievements, one per line ({{ job.bullets.length }}/{{ MAX.bullets }})
-          <textarea v-model="job.bullets" rows="3" :maxlength="MAX.bullets * (MAX.bullet + 1)"></textarea>
+        <label class="r-field">Achievements, one per line ({{ filled(job.bullets) }}/{{ MAX.bullets }})
+          <textarea :value="job.bullets.join('\n')" @input="job.bullets = lines($event)" rows="3" :maxlength="MAX.bullets * (MAX.bullet + 1)"></textarea>
         </label>
       </div>
       <button type="button" class="pill-btn add-entry" :disabled="resume.experience.length >= MAX.experience" @click="resume.experience.push(emptyJob())">Add experience</button>
@@ -124,16 +131,16 @@ function move<T>(list: T[], index: number, step: -1 | 1): void {
     </fieldset>
 
     <fieldset class="resume-section">
-      <legend>Skills <span class="r-count">{{ resume.skills.length }}/{{ MAX.skills }}</span></legend>
+      <legend>Skills <span class="r-count">{{ filled(resume.skills) }}/{{ MAX.skills }}</span></legend>
       <label class="r-field">One per line, up to {{ MAX.skills }}
-        <textarea v-model="resume.skills" rows="3" :maxlength="MAX.skills * (MAX.skill + 1)" placeholder="Python&#10;SQL"></textarea>
+        <textarea :value="resume.skills.join('\n')" @input="resume.skills = lines($event)" rows="3" :maxlength="MAX.skills * (MAX.skill + 1)" placeholder="Python&#10;SQL"></textarea>
       </label>
     </fieldset>
 
     <fieldset class="resume-section">
-      <legend>Certifications <span class="r-count">{{ resume.certifications.length }}/{{ MAX.certifications }}</span></legend>
+      <legend>Certifications <span class="r-count">{{ filled(resume.certifications) }}/{{ MAX.certifications }}</span></legend>
       <label class="r-field">One per line, up to {{ MAX.certifications }}
-        <textarea v-model="resume.certifications" rows="2" :maxlength="MAX.certifications * (MAX.certification + 1)"></textarea>
+        <textarea :value="resume.certifications.join('\n')" @input="resume.certifications = lines($event)" rows="2" :maxlength="MAX.certifications * (MAX.certification + 1)"></textarea>
       </label>
     </fieldset>
 
@@ -160,8 +167,8 @@ function move<T>(list: T[], index: number, step: -1 | 1): void {
         <label class="r-field">Description
           <input v-model="project.description" type="text" :maxlength="MAX.bullet" />
         </label>
-        <label class="r-field">Highlights, one per line ({{ project.bullets.length }}/{{ MAX.bullets }})
-          <textarea v-model="project.bullets" rows="2" :maxlength="MAX.bullets * (MAX.bullet + 1)"></textarea>
+        <label class="r-field">Highlights, one per line ({{ filled(project.bullets) }}/{{ MAX.bullets }})
+          <textarea :value="project.bullets.join('\n')" @input="project.bullets = lines($event)" rows="2" :maxlength="MAX.bullets * (MAX.bullet + 1)"></textarea>
         </label>
       </div>
       <button type="button" class="pill-btn add-entry" :disabled="resume.projects.length >= MAX.projects" @click="resume.projects.push(emptyProject())">Add project</button>
