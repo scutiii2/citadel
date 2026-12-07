@@ -426,6 +426,9 @@ describe("GeneratorView", () => {
       await flushPromises();
       expect(w.text()).toContain("ATS resume");
       expect(w.find('input[autocomplete="name"]').exists()).toBe(true);
+      expect(w.get(".ats-details details").attributes()).toHaveProperty("open");
+      expect(w.get(".ats-import").attributes()).not.toHaveProperty("open");
+      expect(w.find(".ats-output").exists()).toBe(false);
       expect(mocks.runTool).not.toHaveBeenCalled();
     });
 
@@ -434,6 +437,7 @@ describe("GeneratorView", () => {
       const w = await show("");
       await w.get('button[aria-label="Open ATS resume"]').trigger("click");
       await flushPromises();
+      w.get<HTMLDetailsElement>(".ats-details details").element.open = false;
       const input = w.get('input[aria-label="Resume file"]');
       Object.defineProperty(input.element, "files", { value: [new File(["Maria"], "cv.txt")] });
       await input.trigger("change");
@@ -441,6 +445,7 @@ describe("GeneratorView", () => {
       await flushPromises();
       expect(mocks.apiRequest).toHaveBeenCalledWith("POST", "/api/jobs/resume/structure", expect.objectContaining({ filename: "cv.txt", data: expect.any(String) }));
       expect((w.get('input[autocomplete="name"]').element as HTMLInputElement).value).toBe("Maria Santos");
+      expect(w.get(".ats-details details").attributes()).toHaveProperty("open");
     });
 
     it("sends the formats the user ticks and keeps one on", async () => {
@@ -478,6 +483,8 @@ describe("GeneratorView", () => {
       expect(w.find("a.file").attributes("href")).toBe("/api/server/download?path=abc"); // a real Armory marker, not "unavailable"
       expect(w.text()).toContain("Your resume is ready");
       expect(w.find("pre.ats-plain").text()).toContain("Maria Santos");
+      await w.get('input[type="email"]').setValue("updated@example.com");
+      expect(w.find(".ats-output").exists()).toBe(false);
     });
   });
 });
