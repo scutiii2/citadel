@@ -1,0 +1,33 @@
+/* The one checkbox look: an outlined box with a tick in the same colour. A page changes only
+   --check-color. Switches (role="switch") draw themselves. */
+input[type="checkbox"]:not([role="switch"]) {
+  appearance: none;
+  display: inline-grid;
+  flex: none;
+  place-content: center;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--muted);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+input[type="checkbox"]:not([role="switch"])::after {
+  content: "";
+  width: 4px;
+  height: 8px;
+  margin-top: -2px;
+  border: solid var(--check-color, var(--accent));
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg) scale(0);
+  transition: transform 0.15s;
+}
+input[type="checkbox"]:not([role="switch"]):hover:not(:disabled) { border-color: var(--text); }
+input[type="checkbox"]:not([role="switch"]):checked { border-color: var(--check-color, var(--accent)); }
+input[type="checkbox"]:not([role="switch"]):checked::after { transform: rotate(45deg) scale(1); }
+input[type="checkbox"]:not([role="switch"]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input[type="checkbox"]:not([role="switch"]):disabled { cursor: default; opacity: 0.4; }

@@ -52,6 +52,13 @@ class SkillUpdateOut(BaseModel):
     stale: bool
 
 
+class SkillRunOut(BaseModel):
+    at: str
+    outcome: Literal["success", "failure"]
+    chat_id: str
+    reason: str
+
+
 class SkillOut(BaseModel):
     id: int
     title: str
@@ -66,6 +73,7 @@ class SkillOut(BaseModel):
     failing: bool = False
     shared_from: str = ""
     pending_update: SkillUpdateOut | None = None
+    runs: list[SkillRunOut] = []
 
 
 class StatusBody(BaseModel):

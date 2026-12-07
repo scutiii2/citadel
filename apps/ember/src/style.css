@@ -1,4 +1,5 @@
 @import "@citadel/ui/pageLayout.css";
+@import "@citadel/ui/checkbox.css";
 
 /* ember_web theme: tokens first, then a full-height app shell. Each token is
    light-dark(light, dark), resolved by the page's `color-scheme`: "light dark"

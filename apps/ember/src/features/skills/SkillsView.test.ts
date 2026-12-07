@@ -42,8 +42,8 @@ async function setup(skills: Skill[]) {
 const button = (text: string) => wrapper.findAll("button").find(b => b.text() === text)!;
 const card = (title: string) => wrapper.get(`button[aria-label="Open ${title}"]`);
 const editor = () => wrapper.get('form[aria-label="Skill editor"]');
-const filter = () => wrapper.get('button[aria-label="Skill filters"]');
-const state = (label: string) => wrapper.get("#skill-filters").findAll("button").find(b => b.text().startsWith(label + " ("))!;
+
+const state = (label: string) => wrapper.get("#skill-filters").findAll("button").find(b => b.text() === label)!;
 const field = (label: string) => {
   const caption = editor().findAll("label").find(item => item.text().startsWith(label))!;
   const id = caption.attributes("for");
@@ -73,11 +73,8 @@ describe("SkillsView", () => {
     expect(wrapper.get('section[aria-label="Waiting for approval"]').text()).toContain("Skill 1");
     expect(wrapper.get('section[aria-label="Active"]').text()).toContain("2 worked");
     expect(wrapper.get('section[aria-label="Retired"]').text()).toContain("Skill 3");
-    expect(filter().attributes("aria-expanded")).toBe("false");
 
-    await filter().trigger("click");
-    await state("Waiting for approval").trigger("click");
-    await state("Active").trigger("click");
+    await state("Retired").trigger("click");
     expect(wrapper.get('section[aria-label="Retired"]').text()).toContain("Skill 3");
     expect(wrapper.findAll("article")).toHaveLength(1);
     await button("Reset").trigger("click");
@@ -131,8 +128,7 @@ describe("SkillsView", () => {
     await setup([skill(1, "active")]);
     client.remove.mockRejectedValueOnce(new Error("Skill storage is unavailable")).mockResolvedValueOnce(undefined);
     await card("Skill 1").trigger("click");
-    await wrapper.get(".manage summary").trigger("click");
-    await wrapper.get('button[aria-label="Delete skill Skill 1"]').trigger("click");
+    await wrapper.get('.drawer-footer button[aria-label="Delete"]').trigger("click");
     const confirm = () => wrapper.get('dialog[aria-label="Delete this skill?"]');
     expect(client.remove).not.toHaveBeenCalled();
     await confirm().get("button.confirm").trigger("click");

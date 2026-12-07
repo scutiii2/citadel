@@ -41,7 +41,7 @@ describe("FileList", () => {
     expect(rowsOf(w)[0]!.text()).toContain("Tea notes");
     expect(rowsOf(w)[0]!.text()).toContain("food");
     expect(rowsOf(w)[0]!.text()).toContain("tea");
-    expect(rowsOf(w)[1]!.text()).toContain("Agent file");
+    expect(rowsOf(w)[1]!.find('[aria-label="Written by an agent"]').exists()).toBe(true);
   });
 
   it("marks shared, edited and agent-editable files", () => {

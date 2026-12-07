@@ -4,7 +4,7 @@ import { onBeforeUnmount, onMounted, ref, watchPostEffect } from "vue";
 // A neutral button group with an accent highlight that slides between choices.
 // Measure the selected button so labels can have different widths.
 const props = defineProps<{
-  options: readonly { value: T; label: string; disabled?: boolean }[];
+  options: readonly { value: T; label: string; disabled?: boolean; count?: number }[];
   ariaLabel?: string;
   mode?: "tabs";
   idPrefix?: string;
@@ -83,7 +83,7 @@ onBeforeUnmount(() => observer?.disconnect());
       :disabled="o.disabled"
       @click="model = o.value"
     >
-      {{ o.label }}
+      {{ o.label }}<span v-if="o.count !== undefined" class="count">{{ o.count }}</span>
     </button>
     </div>
   </div>
@@ -128,6 +128,7 @@ button.segment {
   background: transparent;
   transition: color 0.18s ease;
 }
+.count { display: inline-block; min-width: 24px; margin-inline-start: 8px; padding: 0 4px; border-radius: var(--radius-full); background: var(--bg); color: var(--muted); font-size: 12px; font-weight: 400; text-align: center; }
 button.segment.active {
   color: var(--accent);
   font-weight: 600;

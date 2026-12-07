@@ -245,7 +245,7 @@ summary::-webkit-details-marker { display: none; }
 .note-item input[type="text"] { flex: 1; min-width: 0; padding: 6px; border: 1px solid transparent; border-radius: var(--radius-sm); font-size: max(1em, 16px); }
 .note-item input[type="text"]:hover { border-color: var(--border); }
 .item-check { display: grid; flex: none; place-items: center; cursor: pointer; }
-.item-check input { margin: 0; accent-color: var(--accent); }
+.item-check input { margin: 0; accent-color: var(--accent); } /* accent-color tints the radios */
 .hint { margin: 0; font-size: .85em; }
 @media (pointer: coarse), (max-width: 767px) {
   .format-tools button, .note-item button, .item-check { min-width: 44px; min-height: 44px; }

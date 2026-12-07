@@ -117,7 +117,7 @@ function decline(): void {
 </script>
 
 <template>
-  <RecordDrawer :open="open" class="proposal-review" title="Suggestions from your agents" @close="close">
+  <RecordDrawer card :open="open" class="proposal-review" title="Suggestions from your agents" @close="close">
     <div v-if="open" class="suggestions">
       <template v-if="!chosen">
         <StateMessage v-if="store.status === 'idle' || store.status === 'loading'" kind="loading">Loading …</StateMessage>

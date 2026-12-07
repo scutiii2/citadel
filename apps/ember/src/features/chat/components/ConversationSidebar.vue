@@ -863,56 +863,10 @@ mark {
 .sections :deep(.row.ticked::before) {
   content: none;
 }
-/* Drawn here rather than by the browser: a soft rounded box that fills and shows a tick. */
+/* The shared checkbox, ticking in the delete colour: a tick here marks a chat for deletion. */
 .select-bar .all input,
 .sections :deep(.row input[type="checkbox"]) {
-  appearance: none;
-  display: grid;
-  place-content: center;
-  flex: none;
-  box-sizing: border-box;
-  width: 20px;
-  height: 20px;
-  margin: 0;
-  border: 2px solid color-mix(in srgb, var(--muted) 60%, transparent);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
-}
-.select-bar .all input::after,
-.sections :deep(.row input[type="checkbox"]::after) {
-  content: "";
-  width: 4px;
-  height: 8px;
-  margin-top: -2px;
-  border: solid #fff;
-  border-width: 0 2px 2px 0;
-  transform: rotate(45deg) scale(0);
-  transition: transform 0.15s;
-}
-.select-bar .all input:hover:not(:disabled),
-.sections :deep(.row input[type="checkbox"]:hover:not(:disabled)) {
-  border-color: var(--muted);
-}
-.select-bar .all input:checked,
-.sections :deep(.row input[type="checkbox"]:checked) {
-  border-color: var(--delete-red);
-  background: var(--delete-red);
-}
-.select-bar .all input:checked::after,
-.sections :deep(.row input[type="checkbox"]:checked::after) {
-  transform: rotate(45deg) scale(1);
-}
-.select-bar .all input:focus-visible,
-.sections :deep(.row input[type="checkbox"]:focus-visible) {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.select-bar .all input:disabled,
-.sections :deep(.row input[type="checkbox"]:disabled) {
-  cursor: default;
-  opacity: 0.4;
+  --check-color: var(--delete-red);
 }
 @media (max-width: 767px), (pointer: coarse) {
   .new-chat, .new-folder, .row, .search input { min-height: 44px; }

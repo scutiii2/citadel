@@ -21,10 +21,14 @@ const props = defineProps<{
   note?: string;
   saveLabel?: string;
   fallbackFocus?: () => void;
+  /** A record card: a centred modal on wide screens and an 85% bottom sheet on narrow ones, not a side drawer. */
+  card?: boolean;
 }>();
 const emit = defineEmits<{ edit: []; close: []; discard: []; save: [] }>();
 const fullscreen = inject(FULLSCREEN_DRAWERS_KEY, false);
-const expanded = ref(fullscreen);
+// A card opens small even where side drawers open full screen.
+const startExpanded = () => !props.card && fullscreen;
+const expanded = ref(startExpanded());
 const confirmation = ref<"save" | "discard" | "close">();
 const editButton = ref<HTMLButtonElement>();
 const body = ref<HTMLElement>();
@@ -33,9 +37,10 @@ let opener: HTMLElement | undefined;
 watch(() => props.open, async (open) => {
   if (open) {
     opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+    // Reset on the way in, so a full-screen card keeps its size while it fades out.
+    expanded.value = startExpanded();
     return;
   }
-  expanded.value = fullscreen;
   confirmation.value = undefined;
   // Both the record and its confirmation can close in the same Vue update.
   await nextTick();
@@ -79,14 +84,14 @@ defineExpose({ requestSave, requestCancel: () => requestClose(false) });
 </script>
 
 <template>
-  <BaseModal :open="open" :title="title" side class="record-drawer"
-    :class="{ expanded, fullscreen, 'can-edit': editable, 'has-help': $slots.help }" @close="requestClose(true)">
+  <BaseModal :open="open" :title="title" :side="!card" class="record-drawer"
+    :class="{ expanded, fullscreen: fullscreen && !card, 'record-card': card, 'can-edit': editable, 'has-help': $slots.help }" @close="requestClose(true)">
     <div class="drawer-tools">
       <slot name="help" />
       <button v-if="editable && !editing" ref="editButton" type="button" class="admin-icon" aria-label="Edit" title="Edit" data-test="edit" @click="emit('edit')">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5 5 5m-15 9 1-5L16 3l5 5L10 19l-6 1z" /></svg>
       </button>
-      <button type="button" class="admin-icon" aria-label="Expand drawer" :aria-pressed="expanded" @click="expanded = !expanded">
+      <button type="button" class="admin-icon expand" :aria-label="card ? 'Full screen' : 'Expand drawer'" :aria-pressed="expanded" @click="expanded = !expanded">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="expanded ? 'M8 3v5H3m13-5v5h5M3 16h5v5m13-5h-5v5' : 'M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5'" /></svg>
       </button>
     </div>
@@ -124,5 +129,39 @@ dialog.record-drawer.expanded.fullscreen:modal { width: 100vw; max-width: 100vw;
   .record-drawer > :deep(header) { padding-inline: 16px 8px; }
   .drawer-tools { inset-inline-end: 52px; }
   .drawer-body, .drawer-footer { padding-inline: 16px; }
+}
+
+/* The record card. Layout and position never depend on [open]: both are still needed while it animates out. */
+dialog.record-drawer.record-card.record-card {
+  position: fixed; inset: 0; margin: auto; flex-direction: column;
+  width: min(640px, calc(100vw - 64px)); max-width: none; height: min(512px, calc(100dvh - 64px)); max-height: calc(100dvh - 64px);
+  padding: 0; overflow: hidden; scrollbar-gutter: auto; background: var(--bg);
+  opacity: 0; transform: scale(.96);
+  transition: opacity .2s, transform .3s cubic-bezier(.2,.8,.2,1), width .3s cubic-bezier(.2,.8,.2,1), height .3s cubic-bezier(.2,.8,.2,1), overlay .3s allow-discrete, display .3s allow-discrete;
+}
+dialog.record-drawer.record-card.record-card[open] { display: flex; opacity: 1; transform: none; }
+dialog.record-drawer.record-card.record-card.expanded { width: calc(100vw - 64px); height: calc(100dvh - 64px); }
+dialog.record-drawer.record-card::backdrop { opacity: 0; transition: opacity .3s, overlay .3s allow-discrete, display .3s allow-discrete; }
+dialog.record-drawer.record-card[open]::backdrop { opacity: 1; }
+@starting-style {
+  dialog.record-drawer.record-card.record-card[open] { opacity: 0; transform: scale(.96); }
+  dialog.record-drawer.record-card[open]::backdrop { opacity: 0; }
+}
+.record-card .drawer-body { padding-top: 8px; }
+/* Delete sits apart on the left, quiet beside the filled primary button, in a softer red than --danger. */
+.record-card .drawer-footer :deep(button.delete-button) {
+  --soft-delete: light-dark(#a8443f, #e08a85);
+  height: 44px; margin-inline-end: auto; border-color: color-mix(in srgb, var(--soft-delete) 45%, transparent); color: var(--soft-delete);
+}
+.record-card .drawer-footer :deep(button.delete-button:hover:not(:disabled)) { border-color: var(--soft-delete); background: color-mix(in srgb, var(--soft-delete) 12%, transparent); }
+.record-card .drawer-footer :deep(button.delete-button .bin) { top: 13px; }
+@media (max-width: 767px) {
+  dialog.record-drawer.record-card.record-card, dialog.record-drawer.record-card.record-card.expanded {
+    inset: auto 0 0; margin: 0; width: 100%; height: 85dvh; max-height: 85dvh; border-radius: var(--radius-xl) var(--radius-xl) 0 0; border-width: 1px 0 0; opacity: 1; transform: translateY(100%);
+  }
+  dialog.record-drawer.record-card.record-card[open] { transform: none; }
+  @starting-style { dialog.record-drawer.record-card.record-card[open] { transform: translateY(100%); } }
+  .record-card > :deep(header)::before { content: ""; position: absolute; top: 8px; left: 50%; width: 32px; height: 4px; margin-left: -16px; border-radius: var(--radius-full); background: var(--border); }
+  .record-card .expand { display: none; }
 }
 </style>
