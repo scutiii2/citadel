@@ -14,8 +14,8 @@ const randomGlyph = (alphabet: string): string => alphabet[Math.floor(Math.rando
 
 /**
  * The moving characters of a value panel: they flicker while it waits for its
- * first value, then a new value decodes left to right. The glyphs are random,
- * never taken from the secret.
+ * first value, spin from the press until the reply, then decode left to right.
+ * The glyphs are random, never taken from the secret.
  */
 export function useDecodeText(tool: Ref<SecretTool | undefined>, waiting: Ref<boolean>, skip: Ref<boolean>) {
   const idle = ref<string[]>([]);
@@ -28,6 +28,23 @@ export function useDecodeText(tool: Ref<SecretTool | undefined>, waiting: Ref<bo
     clearInterval(timer);
     decoding.value = [];
     sealed.value = false;
+  }
+
+  /** Shows `chars` with the first `locked` settled and the rest still changing. */
+  function show(alphabet: string, chars: string[], locked: number): void {
+    decoding.value = chars.map((char, at) => at < locked || char === " "
+      ? { char, done: true }
+      : { char: randomGlyph(alphabet), done: false });
+  }
+
+  /** Runs from the press until `decode` or `stop`, so the press is answered at once. */
+  function spin(which: SecretTool, shape: string): void {
+    stop();
+    const alphabet = alphabetFor(which);
+    const chars = [...shape];
+    const tick = (): void => show(alphabet, chars, 0);
+    tick();
+    timer = setInterval(tick, DECODE_TICK_MS);
   }
 
   /** `target` is the text the panel shows at rest, so spaces keep their places. */
@@ -43,9 +60,7 @@ export function useDecodeText(tool: Ref<SecretTool | undefined>, waiting: Ref<bo
         sealed.value = true;
         return;
       }
-      decoding.value = chars.map((char, at) => at < locked || char === " "
-        ? { char, done: true }
-        : { char: randomGlyph(alphabet), done: false });
+      show(alphabet, chars, locked);
     };
     tick();
     timer = setInterval(tick, DECODE_TICK_MS);
@@ -64,5 +79,5 @@ export function useDecodeText(tool: Ref<SecretTool | undefined>, waiting: Ref<bo
 
   onScopeDispose(stop);
 
-  return { idle, decoding, sealed, decode, stop };
+  return { idle, decoding, sealed, spin, decode, stop };
 }

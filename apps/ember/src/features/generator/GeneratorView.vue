@@ -94,7 +94,7 @@ const colorCopyStatus = ref("");
 const celebratedColor = ref("");
 const skipAnimation = ref(readStored(SKIP_ANIMATION_KEY) === "true");
 const secretTool = computed(() => (isSecretTool(tab.value) ? tab.value : undefined));
-const { idle, decoding, sealed, decode, stop: stopDecoding } = useDecodeText(secretTool, computed(() => !result.value), skipAnimation);
+const { idle, decoding, sealed, spin, decode, stop: stopDecoding } = useDecodeText(secretTool, computed(() => !result.value), skipAnimation);
 const generateButton = useTemplateRef<HTMLButtonElement>("generateButton");
 let celebrationTimer: ReturnType<typeof setTimeout> | undefined;
 let colorAnimations: Animation[] = [];
@@ -170,7 +170,12 @@ function generate(): void {
     colorCopyStatus.value = "";
   }
   stopDecoding();
-  void run(tab.value, argsFor(tab.value), true);
+  const which = tab.value;
+  if (!skipAnimation.value && isSecretTool(which)) {
+    // The last value gives the shape; the first press uses the idle length.
+    spin(which, result.value ? shownValue(which, result.value.value, false) : "•".repeat(idle.value.length));
+  }
+  void run(which, argsFor(which), true);
 }
 
 /** The empty box leaves once a value exists, so focus moves to the footer button first. */
@@ -335,6 +340,7 @@ async function run(which: Tab, args: Record<string, unknown>, animate = false): 
   } catch (err) {
     if (mine === sequence) error.value = errorMessage(err);
   } finally {
+    if (mine === sequence && error.value) stopDecoding();
     if (mine === sequence && colorAnimations.length) {
       await settleColor(colorPosition.value || wheelPosition(0, 0), colorBrightness.value);
     }

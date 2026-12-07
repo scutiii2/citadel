@@ -206,6 +206,15 @@ describe("GeneratorView", () => {
     expect(mocks.runTool).toHaveBeenCalledTimes(2);
   });
 
+  it("starts the animation on the press, before the server answers", async () => {
+    localStorage.clear();
+    const w = await show();
+    mocks.runTool.mockReturnValueOnce(new Promise(() => {}));
+    await w.get(".gen-hero").trigger("click");
+    expect(w.findAll(".gen-value .spin").length).toBeGreaterThan(0);
+    w.unmount();
+  });
+
   it("generates from a press on the empty box and decodes without showing the secret", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "performance"] });
     localStorage.clear();
