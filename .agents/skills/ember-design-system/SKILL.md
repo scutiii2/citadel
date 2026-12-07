@@ -101,6 +101,15 @@ A nested corner is `calc(outer - padding)`. An element flush to an edge is squar
 
 `color-scheme: light dark` on `:root` follows the system. A user override sets `document.documentElement.style.colorScheme` to `light` or `dark`; "system" restores `light dark`. The toggle cycles system, light, dark and persists the choice per browser. Because every token is `light-dark()`, no per-theme stylesheet exists. Apply the saved theme before the app mounts to avoid a flash. See `apps/ember/src/composables/useTheme.ts`.
 
+## Known conflicts (open until the ground-up redesign)
+
+The whole app is to be redesigned from the ground up. Until then these old rules and the newer rulings disagree; the newer ruling wins on auth pages and new work, and nothing below is migrated yet:
+- **Type size:** old body is `15px/1.55` with an `em` scale (0.9, 0.85, 0.8, 0.75). New: 16px base, powers of 2, 12px for special cases only. Auth pages use the new one.
+- **Spacing:** old card padding `12px 14px` and ad hoc gaps; new: powers of 2 only (4, 8, 16, 32).
+- **Logo:** the sidebar, header and chat mark now use the auth title mark (`components/emberMark.ts`), static, no flicker; the old animated flame is gone.
+- **Motion durations:** old 0.15s/0.18s; auth uses 0.25-0.4s folds and fades. Unify in the redesign.
+- **Button hit area and radius:** old pills/rounded rules stay; auth card uses `--radius-xl` and a pill primary, consistent, but its inputs use 8px/16px padding rather than the 44px touch height.
+
 ## Review checklist
 
 - [ ] No hex colour or literal radius outside `tokens.css`
