@@ -16,7 +16,7 @@ Use the target app's `style.css` and shared components as the token and implemen
 3. Build from the patterns in [components.md](components.md): copy the CSS, keep the tokens.
 4. Check against the rules and checklist below.
 
-In existing Citadel apps, reuse the target app's tokens and components.
+Inside Citadel, do not copy: reuse the tokens and components of `libs/citadel_ui` (`@citadel/ui`). The steps above are for a project outside Citadel.
 
 ## Foundations
 
@@ -51,7 +51,7 @@ A nested corner is `calc(outer - padding)`. An element flush to an edge is squar
 
 **Surfaces** - cards: `1px solid --border`, `--radius-lg`, `--surface`, `12px 14px` padding. Raised tiles use a soft shadow (`0 2px 10px rgba(0,0,0,.14)`, lifting 2px on hover). No heavy shadows elsewhere; modals use a `rgb(0 0 0 / 45%)` backdrop.
 
-**Motion** - 0.15s ease for hover and state, 0.18s for sliding thumbs; animations always play, so never add a reduced-motion setting or `prefers-reduced-motion` media query. Animation follows state; it never delays or replaces the action.
+**Motion** - 0.15s ease for hover and state, 0.18s for sliding thumbs; animations always play: never add a reduced-motion setting or `prefers-reduced-motion` query, in any pattern here (workspace `AGENTS.md`). Animation follows state; it never delays or replaces the action.
 
 **Focus** (ruling) - one ring everywhere, the same as the button ring: `outline: 2px solid var(--accent); outline-offset: 2px`, drawn by `:focus-visible`, distinct from the border and never clipped. A text field shows the ring, not an accent border (do not change `border-color` on focus). Never `outline: none` without a replacement.
 - **One ring per control.** A box that holds an input (search box, composer, permission search, any field with an icon or a button inside) draws the ring on the box with `:focus-within` and sets `outline: none` on the inner input. Never a ring on the box and a second on the input, and never a ring plus an accent border.
@@ -60,7 +60,7 @@ A nested corner is `calc(outer - padding)`. An element flush to an edge is squar
 
 ## Interaction rules
 
-- **Controls:** primary action = accent-filled pill (`--radius-full`, weight 600, `--accent-contrast` text). Secondary = outlined pill. Shape and weight rules follow below. Inputs = `--radius-md`, `--border`, `--bg` fill, accent border on focus. On/off = `ToggleSwitch` pill (real checkbox, `role="switch"`), never a bare checkbox. A handful of exclusive choices = segmented pill (accent track, white sliding thumb). Both in [components.md](components.md).
+- **Controls:** primary action = accent-filled pill (`--radius-full`, weight 600, `--accent-contrast` text). Secondary = outlined pill. Shape and weight rules follow below. Inputs = `--radius-md`, `--border`, `--bg` fill, focus ring per the Focus ruling. On/off = `ToggleSwitch` pill (real checkbox, `role="switch"`), never a bare checkbox. A handful of exclusive choices = segmented pill (accent track, white sliding thumb). Both in [components.md](components.md).
 - **Button shape** (ruling): shape follows what is inside, not the page.
   - **Pill** (`--radius-full`): every text button that is one line: primary, secondary, danger, chips, dialog Cancel/Save. One button family, so a primary never sits square beside pill chips.
   - **Circle** (`--radius-full`, width = height): an icon-only button that is the single focal action of its area: Send, Record, Add (floating), a media Play, a dialog or toast close. Never a row of them.
@@ -73,25 +73,24 @@ A nested corner is `calc(outer - padding)`. An element flush to an edge is squar
   - **Danger** (red outline, red text): a destructive trigger. The confirm button in its dialog is red filled. Never bare when it is the only way to delete.
   - **Bare** (no outline, no fill; only a label or an icon; hover/focus shows a `--surface` tint): use it only for a quiet, repeated or dense action: row and table actions, toolbar and header icons, nav and tabs, "Back", "Show more", links inside text. A bare text button takes the accent colour or an underline so it still reads as clickable, and a bare icon has a tooltip and `aria-label`.
   - Never bare: the main action, the only button in an empty state, anything that spends money, deletes or sends. Hit area stays 44px on touch even when nothing is drawn.
-- **Button behaviour** (ruling, from the ui-button-design checklist):
+- **Button behaviour** (ruling):
   - **Hit area:** 44 x 44 px on touch even when the drawn button is smaller (`min-height: 44px` under `pointer: coarse` is in `base.css`). Keep the area clear of neighbouring controls.
   - **Name:** the label says the action and its object ("Create folder", not "Submit"). An icon-only button has an accessible name (`aria-label`, or a visually hidden label).
   - **One primary per action group**, and the other actions are outlined or bare.
-  - **Loading:** same width and height, one request, `aria-busy`, and the action stays identifiable to a screen reader (see Busy state).
+  - **Loading:** see Busy state and `ux-checks` (same size, one spinner, one request, `aria-busy`).
   - **Focus:** a visible `:focus-visible` ring, not clipped by `overflow`. Use a native `<button>` so Enter and Space work. A wrapper may drop the inner input's outline only if `:focus-within` draws one.
   - **Disabled:** show why and what to do next in text beside the button ("Name your workspace first"), not only in a tooltip. A button that is always clickable and explains the problem on press is also fine. No text is needed when the cause is obvious: a button disabled while busy (the spinner shows it), a Save with nothing changed (the dirty-only pattern), a move or remove at the end of a list, or a one-field form whose empty, labelled field is the reason. In a drawer use the footer `note` (`RecordDrawer`); elsewhere use `.disabled-reason`.
-- **Carousels** (ruling): native horizontal scroll with `scroll-snap-type: x mandatory`, cards `flex: none` with `scroll-snap-align: center`, and half the free width as padding at both ends so the first and last card can centre. Emphasis is a CSS view timeline (`animation-timeline: view(inline)`, declared after the `animation` shorthand) over `transform: scale(.85 -> 1)` and `opacity` only, so card size never changes. Wrap it in `@supports (animation-timeline: view())`. No JS scroll listener. Every card stays reachable by keyboard with a visible focus ring. None exists yet.
+- **Carousels** (ruling): native horizontal scroll with `scroll-snap-type: x mandatory`, cards `flex: none` with `scroll-snap-align: center`, and half the free width as padding at both ends so the first and last card can centre. Emphasis is a CSS view timeline (`animation-timeline: view(inline)`, declared after the `animation` shorthand) over `transform: scale(.85 -> 1)` and `opacity` only, so card size never changes. Wrap it in `@supports (animation-timeline: view())`. No JS scroll listener. Every card stays reachable by keyboard with a visible focus ring.
 - **Toggle icons** (ruling): a native `<button>` with a stable name ("Favorite", "Expand drawer", "Sidebar") and `aria-pressed` (on/off) or `aria-expanded` (opens something) set from the real state; a tooltip `title` may still change; never swap the name as well, that announces the state twice. The glyph is `aria-hidden`. Media Play/Pause keeps the usual swap of name with no state attribute. Our icons are stroked inline SVG, so the on state is the same path with `fill: currentColor` and a 0.15s transition; do not load Material Symbols or any icon font. Keep the hit area fixed while the glyph changes.
 - **Progress** (ruling): a determinate bar is a native `<progress>` or `role="progressbar"` with a name (`aria-label`) and `aria-valuenow/min/max`; the visible percent, the width and the semantics use the same value. Flat is the default. A wavy filled part (SVG mask of one 20px period, `mask-position` looped over exactly 20px, flat remaining track, wave and end dot `aria-hidden`) is allowed for long-running jobs only (download, merge); show a flat fill where masks fail, collapse the gap at 0% and 100%.
 - **Sliders** (ruling): a native `<input type="range">` with a name stays the source of truth (its label, or `aria-label`). A custom split-track look overlays it: the input is transparent but focusable and keeps a generous hit area, the decorative layers take no pointer events, one CSS variable `--v` (0 to 100%) places the handle, and the wrapper draws a focus ring on `:focus-within` (`:focus-visible`). Clamp the track pieces; hide the stop dot when the remaining piece is too short. Check arrow keys, Home/End, touch and both ends.
 - **Waiting** (ruling): an indeterminate wait (an AI answer, a background task) shows text in a `role="status"` region ("thinking ...", "Preparing response") and may add a decorative 4px gradient bar (`aria-hidden`, tile loop of exactly one tile, feathered ends by `mask-image`, fixed width). It stops when the answer streams, completes, fails or is cancelled, and appearing or disappearing never shifts nearby content. Announce each change once, not each animation cycle.
-- **Reduced motion** (ruling, overrides the pasted skills above): none of these patterns gets a `prefers-reduced-motion` branch, ever. Animations always play (workspace `AGENTS.md`, "No reduced motion").
 - **Confirmations:** never the browser's `confirm()`. Use an in-app modal; friction scales with severity. Severe actions (delete account, delete something in use, delete all) require typing the name or phrase (`requireText`) before the confirm button enables. Destructive buttons are red-outlined pills and sit in a red-tinted **Danger zone** block, last in the form.
-- **Settings:** browser-only preferences apply instantly. Server settings stay in a draft until Save. In admin panels, follow the shared dirty-only Save slot or drawer footer pattern. A setting that differs from its default shows an accent dot and its own reset button.
+- **Settings:** browser-only preferences apply instantly. Server settings stay in a draft until Save. A switch that calls the server stays pending until the server answers; never show unconfirmed state. In admin panels, follow the shared dirty-only Save slot or drawer footer pattern. A setting that differs from its default shows an accent dot and its own reset button.
 - **Busy state:** disable the control, set `aria-busy`, show progress on the control itself (spinner ring, drawn globally for `button[aria-busy="true"]` in ember, so no per-component copy); ignore clicks while busy.
 - **Icons:** stroked 24x24 SVG path data, `stroke: currentColor; stroke-width: 1.8; fill: none; round caps and joins`. Icon-only controls get a name on hover and keyboard focus (`data-label` tooltip) and an `aria-label`.
 - **Bottom sheets:** on shells with mobile bottom navigation, place sheets above `--rail-height`.
-- **Persistence:** theme and local preferences in `localStorage`, every read and write in try/catch (storage may be blocked); a failed read means the default.
+- **Persistence:** theme and local preferences in `localStorage` through `readStored`/`writeStored` (`ember-shared-components`); a failed read means the default.
 
 ## Theme
 
@@ -117,4 +116,3 @@ A nested corner is `calc(outer - padding)`. An element flush to an edge is squar
 | Native `confirm()` or `alert()` | In-app confirm modal |
 | Page-level scroll, sticky headers fighting it | Scroll the view area only |
 | New accent shade for hover | `color-mix` from `--accent` or change border to accent |
-| Fixed bottom sheet at `bottom: 0` on mobile | `bottom: var(--rail-height)` |

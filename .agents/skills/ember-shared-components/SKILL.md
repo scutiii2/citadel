@@ -5,19 +5,19 @@ description: Use before writing any Citadel Vue component or page-local CSS. Lis
 
 # Citadel shared components
 
-Reuse before adding. Grep both `components/` folders for an existing one.
+Reuse before adding. Grep `libs/citadel_ui` and both `components/` folders for an existing one.
 
 ## Shared base
 
-- Both `style.css` files hold the same tokens (admin's also sets `:focus-visible`). Change a token in **both** or the apps drift.
+- `libs/citadel_ui` (`@citadel/ui`) is the source for shared UI. Add new shared pieces there and export them from `src/index.ts`; move a local copy of a library file there when you touch it.
+- Until moved, both `style.css` files hold the same tokens (admin's also sets `:focus-visible`). Change a token in **both** or the apps drift.
 - Every page view uses `PageLayout`; chat and auth screens are exempt. The enforced exemption list is `ChatView`, `LoginView`, `ConnectView`, `RegisterView`, `VerifyEmailView`, `NoAccessView`, `SharedChatView`, `ConfigIssuesView`, and the headerless `AdminView` route shell. Each routed child of `AdminView` owns its layout; the shell adds no column padding.
 - `PageLayout` owns view scrolling, shared geometry, and the `actions` and `toolbar` slots. Its standard header provides the title and optional description on shells that delegate their heading to the view. Use `wide` for full-width pages and `fill` for workspace panels that scroll their own lists. Use the target app's `pageLayout.css` and preserve existing `info-content` where needed.
-- Components exist in **both** apps as copies: `PageLayout`, `BaseModal`, `ConfirmModal`, `ToggleSwitch`, `SegmentedControl`, `SettingRow`, `ActionButton`, `CopyButton`, `DeleteButton`, `AuthCard`, `EmberLogo`, `AccountMenu`, `UsageHeatmap`, `ToolRunForm`, `CapabilityDrawer`, `SidebarEditor`. The admin apps also keep identical copies of `ThemeSelect`, `AdminSearch`, `RecordDrawer`, `StatusFilters` (the segmented filter bar), `DraftActions` (the reserved Cancel × and Save slots), `PanelHelp`, `StatTile`, `SettingsPanel` (a settings page as one panel; Armory and Stronghold) and the `useDraftPanel` composable, in all five admin apps; Ember keeps the same copies (without `ThemeSelect`) in `src/components/ui/panel/`. A fix to one needs the same fix in the other; say so in the proposal.
-- `ConfirmModal` lives in `components/ui/dialogs/` (web) and `components/admin/` (admin). Never call native `confirm()`.
+- These components still exist as local copies in **both** apps (legacy until moved to the library): `PageLayout`, `BaseModal`, `ConfirmModal`, `ToggleSwitch`, `SegmentedControl`, `SettingRow`, `ActionButton`, `CopyButton`, `DeleteButton`, `AuthCard`, `EmberLogo`, `AccountMenu`, `UsageHeatmap`, `ToolRunForm`, `CapabilityDrawer`, `SidebarEditor`. The admin apps also keep identical copies of `ThemeSelect`, `AdminSearch`, `RecordDrawer`, `StatusFilters` (the segmented filter bar), `DraftActions` (the reserved Cancel × and Save slots), `PanelHelp`, `StatTile`, `SettingsPanel` (a settings page as one panel; Armory and Stronghold) and the `useDraftPanel` composable, in all five admin apps; Ember keeps the same copies (without `ThemeSelect`) in `src/components/ui/panel/`. A fix to one needs the same fix in the other; say so in the proposal.
+- `ConfirmModal` lives in `components/ui/dialogs/` (web) and `components/admin/` (admin).
 - Admin extras: `StatTile`, `*Panel`, `*Drawer`, `TicketBoard`, `RoleEditor`.
 - Drawer forms with more than a handful of fields split into tabs with `FormTabs` (`components/admin/`, copied into `legion_admin`, `stronghold_admin` and `treasury_admin`; copy it to another admin app before using it there). The form keeps every panel mounted with `v-show`, panels use `role="tabpanel"`, `id="<prefix>-panel-<id>"` and `aria-labelledby="<prefix>-tab-<id>"`, errors and test results sit outside the panels, and the form returns to the first tab when a record opens. An item can be `disabled` with a `title` saying why. Forms of two or three fields stay a single page.
 
-Before writing a component, grep both `components/` folders for an existing one.
 
 ## Shared pieces: always use these, never re-style them per page
 

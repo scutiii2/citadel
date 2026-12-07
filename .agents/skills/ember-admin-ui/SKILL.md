@@ -21,7 +21,7 @@ Use the [Legion Admin mockup](../../../apps/legion_admin/mockups/legion-redesign
 
 - Put a labeled search at the right of roster, connection, and settings panel headers. Filter only that panel. Keep drafts when rows are filtered, and validate pending fields even when search hides them.
 - Put labeled Cancel × and Save icons immediately left of search, in that order. Show both while edits differ from saved values and reserve both slots when clean. Confirm before discarding. Return focus to search when the icons disappear after Save or Discard.
-- Give the search wrapper one inset focus outline around the icon and input. Suppress the inner input outline so focus has one visible indicator.
+- The search wrapper draws the one focus ring (`ember-design-system`, Focus), inset because the panel clips overflow.
 - Make the whole row open details when it has no dedicated details control. Use one native opener and a row-wide focus indicator. Preserve table semantics and independent row actions.
 - Keep hover, selection, and focus paint inside token-rounded panel bounds. Clip paint at the panel edge and draw clipped focus rings inward. Keep wide tables in a separate local scroller. Check the last row in both themes.
 - In Legion, group model gateways and MCP servers under **Connections**. Give both sections the same name, description, and URL row layout. Reuse one drawer pattern for editing description and URL.
