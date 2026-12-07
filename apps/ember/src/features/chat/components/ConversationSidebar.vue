@@ -664,7 +664,6 @@ watch(
   padding: 0 8px 0 40px;
   border: none;
   border-radius: var(--radius-md);
-  outline: none;
   color: var(--text);
   background: var(--surface);
   font: inherit;

@@ -22,6 +22,8 @@ defineEmits<{ 'update:modelValue': [value: string]; check: [] }>()
 <style scoped>
 .url-bar { flex-wrap: nowrap; gap: 8px; padding: 7px 8px 7px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); }
 .url-bar input { min-width: 0; padding: 4px 0; border: 0; border-radius: 0; background: transparent; font-size: .9em; }
+.url-bar:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.url-bar input:focus-visible { outline: none; }
 .url-bar :deep(button.action) { border-radius: var(--radius-full); flex-shrink: 0; padding: 7px 12px; }
 @media (max-width: 767px) { .url-bar input { font-size: max(1em, 16px); } .url-bar :deep(button.action) { min-height: 40px; } }
 </style>

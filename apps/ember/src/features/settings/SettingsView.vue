@@ -624,7 +624,6 @@ onMounted(() => {
 <style scoped>
 
 .voice-select { max-width: 220px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); color: var(--text); background: var(--bg); font: inherit; }
-.voice-select:focus { outline: none; border-color: var(--accent); }
 .settings-controls:disabled { pointer-events: none; }
 .settings-controls { padding: 0; margin: 0; min-width: 0; border: none; }
 .save-error { margin: 4px 0 0; color: var(--danger); }
@@ -670,10 +669,6 @@ onMounted(() => {
   color: var(--text);
   background: var(--bg);
   font: inherit;
-}
-.search:focus {
-  outline: none;
-  border-color: var(--accent);
 }
 .badge {
   padding: 5px 12px;

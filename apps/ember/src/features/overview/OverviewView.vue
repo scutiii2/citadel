@@ -206,7 +206,7 @@ h3 { margin: 0; font-size: 1.5rem; line-height: 1.25; }
 .hello p { margin: 0; color: var(--muted); }
 
 .ask { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--bg); }
-.ask:focus-within { border-color: var(--accent); }
+.ask:has(input:focus) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ask input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; }
 .send { display: grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0; border: 0; border-radius: var(--radius-full); background: var(--accent); color: var(--accent-contrast); cursor: pointer; }
 .send:disabled { opacity: 0.4; cursor: not-allowed; }

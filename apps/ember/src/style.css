@@ -1,5 +1,6 @@
 @import "@citadel/ui/pageLayout.css";
 @import "@citadel/ui/checkbox.css";
+@import "@citadel/ui/focus.css";
 
 /* ember_web theme: tokens first, then a full-height app shell. Each token is
    light-dark(light, dark), resolved by the page's `color-scheme`: "light dark"
@@ -163,17 +164,11 @@ a[href]:active,
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  outline: none;
   resize: vertical;
   color: var(--text);
   background: var(--bg);
   font: inherit;
 }
-.dialog-form input:focus,
-.dialog-form textarea:focus {
-  border-color: var(--accent);
-}
-
 /* A small outlined pill that states something ("Off for everyone", "On"). */
 .status-badge {
   padding: 1px 8px;

@@ -220,6 +220,8 @@ p { margin: 0; overflow-wrap: anywhere; }
 .field :is(input, textarea) { min-height: 44px; min-width: 0; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); color: var(--text); }
 .field .record-document-title, .composer textarea { padding: 0; border: 0; background: transparent; }
 .composer textarea { font-size: max(1em, 16px); line-height: 1.6; resize: vertical; scrollbar-gutter: stable; }
+.composer:has(textarea:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.composer textarea:focus-visible { outline: none; }
 .composer .character-count { align-self: flex-end; }
 .manage { padding-block: 0; }
 .manage[open] { padding-block-end: 12px; }

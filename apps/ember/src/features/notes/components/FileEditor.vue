@@ -216,6 +216,8 @@ defineExpose({
 .body-field { gap: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); }
 .editor-content { display: grid; align-content: start; gap: 8px; min-width: 0; min-height: 164px; padding: 12px; }
 .body-field textarea { display: block; width: 100%; min-height: 96px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; font-size: max(1em, 16px); line-height: 1.6; resize: none; overflow: hidden; }
+.body-field:has(textarea:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.body-field textarea:focus-visible { outline: none; }
 .count { align-self: flex-end; }
 .editor-content .count { justify-self: end; }
 .notice { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); font-size: .85em; }
