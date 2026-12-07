@@ -15,7 +15,7 @@ import ColorFlood from "./ColorFlood.vue";
 import PickerDrawer from "./PickerDrawer.vue";
 import SecretOptions from "./SecretOptions.vue";
 import SecretValue from "./SecretValue.vue";
-import { defaultSecretOptions, isSecretTool, shownValue, type SecretResult } from "./secretTools";
+import { defaultSecretOptions, isBoxPress, isSecretTool, shownValue, type SecretResult } from "./secretTools";
 import { useDecodeText } from "./useDecodeText";
 import "./panel.css";
 
@@ -177,6 +177,10 @@ function generate(): void {
 function generateFromBox(): void {
   generateButton.value?.focus();
   generate();
+}
+
+function pressColorBox(event: Event): void {
+  if (result.value && !busy.value && isBoxPress(event)) generateFromBox();
 }
 
 function toggleReveal(): void {
@@ -443,7 +447,7 @@ onBeforeUnmount(() => {
       </div>
       <div v-else-if="tab === 'color'" class="gen-wrap">
         <div class="gen">
-          <section class="gen-hero gen-side" aria-label="Generated value">
+          <section class="gen-hero gen-side" :class="{ pressable: result && !busy }" aria-label="Generated value" @click="pressColorBox">
             <div class="color-wheel" :class="{ idle: !result && !busy && !skipAnimation }" aria-hidden="true">
               <div ref="colorShade" class="color-shade" :style="{ opacity: 1 - colorBrightness }" />
               <div ref="colorMarker" class="color-marker" :class="{ visible: busy || colorPosition }" :style="{ transform: colorPosition || undefined }"><span /></div>

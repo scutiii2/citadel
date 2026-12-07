@@ -64,3 +64,6 @@ export function strengthOf(tool: SecretTool, value: string, bits: number): Stren
   const [score, steps] = tool === "pin" ? [value.length, [6, 8, 10]] : [bits, [50, 80, 112]];
   return STRENGTHS[steps.filter(step => score >= step).length]!;
 }
+
+/** A press on a value box counts, unless it lands on a control or on the value itself. */
+export const isBoxPress = (event: Event): boolean => !(event.target as Element).closest("button, [data-testid=generated-value]");

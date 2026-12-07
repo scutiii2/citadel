@@ -195,6 +195,17 @@ describe("GeneratorView", () => {
     expect(w.find("[data-testid=generated-value]").exists()).toBe(false);
   });
 
+  it("makes a new value from a press on the free part of the box, not on the value or a button", async () => {
+    const w = await show();
+    await w.get("button.gen-start").trigger("click");
+    await flushPromises();
+    await w.get("[data-testid=generated-value]").trigger("click");
+    await w.get('[aria-label="Reveal generated value"]').trigger("click");
+    expect(mocks.runTool).toHaveBeenCalledTimes(1);
+    await w.get(".gen-hero").trigger("click");
+    expect(mocks.runTool).toHaveBeenCalledTimes(2);
+  });
+
   it("generates from a press on the empty box and decodes without showing the secret", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "performance"] });
     localStorage.clear();

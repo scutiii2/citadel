@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { CopyButton } from "@citadel/ui";
-import { isDigitTool, shownValue, strengthOf, type SecretResult, type SecretTool } from "./secretTools";
+import { isBoxPress, isDigitTool, shownValue, strengthOf, type SecretResult, type SecretTool } from "./secretTools";
 import type { Glyph } from "./useDecodeText";
 
 /** The value box of a secret generator: waiting, decoding, then the value with its actions. */
@@ -23,6 +23,11 @@ const props = defineProps<{
 const emit = defineEmits<{ reveal: []; start: [] }>();
 
 const FULL_BITS = 128;
+/** With a value shown, a press on the free parts of the box makes a new one. */
+const pressable = computed(() => !!props.result && !props.busy && !props.blocked);
+const pressBox = (event: Event): void => {
+  if (pressable.value && isBoxPress(event)) emit("start");
+};
 const sized = computed(() => props.tool === "password" || props.tool === "passphrase" || props.tool === "pin");
 const strength = computed(() => sized.value && props.result
   ? strengthOf(props.tool, props.result.value, props.result.bits ?? 0)
@@ -37,7 +42,7 @@ const characters = computed(() => props.revealed && (props.tool === "password" |
 </script>
 
 <template>
-  <section class="gen-hero" :class="{ sealed }" :data-tone="strength?.tone" aria-label="Generated value">
+  <section class="gen-hero" :class="{ sealed, pressable }" :data-tone="strength?.tone" aria-label="Generated value" @click="pressBox">
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <template v-if="result">
       <code class="gen-value" :class="{ long: result.value.length > 24, digits }" data-testid="generated-value">

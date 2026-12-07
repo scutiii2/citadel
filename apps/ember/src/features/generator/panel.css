@@ -36,6 +36,11 @@
 .gen-hero:has(.gen-start:hover:not(:disabled)) { border-color: var(--accent); }
 .gen-hero:has(.gen-start:hover:not(:disabled)) .gen-start { color: var(--text); }
 
+/* With a value: the free parts of the box still generate; the value stays selectable. */
+.gen-hero.pressable { cursor: pointer; }
+.gen-hero.pressable .gen-value { cursor: text; }
+.gen-hero.pressable:hover:not(:has(button:hover, .gen-value:hover)) { border-color: var(--accent); }
+
 /* Waiting, decoding and the finish. */
 .gen-value.gen-idle { color: var(--muted); }
 .gen-idle span { display: inline-block; opacity: .25; animation: gen-wave 1600ms ease-in-out infinite; animation-delay: calc(var(--n) * 80ms); }
