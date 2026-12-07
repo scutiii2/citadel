@@ -60,6 +60,11 @@ const groups = computed(() => (props.archived ? [{ title: "Archived notes", rows
   { title: "Pinned", rows: props.rows.filter((row) => props.pinned.has(row.id)) },
   { title: "Other notes", rows: props.rows.filter((row) => !props.pinned.has(row.id)) },
 ]).filter((group) => group.rows.length));
+/** A muted card colour that follows the first tag, so related notes look alike. Untagged notes stay plain. */
+const tint = (row: BrainFileRow) => {
+  const tag = noteTags(row)[0];
+  return tag && `tone-${tag.charCodeAt(tag.length - 1) % 3}`;
+};
 const plain = (text: string) => text.replace(/<!-- ember:note-items -->\s*/g, "").replace(/\*\*([^*]+)\*\*|\*([^*]+)\*/g, "$1$2");
 </script>
 
@@ -76,7 +81,7 @@ const plain = (text: string) => text.replace(/<!-- ember:note-items -->\s*/g, ""
     <section v-for="group in groups" :key="group.title" class="file-group" :aria-label="group.title">
       <h3>{{ group.title }}</h3>
       <ul class="file-grid" aria-label="Files">
-        <li v-for="row in group.rows" :key="row.id"
+        <li v-for="row in group.rows" :key="row.id" :class="tint(row)"
           @contextmenu.stop.prevent="openCardMenu(row.id, $event)">
           <SelectableCard :data-file-id="row.id" :aria-label="'Open ' + row.title" @click="$emit('select', row.id)">
             <strong class="file-title">{{ row.title }}</strong>
@@ -121,7 +126,11 @@ const plain = (text: string) => text.replace(/<!-- ember:note-items -->\s*/g, ""
 .file-group h3 { margin: 0 0 8px; color: var(--muted); font-size: 14px; }
 .file-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 256px), 1fr)); gap: 16px; padding: 0; margin: 0; list-style: none; }
 .file-grid li { display: grid; min-width: 0; }
-.file-grid li > :deep(.selectable-card) { --card-background: var(--bg); display: flex; flex-direction: column; transition: border-color .15s, transform .15s; }
+/* Greyed hues only: sage, clay and mauve. */
+.tone-0 { --tint: #86998b; }
+.tone-1 { --tint: #a39085; }
+.tone-2 { --tint: #948b9e; }
+.file-grid li > :deep(.selectable-card) { --card-background: color-mix(in srgb, var(--tint, var(--bg)) 18%, var(--bg)); display: flex; flex-direction: column; transition: border-color .15s, transform .15s; }
 .file-grid li > :deep(.selectable-card:hover) { border-color: var(--accent); transform: translateY(-2px); }
 .file-grid :deep(.card-body) { display: flex; flex: 1; flex-direction: column; gap: 8px; min-height: 192px; padding: 16px; }
 .file-grid :deep(.card-actions) { display: flex; }
