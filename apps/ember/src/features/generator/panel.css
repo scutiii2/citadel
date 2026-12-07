@@ -1,0 +1,153 @@
+/* The drawer of a generator: a value box and option boxes. Shared by GeneratorView and its parts. */
+.gen-wrap { container-type: inline-size; display: grid; min-height: 100%; }
+.gen { display: grid; align-content: start; gap: 16px; }
+
+/* Value box. Its height is reserved, so the drawer keeps its size when a value appears. */
+.gen-hero { --ring: var(--accent); position: relative; display: grid; justify-items: center; align-content: center; gap: 8px; min-height: 160px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--surface); text-align: center; }
+.gen-hero[data-tone="weak"] { --ring: var(--status-failed); }
+.gen-hero[data-tone="fair"] { --ring: var(--warning); }
+.gen-hero[data-tone="good"], .gen-hero[data-tone="best"] { --ring: var(--success); }
+.gen-value { display: block; margin: 0; overflow-wrap: anywhere; font: 500 32px/1.5 var(--mono); letter-spacing: .04em; }
+.gen-value.long { font-size: 16px; }
+.gen-value.digits { font-size: 32px; letter-spacing: .16em; }
+.gen-value .digit { color: var(--accent); }
+.gen-value .symbol { color: var(--warning); }
+.gen-hint { margin: 0; color: var(--muted); }
+.gen-actions { display: flex; align-items: center; gap: 8px; }
+.gen-actions button.copy { gap: 8px; min-height: 32px; padding: 0 16px; border: 1px solid var(--border); border-radius: var(--radius-full); }
+.gen-actions button.copy.idle::after { content: "Copy"; }
+.gen-strength { --tone: var(--border); display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+.gen-strength[data-tone="weak"] { --tone: var(--status-failed); }
+.gen-strength[data-tone="fair"] { --tone: var(--warning); }
+.gen-strength[data-tone="good"], .gen-strength[data-tone="best"] { --tone: var(--success); }
+.gen-bars { display: flex; gap: 4px; }
+.gen-bars i { width: 32px; height: 4px; border-radius: var(--radius-full); background: var(--border); }
+.gen-bars i.on { background: var(--tone); }
+.gen-count { display: grid; justify-items: center; gap: 4px; width: min(100%, 256px); color: var(--muted); font-size: 12px; }
+.gen-time { width: 100%; height: 4px; overflow: hidden; border-radius: var(--radius-full); background: var(--border); }
+.gen-time i { display: block; height: 100%; background: var(--accent); transform-origin: left; animation: gen-drain linear forwards; }
+
+/* Empty box: a press anywhere generates. */
+.gen-start { padding: 0; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; }
+.gen-start::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-xl); }
+.gen-start:disabled { cursor: default; }
+.gen-start:focus-visible { outline: none; }
+.gen-start:focus-visible::after { outline: 2px solid var(--accent); outline-offset: 2px; }
+.gen-hero:has(.gen-start:hover:not(:disabled)) { border-color: var(--accent); }
+.gen-hero:has(.gen-start:hover:not(:disabled)) .gen-start { color: var(--text); }
+
+/* With a value: the free parts of the box still generate; the value stays selectable. */
+.gen-hero.pressable { cursor: pointer; }
+.gen-hero.pressable .gen-value { cursor: text; }
+.gen-hero.pressable:hover:not(:has(button:hover, .gen-value:hover)) { border-color: var(--accent); }
+
+/* Waiting, decoding and the finish. */
+.gen-value.gen-idle { color: var(--muted); }
+.gen-idle span { display: inline-block; opacity: .25; animation: gen-wave 1600ms ease-in-out infinite; animation-delay: calc(var(--n) * 80ms); }
+.gen-idle.still span { animation: none; }
+.gen-value .spin { color: var(--muted); }
+.gen-value.digits .spin { display: inline-block; animation: gen-roll 80ms linear; }
+.gen-hero.sealed { animation: gen-seal 700ms ease-out; }
+.gen-hero.sealed .gen-value { animation: gen-thud 240ms ease-out; }
+.gen-hero.sealed .gen-bars i.on { animation: gen-fill 240ms ease-out backwards; }
+.gen-hero.sealed .gen-bars i:nth-child(2) { animation-delay: 80ms; }
+.gen-hero.sealed .gen-bars i:nth-child(3) { animation-delay: 160ms; }
+.gen-hero.sealed .gen-bars i:nth-child(4) { animation-delay: 240ms; }
+@keyframes gen-drain { from { transform: scaleX(var(--from)); } to { transform: scaleX(0); } }
+@keyframes gen-wave { 50% { opacity: 1; transform: translateY(-4px); } }
+@keyframes gen-roll { from { transform: translateY(-.5em); opacity: 0; } }
+@keyframes gen-seal { from { border-color: var(--ring); box-shadow: 0 0 0 0 var(--ring); } to { box-shadow: 0 0 0 16px transparent; } }
+@keyframes gen-thud { from { transform: scale(1.08); } }
+@keyframes gen-fill { from { transform: scaleX(0); } }
+
+/* Option boxes. */
+.gen-options { display: grid; align-content: start; gap: 16px; }
+.gen-box { display: grid; align-content: start; gap: 8px; min-width: 0; margin: 0; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.gen-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; font-size: 16px; }
+.gen-step { display: flex; align-items: center; gap: 8px; }
+.gen-step output { min-width: 32px; font: 600 16px var(--mono); text-align: center; }
+.gen-step button { width: 32px; height: 32px; border: 1px solid var(--border); border-radius: var(--radius-full); background: none; color: var(--text); font: inherit; cursor: pointer; }
+.gen-presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.gen-presets button { flex: 1; min-height: 32px; border: 1px solid var(--border); border-radius: var(--radius-full); background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.gen-presets button[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
+.gen-kinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.gen-kinds.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.gen-box.gen-kind { justify-items: center; gap: 4px; padding: 8px; }
+.gen-kind code { font: 600 16px var(--mono); }
+.gen-kind.off code { color: var(--muted); opacity: .5; }
+.gen-kind .toggle { display: flex; flex-direction: column-reverse; align-items: center; gap: 4px; font-size: 12px; }
+.gen-plain .toggle { display: flex; flex-direction: row-reverse; justify-content: space-between; gap: 8px; min-height: 32px; font-size: 16px; }
+.gen-field { font-size: 16px; }
+.gen-field small { color: var(--muted); font-size: 12px; }
+.gen-field input { width: 100%; min-width: 0; min-height: 32px; }
+.gen-custom { width: 64px; min-height: 32px; text-align: center; }
+.gen-unsaved { flex: 1 1 12rem; margin: 0; color: var(--muted); font-size: 12px; }
+
+/* Color: the wheel on the left, the value beside it. */
+.color-wheel { position: relative; justify-self: center; width: 256px; aspect-ratio: 1; border-radius: var(--radius-full); background: radial-gradient(circle closest-side, white, transparent), conic-gradient(in srgb, red, yellow, lime, cyan, blue, magenta, red); pointer-events: none; forced-color-adjust: none; }
+.color-wheel.idle { animation: gen-turn 8s linear infinite; }
+.color-shade { position: absolute; inset: 0; border-radius: var(--radius-full); background: black; }
+.color-marker { position: absolute; inset: 0; display: grid; place-items: center; visibility: hidden; }
+.color-marker.visible { visibility: visible; }
+.color-marker span { width: 16px; height: 16px; border: 2px solid white; border-radius: var(--radius-full); outline: 2px solid black; }
+@keyframes gen-turn { to { transform: rotate(360deg); } }
+.gen-hero.gen-side { grid-template-columns: auto minmax(0, auto); justify-content: center; align-items: center; column-gap: 32px; }
+.gen-side .error { grid-column: 1 / -1; }
+.gen-side-text { display: grid; justify-items: center; gap: 8px; }
+.gen-side-text .gen-start { min-height: 32px; }
+.gen-hex { display: grid; justify-items: center; gap: 8px; }
+.gen-chip { flex: none; width: 32px; height: 32px; border: 1px solid var(--border); border-radius: var(--radius-md); forced-color-adjust: none; }
+.gen-chip.none { border-style: dashed; }
+.gen-picks .gen-row button.copy { gap: 8px; min-height: 32px; padding: 0 8px; }
+.gen-picks .gen-row button.copy.idle::after { content: "Copy all"; }
+.gen-picks small { color: var(--muted); }
+.gen-picks .gen-row > span, .gen-picks .gen-row button.copy { flex: none; white-space: nowrap; }
+.gen-picks .gen-hint { flex: 1; min-width: 0; font-size: 12px; line-height: 16px; }
+.gen-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); align-content: start; gap: 8px; margin: 0; padding: 0; overflow-y: auto; list-style: none; scrollbar-width: none; }
+.gen-swatches li { display: grid; font-size: 12px; }
+.gen-swatches button { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 4px; border: 0; border-radius: var(--radius-md); background: none; color: inherit; font: inherit; cursor: pointer; }
+.gen-swatches button:hover { background: var(--surface); }
+.gen-swatches button:active { transform: scale(.96); }
+.gen-swatches button:focus-visible { outline-offset: -2px; }
+
+/* Small drawer: fixed room for the value and for two rows of colors. */
+@container (max-width: 799px) {
+  .gen-hero:not(.gen-side) .gen-value { align-content: safe center; height: 48px; overflow-y: auto; scrollbar-width: thin; }
+  .gen-box.gen-picks { padding-block: 8px; }
+  .gen-swatches, .gen-picks > .gen-hint { height: 72px; }
+}
+
+/* Full screen: the value takes the room on the left, the options keep one column on the right. */
+@container (min-width: 800px) {
+  .gen { grid-template-columns: minmax(0, 1fr) 384px; align-content: stretch; }
+  .gen-hero { gap: 32px; }
+  .gen-value.digits { font-size: 64px; }
+  .gen-bars i { width: 64px; height: 8px; }
+  .gen-strength { font-size: 16px; }
+  .gen-kinds { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gen-picks { align-self: start; }
+  .gen-swatches { max-height: 320px; }
+}
+@container (min-width: 1024px) {
+  .color-wheel { width: min(512px, 100dvh - 416px); min-width: 256px; max-width: 100%; }
+}
+
+/* Phone. */
+@container (max-width: 420px) {
+  .gen, .gen-options, .gen-kinds { gap: 8px; }
+  .gen-hero { padding: 8px; }
+  .gen-value:not(.digits) { font-size: 16px; }
+  .gen-box { padding: 8px 16px; }
+  .gen-kinds { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gen-box.gen-kind { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 8px; }
+  .gen-kind .toggle { flex-direction: row-reverse; gap: 8px; min-height: 44px; }
+  .gen-step button { width: 44px; height: 44px; min-height: 44px; }
+  .gen-hero.gen-side { column-gap: 16px; }
+  .color-wheel { width: 128px; }
+  .gen-swatches { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .gen-swatches, .gen-picks > .gen-hint { height: 96px; }
+  .gen-swatches button { min-height: 44px; }
+}
+@media (max-width: 420px) {
+  .gen-unsaved.tight { display: none; }
+}

@@ -6,6 +6,7 @@ import { useAuthStore } from "../../stores/auth";
 import { makeAccount } from "../../testing/account";
 import GeneratorView from "./GeneratorView.vue";
 import { pickerCsv, pickerPreset } from "./pickerInput";
+import { strengthOf } from "./secretTools";
 
 // jsdom has no <dialog> methods.
 beforeAll(() => {
@@ -66,6 +67,9 @@ async function generate(w: { get(selector: string): { trigger(event: string): Pr
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // Values settle at once; the animations have their own test.
+  localStorage.clear();
+  localStorage.setItem("ember.generator.color.skipAnimation", "true");
   mocks.runTool.mockImplementation(async (name: string) => {
     if (name === "tool_gen_generatePassword") return ok(PASSWORD);
     if (name === "tool_gen_generateTotpSecret") return ok(SECRET);
@@ -178,7 +182,7 @@ describe("GeneratorView", () => {
     await w.get('input[type="range"]').setValue("40");
     await closeTool(w);
     await openTool(w, "Password");
-    expect(w.text()).toContain("Length 40");
+    expect(w.get(".gen-step output").text()).toBe("40");
     expect(mocks.runTool).not.toHaveBeenCalled();
     await generate(w);
     expect(mocks.runTool).toHaveBeenCalledWith("tool_gen_generatePassword", expect.objectContaining({ length: 40 }));
@@ -186,9 +190,42 @@ describe("GeneratorView", () => {
 
   it("opens the drawer without generating anything", async () => {
     const w = await show("PIN");
-    expect(w.text()).toContain("Your generated value will appear here.");
+    expect(w.text()).toContain("Press here to generate.");
     expect(mocks.runTool).not.toHaveBeenCalled();
     expect(w.find("[data-testid=generated-value]").exists()).toBe(false);
+  });
+
+  it("makes a new value from a press on the free part of the box, not on the value or a button", async () => {
+    const w = await show();
+    await w.get("button.gen-start").trigger("click");
+    await flushPromises();
+    await w.get("[data-testid=generated-value]").trigger("click");
+    await w.get('[aria-label="Reveal generated value"]').trigger("click");
+    expect(mocks.runTool).toHaveBeenCalledTimes(1);
+    await w.get(".gen-hero").trigger("click");
+    expect(mocks.runTool).toHaveBeenCalledTimes(2);
+  });
+
+  it("generates from a press on the empty box and decodes without showing the secret", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "performance"] });
+    localStorage.clear();
+    const w = await show();
+    await w.get("button.gen-start").trigger("click");
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(400);
+    const value = () => w.get("[data-testid=generated-value]").text();
+    expect(value()).toHaveLength(PASSWORD.password.length);
+    expect(value()).not.toBe("•".repeat(10));
+    expect(value()).not.toContain("Abc123");
+    await vi.advanceTimersByTimeAsync(600);
+    expect(value()).toBe("•".repeat(10));
+    w.unmount();
+  });
+
+  it("judges a PIN by its digits and a password by its bits", () => {
+    expect([4, 6, 8, 10].map(digits => strengthOf("pin", "1".repeat(digits), digits * 3.3).word))
+      .toEqual(["Weak", "Fair", "Strong", "Very strong"]);
+    expect([49, 50, 80, 112].map(bits => strengthOf("password", "x", bits).level)).toEqual([1, 2, 3, 4]);
   });
 
   it("rejects a color result with invalid wheel coordinates", async () => {
@@ -198,8 +235,8 @@ describe("GeneratorView", () => {
 
     expect(mocks.runTool).toHaveBeenCalledWith("tool_gen_generateColor", {});
     expect(w.get("[role=alert]").text()).toBe("The generator returned an invalid color.");
-    expect(w.get("[data-testid=generated-value]").text()).toBe("#000000");
-    expect(w.get('[aria-label="Copy hex color"]').attributes("disabled")).toBeDefined();
+    expect(w.get("[data-testid=generated-value]").text()).toBe("#------");
+    expect(w.find('[aria-label="Copy hex color"]').exists()).toBe(false);
     w.unmount();
   });
 
@@ -259,7 +296,7 @@ describe("GeneratorView", () => {
     expect(w.get("[data-testid=generated-value]").text()).not.toContain("JBSWY");
 
     await tabButton(w, "Reveal").trigger("click");
-    expect(w.get("[data-testid=generated-value]").text()).toBe("JBSWY3DPEHPK3PXP");
+    expect(w.get("[data-testid=generated-value]").text()).toBe("JBSW Y3DP EHPK 3PXP");
   });
 
   it("shows a TOTP code in groups and asks again when it expires", async () => {
@@ -300,7 +337,7 @@ describe("GeneratorView", () => {
       await w.get('button[aria-label="Discard value"]').trigger("click");
       await flushPromises();
       await openTool(w, "PIN");
-      expect(w.text()).toContain("Digits 6");
+      expect(w.get(".gen-step output").text()).toBe("6");
       expect(w.find("[data-testid=generated-value]").exists()).toBe(false);
       await closeTool(w);
       await openTool(w, "Password");

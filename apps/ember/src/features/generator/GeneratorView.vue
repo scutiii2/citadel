@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, reactive, ref, useId } from "vue";
+import { computed, nextTick, onBeforeUnmount, reactive, ref, useId, useTemplateRef } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
-import { ConfirmModal, copyText, CopyButton, PageLayout, PanelHelp, RangeSlider, RecordDrawer, SelectableCard, ToggleSwitch } from "@citadel/ui";
+import { ConfirmModal, copyText, CopyButton, PageLayout, PanelHelp, RecordDrawer, SelectableCard, ToggleSwitch } from "@citadel/ui";
 import "@citadel/ui/infoPage.css";
 import { McpServerClient } from "../../api/tools/McpServerClient";
 import SearchField from "../../components/ui/lists/SearchField.vue";
@@ -11,7 +11,13 @@ import { readStored, writeStored } from "../../utils/browser/storage";
 import { errorMessage } from "../../utils/errors";
 import { matchesWords } from "../../utils/search";
 import AtsResumeDrawer from "./AtsResumeDrawer.vue";
+import ColorFlood from "./ColorFlood.vue";
 import PickerDrawer from "./PickerDrawer.vue";
+import SecretOptions from "./SecretOptions.vue";
+import SecretValue from "./SecretValue.vue";
+import { defaultSecretOptions, isBoxPress, isSecretTool, shownValue, type SecretResult } from "./secretTools";
+import { useDecodeText } from "./useDecodeText";
+import "./panel.css";
 
 const groups = [
   { id: "credentials", title: "Passwords & PINs", tools: [
@@ -35,13 +41,6 @@ type Tool = (typeof groups)[number]["tools"][number];
 type Tab = Exclude<Tool["id"], "picker">;
 type Category = (typeof groups)[number]["id"];
 
-interface Result {
-  value: string;
-  detail: string;
-  bits: number | null;
-  remaining: number | null;
-}
-
 const TOOLS: Record<Tab, { tool: string; field: string }> = {
   password: { tool: "tool_gen_generatePassword", field: "password" },
   passphrase: { tool: "tool_gen_generatePassphrase", field: "passphrase" },
@@ -51,18 +50,13 @@ const TOOLS: Record<Tab, { tool: string; field: string }> = {
   color: { tool: "tool_gen_generateColor", field: "color" },
   "ats-resume": { tool: "tool_gen_atsResume", field: "resume" },
 };
-const FULL_BITS = 128;
 const AUTO_COPY_COLOR_KEY = "ember.generator.color.autoCopy";
+/** One switch for every generator; the key keeps its first name. */
+const SKIP_ANIMATION_KEY = "ember.generator.color.skipAnimation";
 const COLOR_CELEBRATION_MS = 3000;
 const server = new McpServerClient();
 const formId = useId();
-const options = reactive({
-  password: { length: 20, use_upper: true, use_lower: true, use_digits: true, use_symbols: true, exclude_ambiguous: false },
-  passphrase: { words: 6, separator: "-", capitalize: false, add_number: false },
-  pin: { length: 6 },
-  totpSecret: { issuer: "", account: "" },
-  totp: { secret: "", digits: 6, period: 30 },
-});
+const options = reactive(defaultSecretOptions());
 const query = ref("");
 const search = ref<InstanceType<typeof SearchField>>();
 /** Empty means every category. */
@@ -85,7 +79,7 @@ const summary = computed(() => ({
   picker: "One or more rounds",
   "ats-resume": "DOCX or PDF",
 }) as Record<Tool["id"], string>);
-const result = ref<Result>();
+const result = ref<SecretResult>();
 const busy = ref(false);
 const error = ref("");
 const revealed = ref(false);
@@ -98,6 +92,10 @@ const colorHistoryText = computed(() => colorHistory.value.join("\n"));
 const autoCopyColor = ref(readStored(AUTO_COPY_COLOR_KEY) === "true");
 const colorCopyStatus = ref("");
 const celebratedColor = ref("");
+const skipAnimation = ref(readStored(SKIP_ANIMATION_KEY) === "true");
+const secretTool = computed(() => (isSecretTool(tab.value) ? tab.value : undefined));
+const { idle, decoding, sealed, decode, stop: stopDecoding } = useDecodeText(secretTool, computed(() => !result.value), skipAnimation);
+const generateButton = useTemplateRef<HTMLButtonElement>("generateButton");
 let celebrationTimer: ReturnType<typeof setTimeout> | undefined;
 let colorAnimations: Animation[] = [];
 let sequence = 0;
@@ -109,7 +107,6 @@ const generateLabel = computed(() => {
   const noun = tab.value === "pin" ? "PIN" : tab.value === "totp-secret" ? "TOTP secret" : selected.value.label.toLowerCase();
   return (result.value ? "Regenerate " : "Generate ") + noun;
 });
-const strength = computed(() => Math.min(FULL_BITS, Math.max(0, Math.round(result.value?.bits ?? 0))));
 const characterTypes = computed(() => {
   const settings = options.password;
   return settings.use_upper || settings.use_lower || settings.use_digits || settings.use_symbols;
@@ -119,13 +116,6 @@ const blocked = computed(() => {
   if (tab.value === "totp" && !options.totp.secret.trim()) return "Enter the secret first.";
   return "";
 });
-const displayValue = computed(() => {
-  const value = result.value?.value ?? "";
-  if (tab.value === "color") return result.value?.value ?? "#000000";
-  if (!revealed.value) return "•".repeat(Math.min(value.length, 32));
-  return tab.value === "totp" ? value.replace(/(\d{3})(?=\d)/g, "$1 ") : value;
-});
-
 function clearSearch(): void {
   query.value = "";
   search.value?.$el.querySelector("input")?.focus();
@@ -179,7 +169,40 @@ function generate(): void {
     clearColorCelebration();
     colorCopyStatus.value = "";
   }
-  void run(tab.value, argsFor(tab.value));
+  stopDecoding();
+  void run(tab.value, argsFor(tab.value), true);
+}
+
+/** The empty box leaves once a value exists, so focus moves to the footer button first. */
+function generateFromBox(): void {
+  generateButton.value?.focus();
+  generate();
+}
+
+function pressColorBox(event: Event): void {
+  if (result.value && !busy.value && isBoxPress(event)) generateFromBox();
+}
+
+function toggleReveal(): void {
+  stopDecoding();
+  revealed.value = !revealed.value;
+}
+
+function setSkipAnimation(event: Event): void {
+  skipAnimation.value = checked(event);
+  writeStored(SKIP_ANIMATION_KEY, String(skipAnimation.value));
+}
+
+/** Press on the flood: copy the color, then let it shrink away. */
+async function copyFlood(): Promise<void> {
+  const value = celebratedColor.value;
+  clearColorCelebration();
+  generateButton.value?.focus();
+  colorCopyStatus.value = (await copyText(value)) ? "Hex color copied." : "Copy failed. Use Copy hex color to try again.";
+}
+
+async function copyPick(color: string): Promise<void> {
+  colorCopyStatus.value = (await copyText(color)) ? `${color} copied.` : "Copy failed. Try again.";
 }
 
 function setAutoCopyColor(event: Event): void {
@@ -194,8 +217,10 @@ function clearColorCelebration(): void {
 
 function recordColor(value: string, runSequence: number): void {
   colorHistory.value.push(value);
-  celebratedColor.value = value;
-  celebrationTimer = setTimeout(clearColorCelebration, COLOR_CELEBRATION_MS);
+  if (!skipAnimation.value) {
+    celebratedColor.value = value;
+    celebrationTimer = setTimeout(clearColorCelebration, COLOR_CELEBRATION_MS);
+  }
   if (autoCopyColor.value) {
     void copyText(value).then(copied => {
       if (runSequence !== sequence) return;
@@ -257,14 +282,15 @@ async function settleColor(transform: string, brightness: number): Promise<void>
   await Promise.allSettled(colorAnimations.map(animation => animation.finished));
 }
 
-async function run(which: Tab, args: Record<string, unknown>): Promise<void> {
+/** `animate` is true for a press on Generate; the timed TOTP refresh stays quiet. */
+async function run(which: Tab, args: Record<string, unknown>, animate = false): Promise<void> {
   stopPending();
   const mine = sequence;
   busy.value = true;
   error.value = "";
   try {
     const started = performance.now();
-    if (which === "color") previewColor();
+    if (which === "color" && !skipAnimation.value) previewColor();
     const { tool, field } = TOOLS[which];
     const outcome = await server.runTool(tool, args);
     if (mine !== sequence) return;
@@ -299,8 +325,9 @@ async function run(which: Tab, args: Record<string, unknown>): Promise<void> {
     }
     const bits = typeof data.entropy_bits === "number" ? data.entropy_bits : null;
     const remaining = typeof data.seconds_remaining === "number" ? data.seconds_remaining : null;
-    result.value = { value, detail: typeof data.message === "string" ? data.message : "", bits, remaining };
+    result.value = { value, bits, remaining };
     if (which === "color") recordColor(value, mine);
+    else if (animate && !skipAnimation.value && isSecretTool(which)) decode(which, shownValue(which, value, false));
     if (which === "totp" && remaining !== null) {
       // Refresh with submitted options while edits remain a draft.
       refreshTimer = setTimeout(() => void run(which, args), remaining * 1000 + 250);
@@ -321,6 +348,7 @@ async function run(which: Tab, args: Record<string, unknown>): Promise<void> {
 function closeDrawer(): void {
   stopPending();
   clearColorCelebration();
+  stopDecoding();
   selected.value = undefined;
   result.value = undefined;
   revealed.value = false;
@@ -405,115 +433,62 @@ onBeforeUnmount(() => {
     <PickerDrawer v-if="selected?.id === 'picker'" @close="closePicker" />
     <AtsResumeDrawer v-if="selected?.id === 'ats-resume'" @close="requestClose" />
     <RecordDrawer v-else-if="!!selected" card :open="true" :title="selected?.label ?? 'Generator'" :note="blocked" @close="requestClose">
-      <section class="output-card" :class="{ empty: !result && tab !== 'color' }" aria-label="Generated value">
-        <div v-if="tab === 'color'" class="color-wheel" aria-hidden="true">
-          <div ref="colorShade" class="color-shade" :style="{ opacity: 1 - colorBrightness }" />
-          <div ref="colorMarker" class="color-marker" :class="{ visible: busy || colorPosition }"
-            :style="{ transform: colorPosition || undefined }"><span /></div>
+      <div v-if="secretTool" class="gen-wrap">
+        <div class="gen">
+          <SecretValue
+            :tool="secretTool" :result="result" :revealed="revealed" :blocked="blocked" :busy="busy" :error="error"
+            :period="options.totp.period" :still="skipAnimation" :idle="idle" :decoding="decoding" :sealed="sealed"
+            @reveal="toggleReveal" @start="generateFromBox"
+          />
+          <form :id="formId" class="gen-options" @submit.prevent="generate">
+            <SecretOptions :tool="secretTool" :options="options" />
+          </form>
         </div>
-        <p v-if="error" class="error" role="alert">{{ error }}</p>
-        <div v-if="tab === 'color'" class="output-actions color-result">
-          <span class="color-swatch" :style="{ backgroundColor: displayValue }" aria-hidden="true" />
-          <code class="output-value" data-testid="generated-value">{{ displayValue }}</code>
-          <CopyButton :key="result?.value" :text="displayValue" :disabled="!result" label="Copy hex color" />
+      </div>
+      <div v-else-if="tab === 'color'" class="gen-wrap">
+        <div class="gen">
+          <section class="gen-hero gen-side" :class="{ pressable: result && !busy }" aria-label="Generated value" @click="pressColorBox">
+            <div class="color-wheel" :class="{ idle: !result && !busy && !skipAnimation }" aria-hidden="true">
+              <div ref="colorShade" class="color-shade" :style="{ opacity: 1 - colorBrightness }" />
+              <div ref="colorMarker" class="color-marker" :class="{ visible: busy || colorPosition }" :style="{ transform: colorPosition || undefined }"><span /></div>
+            </div>
+            <p v-if="error" class="error" role="alert">{{ error }}</p>
+            <div class="gen-side-text">
+              <div class="gen-hex">
+                <span class="gen-chip" :class="{ none: !result }" :style="result ? { backgroundColor: result.value } : undefined" aria-hidden="true" />
+                <code class="gen-value" data-testid="generated-value">{{ result?.value ?? "#------" }}</code>
+              </div>
+              <div v-if="result" class="gen-actions"><CopyButton :key="result.value" :text="result.value" label="Copy hex color" /></div>
+              <button v-else type="button" class="gen-start" :disabled="busy" @click="generateFromBox">Press here to generate.</button>
+            </div>
+          </section>
+          <form :id="formId" class="gen-options" @submit.prevent="generate">
+            <section class="gen-box gen-picks" aria-label="Chosen colors">
+              <div class="gen-row">
+                <span>Chosen colors <small v-if="colorHistory.length">{{ colorHistory.length }}</small></span>
+                <p class="gen-hint" :class="{ 'sr-only': !colorCopyStatus }" role="status">{{ colorCopyStatus }}</p>
+                <CopyButton v-if="colorHistory.length" :text="colorHistoryText" label="Copy all colors" />
+              </div>
+              <ol v-if="colorHistory.length" class="gen-swatches">
+                <li v-for="(color, index) in colorHistory" :key="index">
+                  <button type="button" :aria-label="'Copy ' + color" @click="copyPick(color)"><span class="gen-chip" :style="{ backgroundColor: color }" aria-hidden="true" /><code>{{ color }}</code></button>
+                </li>
+              </ol>
+              <p v-else class="gen-hint">Colors you generate collect here.</p>
+            </section>
+            <div class="gen-box gen-plain">
+              <ToggleSwitch small :checked="autoCopyColor" @change="setAutoCopyColor">Copy each color automatically</ToggleSwitch>
+              <ToggleSwitch small :checked="skipAnimation" @change="setSkipAnimation">Skip animation</ToggleSwitch>
+            </div>
+          </form>
         </div>
-        <template v-else-if="result">
-          <code class="output-value" :class="{ code: tab === 'totp' }" data-testid="generated-value">{{ displayValue }}</code>
-          <div class="output-actions">
-            <button type="button" class="pill-btn" :aria-pressed="revealed" aria-label="Reveal generated value" @click="revealed = !revealed">{{ revealed ? "Hide" : "Reveal" }}</button>
-            <CopyButton :key="result.value" :text="result.value" label="Copy value" />
-          </div>
-          <div v-if="result.bits !== null" class="strength" role="meter" aria-label="Strength" :aria-valuenow="strength" aria-valuemin="0" :aria-valuemax="FULL_BITS" :aria-valuetext="Math.round(result.bits) + ' bits'">
-            <span class="strength-track"><span :style="{ width: strength / FULL_BITS * 100 + '%' }" /></span>
-            <span>{{ Math.round(result.bits) }} bits</span>
-          </div>
-          <p v-if="result.remaining !== null" class="result-meta">Changes in about {{ result.remaining }} s.</p>
-          <p v-if="result.detail" class="result-meta">{{ result.detail }}</p>
-        </template>
-        <p v-else-if="!error" class="result-meta">{{ busy ? 'Generating…' : 'Your generated value will appear here.' }}</p>
-      </section>
-      <span class="sr-only" role="status">{{ busy ? 'Generating…' : result && !error ? (tab === 'color' ? 'Generated color ' + result.value : 'Generated value ready.') : '' }}</span>
-      <section v-if="tab === 'color' && colorHistory.length" class="color-history" aria-label="Chosen colors">
-        <div class="color-history-header">
-          <h3>Chosen colors</h3>
-          <div class="output-actions">
-            <CopyButton :text="colorHistoryText" label="Copy all colors" />
-          </div>
-        </div>
-        <p class="result-meta" :class="{ 'sr-only': !colorCopyStatus }" role="status">{{ colorCopyStatus }}</p>
-        <ol class="color-history-list">
-          <li v-for="(color, index) in colorHistory" :key="index">
-            <span class="color-swatch" :style="{ backgroundColor: color }" aria-hidden="true" />
-            <code>{{ color }}</code>
-          </li>
-        </ol>
-      </section>
-      <Transition name="celebration">
-        <div v-if="celebratedColor" class="color-celebration" aria-hidden="true">
-          <div class="color-celebration-card" :style="{ '--chosen-color': celebratedColor }">
-            <div class="celebration-swatch"><span /></div>
-            <strong>Color picked</strong>
-            <code>{{ celebratedColor }}</code>
-          </div>
-        </div>
-      </Transition>
-      <form v-if="selected" v-show="tab !== 'color'" :id="formId" class="options-body" @submit.prevent="generate">
-        <template v-if="tab === 'password'">
-          <label class="field wide"><span>Length <b>{{ options.password.length }}</b></span>
-            <RangeSlider v-model="options.password.length" :min="8" :max="128" />
-          </label>
-          <ToggleSwitch small :checked="options.password.use_upper" @change="options.password.use_upper = checked($event)">Uppercase A-Z</ToggleSwitch>
-          <ToggleSwitch small :checked="options.password.use_lower" @change="options.password.use_lower = checked($event)">Lowercase a-z</ToggleSwitch>
-          <ToggleSwitch small :checked="options.password.use_digits" @change="options.password.use_digits = checked($event)">Digits 0-9</ToggleSwitch>
-          <ToggleSwitch small :checked="options.password.use_symbols" @change="options.password.use_symbols = checked($event)">Symbols</ToggleSwitch>
-          <ToggleSwitch small :checked="options.password.exclude_ambiguous" @change="options.password.exclude_ambiguous = checked($event)">Leave out look-alikes (I l 1 O 0 o)</ToggleSwitch>
-        </template>
-        <template v-else-if="tab === 'passphrase'">
-          <label class="field wide"><span>Words <b>{{ options.passphrase.words }}</b></span>
-            <RangeSlider v-model="options.passphrase.words" :min="3" :max="12" />
-          </label>
-          <label class="field wide">Separator
-            <input v-model="options.passphrase.separator" type="text" maxlength="3" aria-label="Separator" />
-          </label>
-          <ToggleSwitch small :checked="options.passphrase.capitalize" @change="options.passphrase.capitalize = checked($event)">Capitalise each word</ToggleSwitch>
-          <ToggleSwitch small :checked="options.passphrase.add_number" @change="options.passphrase.add_number = checked($event)">Add a digit</ToggleSwitch>
-        </template>
-        <template v-else-if="tab === 'pin'">
-          <label class="field wide"><span>Digits <b>{{ options.pin.length }}</b></span>
-            <RangeSlider v-model="options.pin.length" :min="4" :max="12" />
-          </label>
-        </template>
-        <template v-else-if="tab === 'totp-secret'">
-          <label class="field">Issuer (optional)
-            <input v-model="options.totpSecret.issuer" type="text" />
-          </label>
-          <label class="field">Account (optional)
-            <input v-model="options.totpSecret.account" type="text" />
-          </label>
-        </template>
-        <template v-else-if="tab === 'totp'">
-          <label class="field wide">Secret
-            <input v-model="options.totp.secret" type="password" autocomplete="off" spellcheck="false" autofocus />
-          </label>
-          <label class="field">Digits
-            <select v-model.number="options.totp.digits">
-              <option :value="6">6</option>
-              <option :value="7">7</option>
-              <option :value="8">8</option>
-            </select>
-          </label>
-          <label class="field">Period (seconds)
-            <input v-model.number="options.totp.period" type="number" min="15" max="120" />
-          </label>
-        </template>
-      </form>
-      <p v-if="tab !== 'color'" class="storage-note">Copy your value before closing. Generated values aren’t saved.</p>
+      </div>
+      <ColorFlood :color="celebratedColor" :copied="autoCopyColor" @press="copyFlood" />
       <template #footer>
-        <div v-if="tab === 'color'" class="color-auto-copy">
-          <ToggleSwitch small :checked="autoCopyColor" @change="setAutoCopyColor">Copy each color automatically</ToggleSwitch>
-        </div>
+        <ToggleSwitch v-if="secretTool" small :checked="skipAnimation" @change="setSkipAnimation">Skip animation</ToggleSwitch>
+        <p v-if="!blocked" class="gen-unsaved" :class="{ tight: secretTool }">Not saved. Copy {{ tab === 'color' ? 'your colors' : 'it' }} before you close.</p>
         <button
-          type="submit" :form="formId" class="pill-btn primary generate" :autofocus="tab !== 'totp'"
+          ref="generateButton" type="submit" :form="formId" class="pill-btn primary generate" :autofocus="tab !== 'totp'"
           :disabled="busy || !!blocked" :aria-busy="busy"
         >{{ generateLabel }}</button>
       </template>
@@ -556,67 +531,6 @@ onBeforeUnmount(() => {
 .tool-description { color: var(--muted); font-size: 14px; }
 .tool-meta { margin-top: auto; padding-top: 16px; color: var(--muted); font-size: 12px; }
 
-.output-card { display: grid; justify-items: center; align-content: center; gap: 8px; min-height: 96px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); text-align: center; }
-.output-card.empty { border-style: dashed; background: none; }
-.output-value { display: block; overflow-wrap: anywhere; white-space: pre-wrap; font: 500 24px/1.5 var(--mono); }
-.output-value.code { letter-spacing: .08em; }
-.result-meta, .storage-note { margin: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-.strength { display: flex; align-items: center; gap: 8px; width: 100%; color: var(--muted); font-size: 12px; }
-.strength-track { flex: 1; height: 4px; border-radius: var(--radius-full); background: var(--border); overflow: hidden; }
-.strength-track span { display: block; height: 100%; background: var(--accent); }
-.output-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.output-actions :deep(button.copy) { gap: 6px; min-height: 36px; padding: 6px 10px; }
-.output-actions :deep(button.copy.idle)::after { content: "Copy"; }
-.color-wheel {
-  position: relative;
-  pointer-events: none;
-  justify-self: center;
-  width: min(100%, 192px);
-  aspect-ratio: 1;
-  margin: 8px;
-  border-radius: var(--radius-full);
-  background:
-    radial-gradient(circle closest-side, white, transparent),
-    conic-gradient(in srgb, red, yellow, lime, cyan, blue, magenta, red);
-  forced-color-adjust: none;
-}
-.color-shade { position: absolute; inset: 0; border-radius: var(--radius-full); background: black; }
-.color-marker { position: absolute; inset: 0; display: grid; place-items: center; visibility: hidden; }
-.color-marker.visible { visibility: visible; }
-.color-marker span { width: 20px; height: 20px; border: 2px solid white; border-radius: var(--radius-full); outline: 2px solid black; }
-.color-result { justify-content: center; }
-.color-result :deep(button.copy) { min-height: 44px; min-width: 44px; }
-.color-swatch { width: 24px; height: 24px; border: 1px solid var(--border); border-radius: var(--radius-md); forced-color-adjust: none; }
-.color-history { display: grid; gap: 8px; margin-top: 16px; }
-.color-history-header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
-.color-history-header h3 { margin: 0; font-size: .9rem; }
-.color-history-header :deep(button.copy) { min-height: 44px; min-width: 44px; }
-.color-history-header :deep(button.copy.idle)::after { content: "Copy all"; }
-.color-history-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 128px), 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
-.color-history-list li { display: flex; align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
-.color-auto-copy { margin-inline-end: auto; }
-.color-auto-copy :deep(.toggle) { min-height: 44px; }
-.color-celebration { position: absolute; z-index: 1; inset: 0; display: grid; place-items: center; padding: 16px; pointer-events: none; }
-.color-celebration-card { display: grid; justify-items: center; gap: 6px; width: min(100%, 244px); padding: 28px 16px 20px; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--surface); color: var(--text); }
-.celebration-swatch { position: relative; width: 72px; height: 72px; margin-bottom: 12px; }
-.celebration-swatch span { display: block; width: 100%; height: 100%; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--chosen-color); forced-color-adjust: none; }
-.celebration-swatch::before, .celebration-swatch::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--chosen-color); border-radius: var(--radius-full); opacity: 0; animation: color-ripple 850ms ease-out; }
-.celebration-swatch::after { animation-delay: 180ms; }
-.celebration-enter-active, .celebration-leave-active { transition: opacity 220ms ease; }
-.celebration-enter-active .color-celebration-card, .celebration-leave-active .color-celebration-card { transition: transform 220ms ease; }
-.celebration-enter-from, .celebration-leave-to { opacity: 0; }
-.celebration-enter-from .color-celebration-card, .celebration-leave-to .color-celebration-card { transform: translateY(8px) scale(.96); }
-@keyframes color-ripple {
-  from { opacity: .45; transform: scale(1); }
-  to { opacity: 0; transform: scale(1.45); }
-}
-.options-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 8px 32px; margin-top: 16px; }
-.storage-note { margin-top: 16px; }
-.field { display: grid; align-content: start; gap: 8px; font-size: 14px; }
-.field.wide { grid-column: 1 / -1; }
-.field input:not([type=range]), .field select { width: 100%; min-width: 0; }
-.options-body :deep(.toggle) { display: flex; flex-direction: row-reverse; justify-content: space-between; gap: 8px; min-height: 32px; }
-.error { margin: 0; font-size: .85rem; overflow-wrap: anywhere; }
 .generate { min-height: 44px; white-space: nowrap; }
 @media (max-width: 767px) {
   .generator :deep(.page-column) { padding: 12px 12px 32px; }
@@ -631,12 +545,6 @@ onBeforeUnmount(() => {
   .tool-grid :deep(.card-body) { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 16px; min-height: 64px; }
   .tool-icon { grid-row: span 2; margin: 0; }
   .tool-meta { display: none; }
-  .options-body { grid-template-columns: 1fr; }
-  .field input:not([type=range]), .field select { font-size: max(1em, 16px); }
   .generate { flex: 1; }
-}
-@media (pointer: coarse), (max-width: 767px) {
-  .options-body :deep(.toggle), .field input:not([type=range]), .field select, .output-actions :deep(button) { min-height: 44px; }
-  .output-actions :deep(button) { min-width: 44px; }
 }
 </style>
