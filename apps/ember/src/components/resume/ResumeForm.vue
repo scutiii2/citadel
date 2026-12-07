@@ -49,7 +49,7 @@ function move<T>(list: T[], index: number, step: -1 | 1): void {
           <textarea :value="resume.links.join('\n')" @input="resume.links = lines($event)" rows="2" :maxlength="MAX.links * (MAX.link + 1)" placeholder="linkedin.com/in/you" spellcheck="false"></textarea>
         </label>
         <label class="r-field r-contact-wide">Summary
-          <textarea v-model="resume.summary" rows="3" :maxlength="MAX.summary"></textarea>
+          <textarea v-model="resume.summary" rows="5" :maxlength="MAX.summary"></textarea>
         </label>
       </div>
     </fieldset>
@@ -92,7 +92,7 @@ function move<T>(list: T[], index: number, step: -1 | 1): void {
             </label>
           </div>
           <label class="r-field">Achievements, one per line ({{ filled(job.bullets) }}/{{ MAX.bullets }})
-            <textarea :value="job.bullets.join('\n')" @input="job.bullets = lines($event)" rows="3" :maxlength="MAX.bullets * (MAX.bullet + 1)"></textarea>
+            <textarea :value="job.bullets.join('\n')" @input="job.bullets = lines($event)" rows="5" :maxlength="MAX.bullets * (MAX.bullet + 1)"></textarea>
           </label>
         </div>
         <button type="button" class="add-entry pill-btn" :disabled="resume.experience.length >= MAX.experience" @click="resume.experience.push(emptyJob())">Add experience</button>
@@ -135,7 +135,7 @@ function move<T>(list: T[], index: number, step: -1 | 1): void {
             </label>
           </div>
           <label class="r-field">Details
-            <input v-model="school.details" type="text" :maxlength="MAX.bullet" />
+            <textarea v-model="school.details" rows="2" :maxlength="MAX.bullet"></textarea>
           </label>
         </div>
         <button type="button" class="add-entry pill-btn" :disabled="resume.education.length >= MAX.education" @click="resume.education.push(emptySchool())">Add education</button>
@@ -179,7 +179,7 @@ function move<T>(list: T[], index: number, step: -1 | 1): void {
             <input v-model="project.name" type="text" :maxlength="MAX.name" />
           </label>
           <label class="r-field">Description
-            <input v-model="project.description" type="text" :maxlength="MAX.bullet" />
+            <textarea v-model="project.description" rows="2" :maxlength="MAX.bullet"></textarea>
           </label>
           <label class="r-field">Highlights, one per line ({{ filled(project.bullets) }}/{{ MAX.bullets }})
             <textarea :value="project.bullets.join('\n')" @input="project.bullets = lines($event)" rows="2" :maxlength="MAX.bullets * (MAX.bullet + 1)"></textarea>
@@ -199,7 +199,7 @@ function move<T>(list: T[], index: number, step: -1 | 1): void {
 .resume-section legend { padding: 0; font-size: .92rem; font-weight: 650; }
 .r-contact-wide { grid-column: 1 / -1; }
 .r-count { margin-inline-start: 6px; color: var(--muted); font-size: .78rem; font-weight: 400; }
-.r-field { display: grid; gap: 6px; min-width: 0; font-size: .85rem; }
+.r-field { display: grid; align-content: start; gap: 6px; min-width: 0; font-size: .85rem; }
 .r-field input, .r-field textarea { width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); color: var(--text); font: inherit; }
 .r-field textarea { resize: vertical; overflow-y: auto; scrollbar-gutter: stable; }
 .r-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 10px; }
@@ -215,7 +215,6 @@ function move<T>(list: T[], index: number, step: -1 | 1): void {
 /* One layer at a time: the step bar names it, so the legend is for screen readers. */
 .sectioned > fieldset > legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .sectioned .r-contact { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.sectioned .r-contact textarea { height: 44px; resize: none; }
 .sectioned .r-field { gap: 4px; font-size: 12px; }
 /* Beats the info page's `input { font: inherit }`, which would shrink the text to the label's size. */
 .resume-form.sectioned .r-field input, .resume-form.sectioned .r-field textarea { font-size: 16px; }
