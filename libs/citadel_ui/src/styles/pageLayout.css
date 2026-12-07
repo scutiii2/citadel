@@ -55,3 +55,13 @@
   .has-header .page-head { margin-bottom: 12px; }
   .has-header .page-column { padding-top: 16px; }
 }
+
+/* Portrait: the page's own header is 56px; the back arrow is 40px, offset so its glyph sits on the content's left edge. */
+.page-back { display: none; }
+@media (max-width: 767px) {
+  .page-back { display: grid; place-items: center; flex: none; width: 40px; height: 40px; margin-inline-start: -8px; padding: 0; border: none; border-radius: var(--radius-full); background: transparent; color: var(--text); cursor: pointer; }
+  .page-back:hover { background: var(--surface); }
+  .page-back svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .frame .page-head { min-height: 56px; margin-bottom: 8px; flex-wrap: nowrap; }
+  .frame .page-column { padding-top: 0; }
+}

@@ -9,7 +9,7 @@ const views = readdirSync(features, { recursive: true })
   .filter((name): name is string => typeof name === "string" && name.endsWith("View.vue"));
 const EXEMPT = new Set([
   "ChatView.vue", "AuthView.vue", "LegalView.vue", "ConnectView.vue", "VerifyEmailView.vue",
-  "NoAccessView.vue", "SharedChatView.vue", "SharedFolderView.vue",
+  "NoAccessView.vue", "SharedChatView.vue", "SharedFolderView.vue", "ProfileMenuView.vue",
 ]);
 
 describe("page layouts", () => {

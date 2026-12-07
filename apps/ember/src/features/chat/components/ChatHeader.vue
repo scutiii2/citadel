@@ -252,7 +252,9 @@ button.context[aria-expanded="true"] {
     gap: 4px 8px;
     padding: 6px 16px;
   }
-  .title { flex: 1; max-width: none; }
+  /* The title sits in the burger bar above; this row keeps only the agent and the actions. */
+  .title { display: none; }
+  .chat-header { justify-content: flex-end; }
   .desktop-action, .spacer { display: none; }
   .chat-header :deep(.agent-tag) { order: 4; flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; }
   .context-box { flex-shrink: 0; }

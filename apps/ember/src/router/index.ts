@@ -118,6 +118,8 @@ export const router = createRouter({
       component: () => import("../features/settings/SettingsView.vue"),
       meta: { permission: "chat.use" },
     },
+    // Portrait only: the Profile tab, a page listing every page that is not in the bottom bar.
+    { path: "/more", name: "more", component: () => import("../features/account/ProfileMenuView.vue"), meta: { anyAccount: true } },
     {
       path: "/account",
       name: "account",

@@ -46,7 +46,7 @@ describe("UsageMeter", () => {
 
   it("opens the numbers with a link to the Usage page, and reads them again", async () => {
     const { wrapper } = await setup();
-    expect(wrapper.find(".panel").exists()).toBe(false);
+    expect(wrapper.get(".panel").attributes("inert")).toBeDefined();
 
     await button(wrapper).trigger("click");
     await flushPromises();
@@ -72,17 +72,17 @@ describe("UsageMeter", () => {
 
     await open();
     await wrapper.get(".usage-meter").trigger("keydown", { key: "Escape" });
-    expect(wrapper.find(".panel").exists()).toBe(false);
+    expect(wrapper.get(".panel").attributes("inert")).toBeDefined();
 
     await open();
     document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
     await flushPromises();
-    expect(wrapper.find(".panel").exists()).toBe(false);
+    expect(wrapper.get(".panel").attributes("inert")).toBeDefined();
 
     await open();
     await router.push("/usage");
     await flushPromises();
-    expect(wrapper.find(".panel").exists()).toBe(false);
+    expect(wrapper.get(".panel").attributes("inert")).toBeDefined();
   });
 
   it("is not shown when no limit is set or the usage cannot be read", async () => {
@@ -121,7 +121,7 @@ describe("UsageMeter", () => {
 
     await wrapper.get("dialog").trigger("keydown", { key: "Escape" });
 
-    expect(wrapper.find(".panel").exists()).toBe(true);
+    expect(wrapper.get(".panel").attributes("inert")).toBeUndefined();
   });
 
   it("never shows one account the numbers of another", async () => {

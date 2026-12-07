@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
 import { computed, nextTick, onActivated, onDeactivated, onMounted, ref, watch } from "vue";
-import EmberLogo from "../../../components/layout/EmberLogo.vue";
 import { ConfirmModal } from "@citadel/ui";
 import ChatHeader from "../components/ChatHeader.vue";
 import ChatInput from "../components/ChatInput.vue";
@@ -439,7 +438,7 @@ useChatShortcuts({
       </template>
     </ConversationSidebar>
     <FolderDialogs ref="folderDialogs" />
-    <div v-if="drawerOpen" class="backdrop" @click="drawerOpen = false" />
+    <div :class="['backdrop', { open: drawerOpen }]" aria-hidden="true" @click="drawerOpen = false" />
     <button
       type="button"
       :class="['collapse', { collapsed: sidebarCollapsed }]"
@@ -465,7 +464,7 @@ useChatShortcuts({
           <path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
         </svg>
       </button>
-      <span class="mobile-brand"><EmberLogo /> <strong>ember</strong></span>
+      <h1 class="mobile-title">{{ active?.title ?? 'New chat' }}</h1>
       <button type="button" class="new-mobile-chat" aria-label="New chat" title="New chat" @click="onNew">
         <svg class="line-icon" viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M12 5H5v14h14v-7M14 4l6 6M10 14l2-6 6-6 4 4-6 6z" /></svg>
       </button>
@@ -768,23 +767,23 @@ useChatShortcuts({
   }
   .sidebar {
     position: absolute;
-    inset: auto 0 0;
+    inset: 0 auto 0 0;
     z-index: 20;
-    width: 100%;
-    height: min(80%, 640px);
+    width: min(320px, 85%);
+    height: 100%;
     padding: 8px 16px 16px;
     border: 1px solid var(--border);
-    border-bottom: none;
-    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    border-left: none;
+    border-radius: 0 var(--radius-xl) var(--radius-xl) 0;
     background: var(--bg);
     visibility: hidden;
-    transform: translateY(100%);
-    transition: transform 0.2s ease, visibility 0s 0.2s;
+    transform: translateX(-100%);
+    transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s 0.3s;
   }
   .sidebar.open {
     visibility: visible;
     transform: none;
-    transition: transform 0.2s ease;
+    transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
   .sheet-heading {
     display: flex;
@@ -824,11 +823,12 @@ useChatShortcuts({
     justify-content: space-between;
     flex-shrink: 0;
     min-height: 56px;
-    padding: 4px 12px;
-    border-bottom: 1px solid var(--border);
+    gap: 8px;
+    padding: 0 16px;
   }
-  .mobile-brand { display: flex; align-items: center; gap: 8px; font-size: 1.2em; }
-  .mobile-brand svg { width: 26px; height: 26px; }
+  .mobile-header button:first-child { margin-inline-start: -8px; }
+  .mobile-header button:last-child { margin-inline-end: -8px; }
+  .mobile-title { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1rem; font-weight: 700; }
   .mobile-header button, .sheet-heading button {
     display: grid;
     place-items: center;
@@ -852,6 +852,10 @@ useChatShortcuts({
     inset: 0;
     z-index: 10;
     background: rgba(0, 0, 0, 0.35);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.3s;
   }
+  .backdrop.open { opacity: 1; pointer-events: auto; }
 }
 </style>

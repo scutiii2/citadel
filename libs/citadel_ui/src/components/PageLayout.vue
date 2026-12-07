@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { inject } from "vue";
 import ActionsScope from "./ActionsScope.vue";
 // Shared component copies: apply future fixes in both ember_web and ember_admin.
 defineProps<{
@@ -8,12 +9,17 @@ defineProps<{
   /** Keep workspace panels in the view height so their own lists can scroll. */
   fill?: boolean;
 }>();
+/** An app may provide `pageBack`: a function that returns to where the page was opened from. Shown as a back arrow in portrait. */
+const back = inject<{ value: (() => void) | null } | null>("pageBack", null);
 </script>
 
 <template>
   <section class="page info-page" :class="{ 'page-layout-fill': fill }">
     <div class="page-column" :class="{ 'page-column-wide': wide }">
       <header class="page-head">
+        <button v-if="back?.value" type="button" class="page-back" aria-label="Back" @click="back.value()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>
+        </button>
         <div class="page-head-copy">
           <h2 class="page-title">{{ title }}</h2>
           <p v-if="description" class="page-description">{{ description }}</p>
