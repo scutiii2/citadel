@@ -16,6 +16,7 @@ import { downloadAll } from "./downloadAll";
 import ResumeViewer from "./ResumeViewer.vue";
 import ResumeSheet from "./ResumeSheet.vue";
 import { useResumeFill } from "./useResumeFill";
+import { useWaitStages, type Waiting } from "./useWaitStages";
 import "./panel.css";
 
 /** `skip` is the one "Skip animation" setting of all generators; the page owns it. */
@@ -48,6 +49,8 @@ const pasteText = ref("");
 const fileName = ref("");
 /** That file itself, for the full-screen preview; unset for pasted text. */
 const attached = ref<File>();
+/** The file being read right now, so the preview can show it while it waits. */
+const incoming = ref<File>();
 const reading = ref(false);
 const busy = ref(false);
 const sealed = ref(false);
@@ -76,6 +79,8 @@ const importing = computed(() => reading.value || typing.value);
 const working = computed(() => importing.value || busy.value);
 const ready = computed(() => hasContent(resume.value));
 const done = computed(() => downloads.value.length > 0);
+const waiting = computed<Waiting | undefined>(() => (reading.value ? "reading" : busy.value ? "writing" : undefined));
+const stage = useWaitStages(() => waiting.value);
 const formatNames = computed(() => formats.value.map(format => format.toUpperCase()).join(", "));
 
 const headline = computed(() => {
@@ -86,6 +91,7 @@ const headline = computed(() => {
   return ready.value ? "Press here to generate." : "Press here to import a resume.";
 });
 const hint = computed(() => {
+  if (stage.value) return stage.value;
   if (notice.value) return notice.value;
   if (done.value) return `${formatNames.value} ready to download.`;
   if (fileName.value) return ready.value ? `${fileName.value}. Drop a new file to replace it.` : "Enter a name and one more detail.";
@@ -104,11 +110,13 @@ async function fill(file: File | undefined, body: () => Promise<Record<string, s
   if (working.value) return;
   const mine = ++run;
   reading.value = true;
+  incoming.value = file;
   error.value = notice.value = "";
   try {
     const answer = await apiRequest<{ resume: ResumeData; truncated: boolean }>("POST", "/api/jobs/resume/structure", await body());
     if (mine !== run) return;
     reading.value = false;
+    incoming.value = undefined;
     attached.value = file;
     fileName.value = file?.name ?? "";
     if (!(await pour({ ...emptyResume(), ...answer.resume }))) return;
@@ -117,7 +125,10 @@ async function fill(file: File | undefined, body: () => Promise<Record<string, s
   } catch (err) {
     if (mine === run) error.value = errorMessage(err);
   } finally {
-    if (mine === run) reading.value = false;
+    if (mine === run) {
+      reading.value = false;
+      incoming.value = undefined;
+    }
   }
 }
 
@@ -250,9 +261,9 @@ function pressBox(event: Event): void {
         >
           <p v-if="over === 'hero'" class="drop-cover">{{ fileName ? "Drop to replace " + fileName : "Drop to import" }}</p>
           <ResumeSheet class="ats-sheet" :resume="resume" :idle="!ready && !working && !skip" :writing="(reading || busy) && !skip" />
-          <ResumeViewer class="ats-viewer" :resume="resume" :file="attached" :made="done" :pdf="auth.hasPermission('files.download') ? preview?.href ?? undefined : undefined" />
+          <ResumeViewer class="ats-viewer" :resume="resume" :file="incoming ?? attached" :made="done" :waiting="waiting" :still="!!skip" :pdf="auth.hasPermission('files.download') ? preview?.href ?? undefined : undefined" />
           <div class="ats-state">
-            <button type="button" class="gen-start" :class="{ strong: done }" :disabled="working" @click="ready ? requestGenerate() : fileInput?.click()">{{ headline }}</button>
+            <button type="button" class="gen-start" :class="{ strong: done || working }" :disabled="working" @click="ready ? requestGenerate() : fileInput?.click()">{{ headline }}</button>
             <p v-if="error" class="error ats-small" role="alert">{{ error }}</p>
             <p v-else class="gen-hint ats-small" role="status">{{ hint }}</p>
             <div v-if="done || fileName" class="gen-actions ats-files">
@@ -329,7 +340,7 @@ function pressBox(event: Event): void {
 .drop-cover { position: absolute; z-index: 1; inset: 0; display: grid; place-items: center; margin: 0; padding: 16px; border: 2px dashed var(--accent); border-radius: var(--radius-xl); background: color-mix(in srgb, var(--accent) 16%, var(--bg)); text-align: center; pointer-events: none; }
 .ats-state { display: grid; justify-items: start; gap: 8px; min-width: 0; }
 .ats-state .gen-start { min-height: 32px; text-align: left; }
-.ats-state .gen-start.strong { color: var(--text); font-weight: 600; }
+.ats-state .gen-start.strong { color: var(--text); font-weight: 600; opacity: 1; }
 .ats-small { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
 .ats-files { flex-wrap: wrap; }
 
