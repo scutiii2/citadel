@@ -49,7 +49,7 @@ function move<T>(list: T[], index: number, step: -1 | 1): void {
           <textarea :value="resume.links.join('\n')" @input="resume.links = lines($event)" rows="2" :maxlength="MAX.links * (MAX.link + 1)" placeholder="linkedin.com/in/you" spellcheck="false"></textarea>
         </label>
         <label class="r-field r-contact-wide">Summary
-          <textarea v-model="resume.summary" rows="3" :maxlength="MAX.summary"></textarea>
+          <textarea v-model="resume.summary" rows="5" :maxlength="MAX.summary"></textarea>
         </label>
       </div>
     </fieldset>
@@ -92,7 +92,7 @@ function move<T>(list: T[], index: number, step: -1 | 1): void {
             </label>
           </div>
           <label class="r-field">Achievements, one per line ({{ filled(job.bullets) }}/{{ MAX.bullets }})
-            <textarea :value="job.bullets.join('\n')" @input="job.bullets = lines($event)" rows="3" :maxlength="MAX.bullets * (MAX.bullet + 1)"></textarea>
+            <textarea :value="job.bullets.join('\n')" @input="job.bullets = lines($event)" rows="5" :maxlength="MAX.bullets * (MAX.bullet + 1)"></textarea>
           </label>
         </div>
         <button type="button" class="add-entry pill-btn" :disabled="resume.experience.length >= MAX.experience" @click="resume.experience.push(emptyJob())">Add experience</button>
@@ -215,7 +215,6 @@ function move<T>(list: T[], index: number, step: -1 | 1): void {
 /* One layer at a time: the step bar names it, so the legend is for screen readers. */
 .sectioned > fieldset > legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .sectioned .r-contact { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.sectioned .r-contact textarea { padding-block: 4px; resize: none; }
 .sectioned .r-field { gap: 4px; font-size: 12px; }
 /* Beats the info page's `input { font: inherit }`, which would shrink the text to the label's size. */
 .resume-form.sectioned .r-field input, .resume-form.sectioned .r-field textarea { font-size: 16px; }
