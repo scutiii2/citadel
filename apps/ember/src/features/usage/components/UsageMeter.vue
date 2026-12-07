@@ -147,6 +147,11 @@ h2 { margin: 0; font-size: 1rem; }
 /* Tab variant: a bottom-bar button whose sheet rises above the bar. */
 .tab .meter { flex-direction: column; justify-content: center; gap: 2px; width: 100%; height: 100%; padding: 0; border-radius: 0; background: transparent; color: var(--muted); font-size: 0.7rem; font-weight: 500; }
 .tab .meter[aria-expanded="true"] { color: var(--accent); }
+.tab .meter :deep(.ring) { transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.tab .meter:hover, .tab .meter:focus-visible { background: transparent; color: var(--text); }
+.tab .meter[aria-expanded="true"]:hover { color: var(--accent); }
+.tab .meter:hover :deep(.ring), .tab .meter:focus-visible :deep(.ring) { transform: translateY(-2px) scale(1.12); }
+.tab .meter:active { transform: scale(0.92); }
 .tab .scrim { position: fixed; inset: 0 0 var(--rail-height); z-index: 39; background: rgb(0 0 0 / 40%); opacity: 0; pointer-events: none; transition: opacity 0.2s; }
 .tab.open .scrim { opacity: 1; pointer-events: auto; }
 .tab .panel { position: fixed; top: auto; right: 0; bottom: var(--rail-height); left: 0; width: auto; max-width: none; max-height: 70dvh; border-width: 1px 0 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; transform: translateY(24px); transform-origin: bottom; }
