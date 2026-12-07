@@ -172,6 +172,8 @@ h1 { margin: 0 0 4px; font-size: 32px; }
   background: var(--bg);
 }
 .card :deep(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The password field sets its own padding: match the other fields, so the typed text lines up. */
+.card :deep(.password-field .password-control input) { padding-inline-start: 16px; }
 .card :deep(.primary) {
   margin-top: 16px; /* on top of the form gap, so the main button stands apart from the last field */
   padding: 8px 16px;

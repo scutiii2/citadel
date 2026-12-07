@@ -18,12 +18,19 @@ const visible = defineModel<boolean>("visible", { default: false });
       <button
         type="button"
         aria-label="Show password"
+        :title="visible ? 'Hide password' : 'Show password'"
         :aria-pressed="visible"
         :aria-controls="id ?? inputId"
         :disabled="disabled"
         @mousedown.prevent
         @click="visible = !visible"
-      >{{ visible ? 'Hide' : 'Show' }}</button>
+      >
+        <!-- The eye shows what a press does: open to show the text, struck through to hide it. -->
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" />
+          <path v-if="visible" d="M4 4l16 16" />
+        </svg>
+      </button>
     </div>
   </div>
 </template>
@@ -38,7 +45,7 @@ const visible = defineModel<boolean>("visible", { default: false });
   width: 100%;
   min-width: 0;
   min-height: 44px;
-  padding: 8px 68px 8px 10px;
+  padding: 8px 48px 8px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   font-weight: normal;
@@ -50,20 +57,21 @@ const visible = defineModel<boolean>("visible", { default: false });
 }
 .password-control button {
   position: absolute;
-  top: 4px;
-  right: 4px;
-  bottom: 4px;
-  min-width: 56px;
-  padding: 0 8px;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  padding: 0;
   border: none;
   border-radius: var(--radius-md);
-  font-size: 0.85em;
-  font-weight: 600;
-  color: var(--accent);
+  color: var(--muted);
   background: transparent;
   cursor: pointer;
 }
-.password-control button:hover { background: color-mix(in srgb, var(--accent) 10%, var(--bg)); }
+.password-control svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.password-control button:hover:not(:disabled) { color: var(--accent); }
 .password-control button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .password-control button:disabled { opacity: 0.5; cursor: default; }
 </style>
