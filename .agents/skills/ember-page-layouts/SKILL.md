@@ -33,6 +33,9 @@ Use these existing pages as implementation references:
 
 ## Navigation placement
 
-- **Ember rail** (`NavRail.vue`): header = Overview (wordmark) + Chat. Main list = only pages backed by a dedicated Armory capability (Notes, Memory, Generator, Tickets). Every other page (Capabilities, Agents, Usage, Settings, Profile) goes in `AccountMenu.vue`.
-- **Admin navigation:** use the target app's page registry, permission filtering, and navigation preferences where supported. Use the approved admin shell as the design reference.
+The frame around every page (header, sidebar, bottom bar, profile menu, usage indicator, drawers, portrait layout) is specified in the global `app-shell` skill; follow it and its bundled `reference/shell-mockup.html`. Ember rules that stay here:
 
+- **Sidebar:** Chat is always first and locked. Defaults: pinned to the bottom = Global, Shares, Temp Folders; main list = pages backed by a dedicated Armory capability (Brain, Watched, Places and similar). Capabilities, Agents and Usage live only in the profile menu, never in the sidebar or its hidden list. Users pin to top, pin to bottom or hide any page except Chat from a context menu.
+- **Portrait bar:** always five buttons: Usage (opens a bottom sheet), Brain, Chat, Generator, Profile (a page listing every other page). No main header; each page owns its header.
+- **Admin navigation:** use the target app's page registry, permission filtering, and navigation preferences where supported. Use the approved admin shell as the design reference.
+- The current `NavRail.vue`, `AppHeader.vue` and `AccountMenu.vue` are the legacy implementation until the new shell is built; do not extend them with patterns the skill rejects (a bordered sidebar panel, a header description or help button, an admin-redirect menu entry).
