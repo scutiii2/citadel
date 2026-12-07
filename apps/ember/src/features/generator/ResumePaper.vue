@@ -61,10 +61,10 @@ const entries = computed(() => [
 /* A4 in points: 1em is the 10.5pt body, so the page keeps its proportions at any width. Paper stays white in both themes. */
 .page { min-height: calc(100cqw * 842 / 595); padding: calc(100cqw * 48 / 595) calc(100cqw * 54 / 595); border-radius: var(--radius-sm); background: #fff; color: #1a1a1a; font: calc(100cqw * 10.5 / 595) / 1.35 Calibri, Carlito, Arial, sans-serif; overflow-wrap: anywhere; forced-color-adjust: none; }
 p, ul, h1, h2, h3 { margin: 0; }
-header { padding-bottom: .6em; border-bottom: .16em solid #1f3a5f; }
-h1 { color: #1f3a5f; font-size: 2.2em; line-height: 1.15; }
+header { padding-bottom: .6em; border-bottom: .16em solid #b4480f; }
+h1 { color: #b4480f; font-size: 2.2em; line-height: 1.15; }
 .meta { color: #4a4a4a; font-size: .92em; white-space: pre-wrap; }
-h2 { margin: 1.1em 0 .45em; padding-bottom: .15em; border-bottom: 1px solid #c9d1dc; color: #1f3a5f; font-size: 1.05em; letter-spacing: .08em; text-transform: uppercase; }
+h2 { margin: 1.1em 0 .45em; padding-bottom: .15em; border-bottom: 1px solid #ebcdbb; color: #b4480f; font-size: 1.05em; letter-spacing: .08em; text-transform: uppercase; }
 section + section { margin-top: .7em; }
 h3 { display: flex; justify-content: space-between; gap: 1em; font-size: 1.05em; }
 .dates { color: #4a4a4a; font-size: .9em; font-weight: 400; white-space: nowrap; }

@@ -14,7 +14,7 @@ EXTENSIONS = {"docx": "docx", "pdf": "pdf", "markdown": "md", "html": "html"}
 FONTS = ("Calibri", "Arial", "Times New Roman")
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 # One look for DOCX, PDF and HTML: dark ink for name and headings, grey for secondary lines.
-INK, GREY, TEXT, RULE = "1F3A5F", "4A4A4A", "1A1A1A", "C9D1DC"
+INK, GREY, TEXT, RULE = "B4480F", "4A4A4A", "1A1A1A", "EBCDBB"
 
 
 def _clean(value: str) -> str:
