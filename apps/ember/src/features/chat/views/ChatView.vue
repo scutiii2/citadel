@@ -29,7 +29,6 @@ import { useChatShortcuts } from "../composables/useChatShortcuts";
 import { useFolderCollapse } from "../composables/useFolderCollapse";
 import { useQuestionRetry } from "../composables/useQuestionRetry";
 import { useUsageLimitsStore } from "../../usage/stores/usageLimits";
-import { useSidebarCollapse } from "../composables/useSidebarCollapse";
 import { agentLabelFor } from "../utils/agentLabels";
 import { builtinCommand, type BuiltinCommand } from "../utils/builtinCommands";
 import { questionHistory } from "../../../utils/content/attachments";
@@ -252,9 +251,9 @@ function runCommandForm(text: string): void {
   void chat.send(text);
 }
 
-// Narrow screens only: the sidebar is a drawer toggled by the menu button.
+// The chat list is a drawer, opened by the header's menu button.
 const drawerOpen = ref(false);
-const historyButton = ref<HTMLButtonElement | null>(null);
+const header = ref<InstanceType<typeof ChatHeader> | null>(null);
 const closeHistoryButton = ref<HTMLButtonElement | null>(null);
 // One overlay at a time: the usage sheet announces itself and this drawer closes.
 const closeOnOverlay = (event: Event): void => { if ((event as CustomEvent).detail !== "drawer") drawerOpen.value = false; };
@@ -264,11 +263,8 @@ watch(drawerOpen, async (open) => {
   if (open) window.dispatchEvent(new CustomEvent("ember:overlay", { detail: "drawer" }));
   await nextTick();
   if (open) closeHistoryButton.value?.focus({ preventScroll: true });
-  else if (shown.value) historyButton.value?.focus({ preventScroll: true });
+  else if (shown.value) header.value?.focusMenu();
 });
-// Wider screens: the list can be folded away to give the chat the room.
-const { collapsed: sidebarCollapsed, toggle: toggleSidebar } = useSidebarCollapse();
-
 // The address bar follows the open chat (/chat/<id>) and the other way round.
 // The page is cached behind the other pages (KeepAlive): while it is, the
 // address belongs to them.
@@ -379,6 +375,17 @@ function onSelect(id: string, messageIndex?: number): void {
   drawerOpen.value = false;
 }
 
+// What the screen of a new chat offers.
+const welcome = computed(() => ({
+  name: auth.account?.username,
+  prompts: templates.templates,
+  recent: sortedConversations.value.filter((c) => c.id !== activeId.value).slice(0, 2),
+}));
+watch(
+  () => shown.value && !chatLoading.value && messages.value.length === 0,
+  (empty) => { if (empty) void templates.ensureLoaded(); },
+);
+
 // Tools the user allowed for the open chat ("Allow for this chat").
 const allowedCount = computed(() => (activeId.value ? (allowedTools.value[activeId.value]?.length ?? 0) : 0));
 
@@ -399,7 +406,8 @@ useChatShortcuts({
       id="chat-history"
       aria-label="Conversations"
       @keydown.esc.stop="drawerOpen = false"
-      :class="['sidebar', { open: drawerOpen, collapsed: sidebarCollapsed }]"
+      :class="['sidebar', { open: drawerOpen }]"
+      :inert="drawerOpen ? undefined : true"
       :conversations="sortedConversations"
       :active-id="activeId"
       :locked="false"
@@ -435,7 +443,7 @@ useChatShortcuts({
     >
       <template #header>
         <div class="sheet-heading">
-          <h2>Conversations</h2>
+          <h2>Chats</h2>
           <button ref="closeHistoryButton" type="button" aria-label="Close conversations" @click="drawerOpen = false">
             <svg class="line-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
           </button>
@@ -444,37 +452,16 @@ useChatShortcuts({
     </ConversationSidebar>
     <FolderDialogs ref="folderDialogs" />
     <div :class="['backdrop', { open: drawerOpen }]" aria-hidden="true" @click="drawerOpen = false" />
-    <button
-      type="button"
-      :class="['collapse', { collapsed: sidebarCollapsed }]"
-      :title="sidebarCollapsed ? 'Show chat list' : 'Hide chat list'"
-      aria-label="Chat list"
-      :aria-expanded="!sidebarCollapsed"
-      @click="toggleSidebar"
-    >
-      <svg class="line-icon" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-        <path :d="sidebarCollapsed ? 'M9 5l7 7-7 7' : 'M15 5l-7 7 7 7'" />
-      </svg>
-    </button>
-
     <div
       :class="['main', { 'file-drag': input?.fileDragging }]"
       @dragover="onChatDragOver"
       @dragleave="input?.onFileDragLeave($event)"
       @drop="onChatDrop"
     >
-      <div class="mobile-header">
-      <button ref="historyButton" type="button" class="menu" title="Chats" aria-label="Chats" aria-controls="chat-history" :aria-expanded="drawerOpen" @click="drawerOpen = !drawerOpen">
-        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-          <path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-        </svg>
-      </button>
-      <h1 class="mobile-title">{{ active?.title ?? 'New chat' }}</h1>
-      <button type="button" class="new-mobile-chat" aria-label="New chat" title="New chat" @click="onNew">
-        <svg class="line-icon" viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M12 5H5v14h14v-7M14 4l6 6M10 14l2-6 6-6 4 4-6 6z" /></svg>
-      </button>
-      </div>
       <ChatHeader
+        ref="header"
+        :drawer-open="drawerOpen"
+        @menu="drawerOpen = !drawerOpen"
         :chat-id="activeId"
         :title="active?.title ?? 'New chat'"
         :has-messages="!!active && messages.length > 0"
@@ -524,7 +511,9 @@ useChatShortcuts({
         :can-change="!busy && !working && !retry.active.value"
         :approvals="pendingApprovals"
         :since="clockStart"
-        :commands="commands"
+        :welcome="welcome"
+        @starter="(text: string) => input?.setDraft(text)"
+        @open-chat="onSelect"
         :agent-labels="agentLabels"
         :deciding="deciding"
         :questions="pendingQuestions"
@@ -604,6 +593,8 @@ useChatShortcuts({
               :forced="forceToolApproval"
               @update:mode="chat.setApprovalMode"
             />
+          </template>
+          <template #status>
             <span v-if="working" class="working">
               {{ working }}<template v-if="clockStart"> · <ElapsedTime :since="clockStart" /></template>
             </span>
@@ -708,149 +699,59 @@ useChatShortcuts({
   font-size: 0.8em;
   color: var(--muted);
 }
-.mobile-header, .sheet-heading {
-  display: none;
-}
-.backdrop {
-  display: none;
-}
-
-/* Wider screens: a handle on the list's edge folds it away and back. */
-.collapse {
+.sidebar {
   position: absolute;
-  top: 50%;
-  left: 260px;
-  z-index: 5;
+  inset: 0 auto 0 0;
+  z-index: 40;
+  width: min(320px, 85%);
+  height: 100%;
+  padding: 8px;
+  border: none;
+  border-right: 1px solid var(--border);
+  border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+  visibility: hidden;
+  transform: translateX(-100%);
+  transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s 0.3s;
+}
+.sidebar.open {
+  visibility: visible;
+  transform: none;
+  transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.sheet-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky;
+  top: -8px;
+  z-index: 2;
+  padding: 8px 0 0 8px;
+  background: var(--bg);
+}
+.sheet-heading h2 { margin: 0; font-size: 1.2em; }
+.sheet-heading button {
   display: grid;
   place-items: center;
-  width: 16px;
+  width: 44px;
   height: 44px;
   padding: 0;
-  border: 1px solid var(--border);
-  border-left: none;
-  border-radius: 0 var(--radius-md) var(--radius-md) 0;
-  cursor: pointer;
+  border: none;
+  border-radius: var(--radius-md);
   color: var(--muted);
-  background: var(--surface);
-  transform: translateY(-50%);
-  transition: left 0.2s ease;
+  background: transparent;
+  cursor: pointer;
 }
-.collapse:hover {
-  color: var(--text);
-  border-color: var(--accent);
+.sheet-heading button:hover { color: var(--text); background: var(--surface); }
+.sheet-heading button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sidebar :deep(.row .title) { min-width: 0; }
+.backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  background: rgb(0 0 0 / 40%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s;
 }
-.collapse.collapsed {
-  left: 0;
-}
-.collapse svg {
-  stroke-width: 2;
-}
-@media (min-width: 768px) {
-  .sidebar {
-    transition:
-      width 0.2s ease,
-      padding 0.2s ease,
-      visibility 0s;
-  }
-  /* Out of sight and out of the tab order once it has folded. */
-  .sidebar.collapsed {
-    width: 0;
-    padding-inline: 0;
-    overflow: hidden;
-    border-right-width: 0;
-    visibility: hidden;
-    transition:
-      width 0.2s ease,
-      padding 0.2s ease,
-      visibility 0s 0.2s;
-  }
-}
-
-@media (max-width: 767px) {
-  .collapse {
-    display: none;
-  }
-  .sidebar {
-    position: absolute;
-    inset: 0 auto 0 0;
-    z-index: 20;
-    width: min(320px, 85%);
-    height: 100%;
-    padding: 8px 16px 16px;
-    border: 1px solid var(--border);
-    border-left: none;
-    border-radius: 0 var(--radius-xl) var(--radius-xl) 0;
-    background: var(--bg);
-    visibility: hidden;
-    transform: translateX(-100%);
-    transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s 0.3s;
-  }
-  .sidebar.open {
-    visibility: visible;
-    transform: none;
-    transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
-  }
-  .sheet-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    position: sticky;
-    top: -8px;
-    z-index: 2;
-    padding-top: 12px;
-    background: var(--bg);
-  }
-  .sheet-heading h2 { margin: 0; font-size: 1.2em; }
-  .sidebar :deep(.new-chat) {
-    justify-content: center;
-    border-radius: var(--radius-full);
-    border-color: var(--accent);
-    color: var(--accent-contrast);
-    background: var(--accent);
-  }
-  .sidebar :deep(.new-chat svg) { stroke: currentColor; }
-  .sidebar :deep(.row) { min-height: 52px; }
-  .sidebar :deep(.search input) { min-height: 44px; }
-  .sidebar :deep(.row .title) { min-width: 0; }
-  .mobile-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-shrink: 0;
-    min-height: 56px;
-    gap: 8px;
-    padding: 0 16px;
-  }
-  .mobile-header button:first-child { margin-inline-start: -8px; }
-  .mobile-header button:last-child { margin-inline-end: -8px; }
-  .mobile-title { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1rem; font-weight: 700; }
-  .mobile-header button, .sheet-heading button {
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    padding: 0;
-    border: none;
-    border-radius: var(--radius-md);
-    color: var(--muted);
-    background: transparent;
-    cursor: pointer;
-  }
-  .mobile-header button:hover, .sheet-heading button:hover { color: var(--text); background: var(--surface); }
-  .mobile-header button:focus-visible, .sheet-heading button:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-  .backdrop {
-    display: block;
-    position: absolute;
-    inset: 0;
-    z-index: 10;
-    background: rgba(0, 0, 0, 0.35);
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.3s;
-  }
-  .backdrop.open { opacity: 1; pointer-events: auto; }
-}
+.backdrop.open { opacity: 1; pointer-events: auto; }
 </style>

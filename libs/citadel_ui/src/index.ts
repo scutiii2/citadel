@@ -1,6 +1,7 @@
 // The one entry point of @citadel/ui. Apps import from here, never from a deep path.
 export { default as AuthCard } from "./components/AuthCard.vue";
 export { default as BaseModal } from "./components/BaseModal.vue";
+export { default as PanelDrawer } from "./components/PanelDrawer.vue";
 export { default as DeleteButton } from "./components/DeleteButton.vue";
 export { default as PageLayout } from "./components/PageLayout.vue";
 export { default as PageSkeleton } from "./components/PageSkeleton.vue";

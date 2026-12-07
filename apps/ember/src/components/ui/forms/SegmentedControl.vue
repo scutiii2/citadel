@@ -136,7 +136,7 @@ button.segment:hover:not(:disabled) {
   color: var(--accent);
 }
 button.segment:disabled {
-  cursor: default;
+  cursor: not-allowed;
   opacity: 0.45;
 }
 button.segment:focus-visible {

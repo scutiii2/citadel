@@ -158,7 +158,7 @@ header {
 }
 .toggle:hover {
   color: var(--text);
-  background: var(--bg);
+  background: var(--surface);
 }
 .name {
   flex: 1;
@@ -170,7 +170,7 @@ header {
   padding: 0 7px;
   border-radius: var(--radius-full);
   font-weight: 400;
-  background: var(--bg);
+  background: var(--surface);
 }
 .kind {
   flex-shrink: 0;
@@ -216,7 +216,7 @@ header:hover .more,
 .list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;

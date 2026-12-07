@@ -46,7 +46,7 @@ describe("ChatHeader", () => {
   it("shows the title and the agent it talks to", () => {
     const w = mountHeader();
 
-    expect(w.get("h2.title").text()).toBe("Usage page");
+    expect(w.get("h1.title").text()).toBe("Usage page");
     expect(w.text()).toContain("Talking to Test Agent");
   });
 
@@ -164,6 +164,32 @@ describe("ChatHeader", () => {
     });
   });
 
+  it("moves the pills into the menu when the row is too narrow for the title", async () => {
+    let resize: (entries: unknown[]) => void = () => {};
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: (entries: unknown[]) => void) { resize = callback; }
+      observe() {}
+      disconnect() {}
+    });
+    const w = mountHeader({ chatId: "c-1", hasMessages: true, breakdown: {
+      tokens: 30_000, window: 100_000, parts: [{ id: "messages", label: "Messages", tokens: 30_000 }],
+    }, contextPercent: 30 });
+
+    resize([{ contentRect: { width: 300 } }]);
+    await w.vm.$nextTick();
+    expect((w.get("button.context").element as HTMLElement).style.display).toBe("none");
+
+    await iconButton(w, "More").trigger("click");
+    expect(menuItem("Context 30%")).toBeTruthy();
+    expect([...document.querySelectorAll("[role='menuitem']")].some((b) => b.textContent?.includes("Memory"))).toBe(true);
+    menuItem("Context 30%").click();
+    await w.vm.$nextTick();
+    expect(document.querySelector("[data-test=context-panel]")).not.toBeNull();
+
+    w.unmount();
+    vi.unstubAllGlobals();
+  });
+
   it("leaves out the meter before any answer", () => {
     expect(mountHeader({ contextPercent: null }).find(".context").exists()).toBe(false);
   });
@@ -174,11 +200,15 @@ describe("ChatHeader", () => {
     expect(w.findAll("button.action")).toHaveLength(0);
   });
 
-  it("emits export and share from its icon buttons", async () => {
+  it("emits export and share from the menu", async () => {
     const w = mountHeader();
 
-    await iconButton(w, "Export").trigger("click");
-    await iconButton(w, "Share").trigger("click");
+    await iconButton(w, "More").trigger("click");
+    menuItem("Export Markdown").click();
+    await w.vm.$nextTick();
+    await iconButton(w, "More").trigger("click");
+    menuItem("Share chat").click();
+    await w.vm.$nextTick();
 
     expect(w.emitted("export")).toHaveLength(1);
     expect(w.emitted("share")).toHaveLength(1);

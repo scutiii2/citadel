@@ -193,7 +193,7 @@ header {
 }
 .buttons button:disabled,
 .opt:disabled {
-  cursor: default;
+  cursor: not-allowed;
   opacity: 0.45;
 }
 .note {

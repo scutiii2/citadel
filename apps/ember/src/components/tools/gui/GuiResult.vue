@@ -106,7 +106,7 @@ const scalars = computed(() =>
 .symbol { color: var(--success); }
 .icon, .copy { display: inline-flex; align-items: center; justify-content: center; height: 34px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: var(--text); cursor: pointer; }
 .icon { width: 34px; padding: 0; }
-.icon:disabled { cursor: default; opacity: 0.5; }
+.icon:disabled { cursor: not-allowed; opacity: 0.5; }
 .copy { padding: 0 14px; font-weight: 600; }
 .bar { height: 6px; border-radius: var(--radius-full); background: var(--surface); overflow: hidden; }
 .fill { height: 100%; border-radius: var(--radius-full); transition: width 0.25s, background-color 0.25s; }

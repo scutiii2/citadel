@@ -210,7 +210,7 @@ button {
   font: inherit;
 }
 button:disabled {
-  cursor: default;
+  cursor: not-allowed;
   opacity: 0.5;
 }
 .primary {

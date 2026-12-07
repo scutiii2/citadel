@@ -159,10 +159,10 @@ useOutsideClose(root, open, () => { open.value = false; }, "click");
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
-  border: 1px solid var(--border);
+  border: none;
   border-radius: var(--radius-full);
   color: var(--muted);
-  background: var(--surface);
+  background: transparent;
   font: inherit;
   font-size: 0.8em;
   cursor: pointer;
@@ -170,7 +170,7 @@ useOutsideClose(root, open, () => { open.value = false; }, "click");
 .mode-chip:hover,
 .mode-chip[aria-expanded="true"] {
   color: var(--text);
-  border-color: var(--accent);
+  background: var(--surface);
 }
 .icon {
   width: 14px;

@@ -272,7 +272,7 @@ select:focus-visible,
   background: var(--accent);
 }
 .buttons button:disabled {
-  cursor: default;
+  cursor: not-allowed;
   opacity: 0.45;
 }
 @media (pointer: coarse), (max-width: 767px) {

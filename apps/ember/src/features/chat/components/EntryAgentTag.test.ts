@@ -19,7 +19,10 @@ describe("EntryAgentTag", () => {
     store.available = true;
     store.refresh = vi.fn();
 
-    expect(tag().text()).toContain("Talking to Ember");
+    const w = tag();
+    expect(w.text()).toBe("Ember");
+    expect(w.attributes("aria-label")).toContain("Talking to Ember, available");
+    expect(w.find("svg.ok").exists()).toBe(true);
   });
 
   it("says when it is unavailable, and when none is running", () => {
@@ -27,10 +30,12 @@ describe("EntryAgentTag", () => {
     store.refresh = vi.fn();
     store.entry = { id: "main", label: "Ember" };
     store.available = false;
-    expect(tag().text()).toContain("unavailable");
+    const down = tag();
+    expect(down.attributes("aria-label")).toContain("unavailable");
+    expect(down.find("svg.off").exists()).toBe(true);
 
     store.entry = null;
     store.loadError = "No agent is running";
-    expect(tag().text()).toContain("No agent is running");
+    expect(tag().attributes("aria-label")).toContain("No agent is running");
   });
 });

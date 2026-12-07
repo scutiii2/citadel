@@ -57,7 +57,7 @@ defineProps<{ icon: ActionIcon; quiet?: boolean; iconOnly?: boolean; labelled?: 
   outline-offset: 2px;
 }
 .action:disabled {
-  cursor: default;
+  cursor: not-allowed;
   opacity: 0.5;
 }
 .icon {

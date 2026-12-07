@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onDeactivated, ref, useId, watch } from "vue";
+import { useOutsideClose } from "../../../composables/useOutsideClose";
 import { useAuthStore } from "../../../stores/auth";
 import { useToolConnectionsStore } from "../../../stores/toolConnections";
 import type { CommandInfo } from "../../../api/tools/CommandsClient";
@@ -16,7 +17,6 @@ import QueuedMessages from "./QueuedMessages.vue";
 import { MAX_QUEUED, type QueuedMessage } from "../stores/messageQueue";
 import TemplatePicker from "./TemplatePicker.vue";
 import { growToContent } from "../../../utils/browser/autoGrow";
-import { useOutsideClose } from "../../../composables/useOutsideClose";
 import { useDictation } from "../composables/useDictation";
 import { useComposerAttachments } from "../composables/useComposerAttachments";
 import type ListComposerInstance from "./ListComposer.vue";
@@ -75,12 +75,20 @@ const emit = defineEmits<{
 }>();
 
 const draft = ref("");
-const extraToolsOpen = ref(false);
-const extraToolsId = useId();
 const messageLabelId = useId();
-const toolbox = ref<HTMLElement | null>(null);
-const moreToolsButton = ref<HTMLButtonElement | null>(null);
-useOutsideClose(toolbox, extraToolsOpen, () => { extraToolsOpen.value = false; });
+// Everything that is not typing, dictating or sending sits behind the + button.
+const plusOpen = ref(false);
+const plusRoot = ref<HTMLElement | null>(null);
+const plusButton = ref<HTMLButtonElement | null>(null);
+useOutsideClose(plusRoot, plusOpen, () => { plusOpen.value = false; });
+/** Esc closes the menu, unless a submenu inside already took the key. */
+function closePlus(event: KeyboardEvent): void {
+  if (event.defaultPrevented || !plusOpen.value) return;
+  event.preventDefault();
+  event.stopPropagation();
+  plusOpen.value = false;
+  plusButton.value?.focus();
+}
 /** Counts sends; non-zero while the paper plane is in the air (also its :key, so each send restarts it). */
 const flights = ref(0);
 // Browsing past questions: which one is shown (null = not browsing). It
@@ -130,7 +138,7 @@ function restoreDictationDraft(): void {
 const { state: dictationState, error: dictationError, supported: dictationSupported,
   requesting: requestingMic, liveStatus, liveMode, levels: dictationLevels, elapsedMs: dictationElapsed,
   toggle: toggleDictation, cancel: cancelDictation } = useDictation(finishDictation, undefined, {
-    onStart: () => { dictationBase.value = draft.value; dictationCompleted = false; extraToolsOpen.value = false; void nextTick(autoGrow); },
+    onStart: () => { dictationBase.value = draft.value; dictationCompleted = false; plusOpen.value = false; void nextTick(autoGrow); },
     onPartial: applyDictation,
     onCancel: restoreDictationDraft,
   });
@@ -153,7 +161,6 @@ const dictationTime = computed(() => {
 });
 const dictationAnnouncement = ref("");
 watch(dictationState, (state, previous) => {
-  if (state === "recording") extraToolsOpen.value = false;
   if (state === "recording") dictationAnnouncement.value = `Recording started. Press Stop dictation to finish. Maximum 2 minutes 30 seconds.${liveStatus.value ? ` ${liveStatus.value}` : ""}`;
   else if (state === "transcribing") dictationAnnouncement.value = "Recording stopped. Transcribing…";
   else if (previous === "recording") dictationAnnouncement.value = "Recording cancelled.";
@@ -598,6 +605,63 @@ function onKeydown(event: KeyboardEvent): void {
           <button v-if="!showsPicture(a)" type="button" :aria-label="`Remove ${a.filename}`" @click="removeAttachment(a.id)">×</button>
         </li>
       </ul>
+      <!-- One line: the + menu, the text, then dictation and send. -->
+      <div class="entry" :class="{ dictating: dictationActive }">
+      <div ref="plusRoot" class="plus-wrap" @keydown.esc="closePlus">
+        <button ref="plusButton" type="button" class="attach plus" aria-label="Attachments and chat options" title="Attachments and chat options"
+          aria-haspopup="true" :aria-expanded="plusOpen" @click="plusOpen = !plusOpen">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
+        </button>
+        <div v-show="plusOpen" class="plus-panel" role="group" aria-label="Attachments and chat options">
+        <button v-if="auth.hasPermission('files.upload')" type="button" class="attach" title="Attach files (text, code, PDF, Word, Excel)" @click="fileInput?.click(); plusOpen = false">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path
+              d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+          <span class="row-label">Add files or photos</span>
+        </button>
+        <button type="button" class="attach" title="Ask a multiple choice or yes or no question" aria-label="Ask a multiple choice or yes or no question" @click="plusOpen = false; emit('triage')">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path
+              d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1.9-1.1 1.8M12 17h.01"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+          <span class="row-label">Ask a choice question</span>
+        </button>
+        <TemplatePicker
+          :templates="templates"
+          :loading="templatesLoading"
+          :error="templatesError"
+          :can-save="draft.trim() !== ''"
+          @open="emit('templatesNeeded')"
+          @pick="(template) => { insertText(template.body); plusOpen = false; }"
+          @manage="plusOpen = false; emit('manageTemplates', '')"
+          @save="plusOpen = false; emit('manageTemplates', draft.trim())"
+        />
+        <!-- The chat page's own controls (settings, tool approval). -->
+        <slot name="tools" />
+        <button type="button" class="attach independent" :class="{ on: independent }" :aria-pressed="independent"
+          :title="independent ? 'Independent prompts on: the agent does not see earlier messages' : 'Independent prompts off: the agent sees the chat history'"
+          aria-label="Independent prompts" @click="emit('update:independent', !independent)">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path d="M12 7v5l3 2M4.5 7.5A9 9 0 1 1 3 12M3 4v4h4M3 3l18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span class="row-label">Independent prompts</span>
+          <span v-if="independent" class="tick" aria-hidden="true">✓</span>
+        </button>
+        </div>
+      </div>
       <ListComposer
         v-if="listMode && !draftLocked"
         ref="listEditor"
@@ -623,22 +687,9 @@ function onKeydown(event: KeyboardEvent): void {
         @paste="draftLocked ? $event.preventDefault() : onPaste($event)"
       />
       <div class="tools" :class="{ dictating: dictationActive }">
-        <div ref="toolbox" class="toolbox" @keydown.esc.stop.prevent="extraToolsOpen = false; moreToolsButton?.focus()">
-        <button ref="moreToolsButton" type="button" class="attach more-tools" :aria-label="dictationActive ? 'Cancel dictation' : 'More message tools'" :aria-expanded="dictationActive ? undefined : extraToolsOpen" :aria-controls="dictationActive ? undefined : extraToolsId" @click="dictationActive ? cancelDictation() : extraToolsOpen = !extraToolsOpen">
-          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path :d="dictationActive ? 'M6 6l12 12M18 6 6 18' : 'M12 5v14M5 12h14'" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
-        </button>
-        <div :id="extraToolsId" class="extra-tools" :class="{ open: extraToolsOpen, dictating: dictationActive }">
-        <button v-if="auth.hasPermission('files.upload')" type="button" class="attach" title="Attach files (text, code, PDF, Word, Excel)" @click="fileInput?.click(); extraToolsOpen = false">
-          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-            <path
-              d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
+        <div class="toolbox">
+        <button v-if="dictationActive" type="button" class="attach more-tools" aria-label="Cancel dictation" @click="cancelDictation()">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
         </button>
         <button v-if="auth.hasPermission('files.upload') && dictationSupported" type="button" class="attach dictation"
           :class="{ active: dictationActive, recording: dictationState === 'recording', ending: dictationState === 'recording' && dictationElapsed >= 140000 }"
@@ -658,40 +709,8 @@ function onKeydown(event: KeyboardEvent): void {
           <span v-else-if="dictationState === 'transcribing'" class="dictation-transcribing">Transcribing…</span>
           <svg v-else viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0zM5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
         </button>
-        <button type="button" class="attach" title="Ask a multiple choice or yes or no question" aria-label="Ask a multiple choice or yes or no question" @click="extraToolsOpen = false; emit('triage')">
-          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-            <path
-              d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1.9-1.1 1.8M12 17h.01"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
-        </button>
-        <TemplatePicker
-          :templates="templates"
-          :loading="templatesLoading"
-          :error="templatesError"
-          :can-save="draft.trim() !== ''"
-          @open="emit('templatesNeeded')"
-          @pick="(template) => { insertText(template.body); extraToolsOpen = false; }"
-          @manage="extraToolsOpen = false; emit('manageTemplates', '')"
-          @save="extraToolsOpen = false; emit('manageTemplates', draft.trim())"
-        />
         </div>
-        </div>
-        <!-- The chat page's own controls (settings, status) sit beside the attach button. -->
-        <slot name="tools" />
-        <span class="spacer" />
-        <button type="button" class="attach independent" :class="{ on: independent }" :aria-pressed="independent"
-          :title="independent ? 'Independent prompts on: the agent does not see earlier messages' : 'Independent prompts off: the agent sees the chat history'"
-          aria-label="Independent prompts" @click="emit('update:independent', !independent)">
-          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-            <path d="M12 7v5l3 2M4.5 7.5A9 9 0 1 1 3 12M3 4v4h4M3 3l18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        </button>
+        <slot name="status" />
         <!-- Its room is held while messages can queue, so typing never moves Stop or resizes the box. -->
         <span v-if="busy && queueing" class="queue-slot">
           <button v-if="queueable" type="submit" class="queue" aria-label="Queue message" title="Queue message (Enter)">
@@ -724,6 +743,7 @@ function onKeydown(event: KeyboardEvent): void {
           </svg>
         </span>
       </div>
+      </div>
     </div>
     <p v-if="dictationError || connectionNotice" class="dictation-error" role="alert">{{ dictationError || connectionNotice }}</p>
     <p class="dictation-status sr-only" role="status">{{ dictationAnnouncement }}</p>
@@ -740,8 +760,9 @@ function onKeydown(event: KeyboardEvent): void {
 .live-badge.live { box-shadow: inset 0 0 0 1px var(--accent); color: var(--accent); }
 .independent.on { color: var(--accent); }
 .independent:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-button.dictation { min-width: 44px; min-height: 44px; }
+button.dictation { width: 40px; min-width: 40px; height: 40px; }
 button.dictation.active {
+  height: auto;
   position: absolute;
   inset: 0 46px 0 46px;
   z-index: 1;
@@ -775,14 +796,14 @@ button.dictation.ending { color: var(--danger); }
 .queue:hover { background: var(--bg); }
 .queue:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tools.dictating .toolbox,
-.tools.dictating > :not(.toolbox):not(.send-slot) { visibility: hidden; }
+.tools.dictating > :not(.toolbox):not(.send-slot) { display: none; }
 .tools.dictating .more-tools { display: grid; width: 44px; min-height: 44px; visibility: visible; }
 .tools.dictating { position: relative; }
 
 .message-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .composer {
   position: relative;
-  max-width: 820px;
+  max-width: 800px;
   width: 100%;
   margin: 0 auto;
   padding: 8px 16px 16px;
@@ -854,14 +875,14 @@ button.dictation.ending { color: var(--danger); }
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 10px 10px 8px 16px;
+  padding: 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
-  --box-fill: var(--surface);
+  --box-fill: var(--bg);
   background: var(--box-fill);
 }
 .box:focus-within {
-  outline: 2px solid var(--accent); outline-offset: 2px;
+  border-color: var(--accent);
 }
 /* An answer is being written: the border takes the thinking bar's gradient and turns.
  * The negative margin pays for the wider border, so nothing inside moves. */
@@ -890,19 +911,63 @@ button.dictation.ending { color: var(--danger); }
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 8%, var(--surface));
 }
-.tools {
-  min-height: 44px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-left: -6px;
+/* One inset on all four sides of the box, one gap between its controls, one size for them. */
+.entry { display: flex; align-items: flex-end; gap: 8px; }
+.entry > :not(.plus-wrap):not(.tools) { flex: 1; min-width: 0; }
+.plus-wrap { position: relative; flex: none; }
+/* One line beside the buttons: centred with them, the placeholder cut rather than wrapped. */
+.entry textarea { box-sizing: border-box; min-height: 40px; padding: 8px 0; line-height: 24px; }
+.entry textarea::placeholder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plus-wrap > .plus { width: 40px; height: 40px; border-radius: var(--radius-md); }
+.plus[aria-expanded="true"] { color: var(--text); background: var(--surface); }
+/* A tool is waiting for the person's answer: its dot is in the menu, so + carries one too. */
+.plus-wrap :deep(.plus:has(+ .plus-panel .dot))::after { content: ""; position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--accent); }
+.plus-wrap > .plus { position: relative; }
+.plus-panel {
+  position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 20; display: flex; flex-direction: column; box-sizing: border-box;
+  width: min(280px, calc(100vw - 48px)); padding: 4px; border: 1px solid var(--border); border-radius: var(--radius-lg);
+  background: var(--surface); box-shadow: 0 8px 24px rgb(0 0 0 / 22%);
 }
-.toolbox, .extra-tools { display: contents; }
+.plus-panel > .attach,
+.plus-panel :deep(.trigger),
+.plus-panel :deep(.gear),
+.plus-panel :deep(.mode-chip) {
+  display: flex; align-items: center; justify-content: flex-start; gap: 12px; box-sizing: border-box; width: 100%; height: 40px; min-height: 40px;
+  padding: 0 12px; border: none; border-radius: var(--radius-md); background: transparent; color: var(--text); font: inherit; font-size: 0.88rem; text-align: start; cursor: pointer;
+}
+.plus-panel > .attach:hover,
+.plus-panel :deep(.trigger:hover),
+.plus-panel :deep(.gear:hover),
+.plus-panel :deep(.mode-chip:hover) { background: var(--bg); }
+.plus-panel :deep(svg) { flex: none; }
+.plus-panel :deep(.mode-chip .icon) { width: 18px; height: 18px; }
+.plus-panel :deep(.mode-chip .lock-icon), .plus-panel .tick, .plus-panel :deep(.gear .dot) { margin-inline-start: auto; }
+.plus-panel :deep(.gear .dot) { position: static; }
+.plus-panel .independent.on { color: var(--accent); }
+/* z-index too: it works on a static flex item, and would paint one row over another row's submenu. */
+.plus-panel :deep(.settings-menu), .plus-panel :deep(.approval-picker), .plus-panel :deep(.picker) { position: static; z-index: auto; display: block; width: 100%; }
+/* A submenu takes the menu's place, so no window covers another. Its own row stays on top and goes back. */
+.plus-wrap :deep(.plus-panel:has([aria-expanded="true"]) > :not(:has([aria-expanded="true"]))) { display: none; }
+.plus-panel :deep(.trigger[aria-expanded="true"]),
+.plus-panel :deep(.gear[aria-expanded="true"]),
+.plus-panel :deep(.mode-chip[aria-expanded="true"]) { border-bottom: 1px solid var(--border); border-radius: var(--radius-md) var(--radius-md) 0 0; color: var(--text); font-weight: 600; }
+.plus-panel :deep([aria-expanded="true"])::before {
+  content: ""; width: 8px; height: 8px; margin-inline: 4px 0; border: solid currentColor; border-width: 0 0 2px 2px; transform: rotate(45deg);
+}
+.plus-panel :deep(.popover), .plus-panel :deep(.settings-menu .panel), .plus-panel :deep(.approval-picker .menu) {
+  position: static; box-sizing: border-box; width: 100%; min-width: 0; max-width: none; border: none; box-shadow: none; background: transparent;
+  max-height: min(360px, calc(100dvh - var(--rail-height, 0px) - 200px)); overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain;
+}
+.tools { display: flex; flex: none; align-items: center; gap: 8px; min-height: 40px; }
+.tools .round, .queue-slot { width: 40px; height: 40px; }
+.toolbox { display: contents; }
+/* While recording, the text takes a line of its own so the live words stay readable. */
+.entry.dictating { flex-wrap: wrap; }
+.entry.dictating > :not(.plus-wrap):not(.tools) { order: -1; flex-basis: 100%; }
+.entry.dictating .plus-wrap { display: none; }
+.entry.dictating .tools { flex: 1; min-height: 44px; }
+.entry.dictating .send-slot { margin-inline-start: auto; }
 .attach.more-tools { display: none; }
-.spacer {
-  flex: 1;
-}
 .keys {
   margin: 6px 0 0;
   font-size: 0.75em;
@@ -1011,7 +1076,7 @@ button.dictation.ending { color: var(--danger); }
   color: var(--accent);
 }
 .attachments li > button.ocr:disabled {
-  cursor: default;
+  cursor: not-allowed;
   color: var(--muted);
 }
 textarea {
@@ -1036,7 +1101,7 @@ textarea {
   background: var(--accent);
 }
 .round:disabled {
-  cursor: default;
+  cursor: not-allowed;
   opacity: 0.35;
 }
 .stop {
@@ -1059,63 +1124,16 @@ textarea {
 @media (max-width: 767px) {
   .composer { padding: 8px 12px; }
   .box { padding: 8px; border-radius: var(--radius-lg); --box-fill: var(--bg); }
-  textarea { padding: 6px 4px; }
-  /* One row, also with Queue beside Stop: the approval chip gives up room, not the buttons. */
-  .tools { flex-wrap: nowrap; gap: 2px; margin-left: 0; }
-  .tools :deep(.approval-picker) { min-width: 0; }
-  .tools :deep(.mode-chip .label) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tools :deep(.mode-chip svg) { flex: none; }
-  .toolbox { position: static; display: block; }
-  .attach.more-tools { display: grid; width: 44px; }
-  .extra-tools { display: none; }
-  .extra-tools.open {
-    position: absolute;
-    bottom: calc(100% + 4px);
-    left: 12px;
-    z-index: 17;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    background: var(--surface);
-  }
-  .extra-tools :deep(.picker) { position: static; }
-  .extra-tools.dictating { display: contents; }
-  .extra-tools.dictating > :not(.dictation) { display: none; }
+  .entry textarea { min-height: 44px; padding: 10px 0; }
   button.dictation.active { background: var(--bg); }
-  .extra-tools :deep(.popover) {
-    left: 0;
-    max-height: min(400px, calc(100dvh - var(--rail-height) - 220px));
-    overflow-y: auto; scrollbar-gutter: stable;
-  }
-  .round { width: 44px; height: 44px; }
-  .queue-slot { width: 44px; height: 44px; }
-  .attach { width: 44px; min-height: 44px; border-radius: var(--radius-md); }
+  .tools { min-height: 44px; }
+  .tools .round, .queue-slot { width: 44px; height: 44px; min-width: 44px; }
+  .attach, button.dictation { width: 44px; min-width: 44px; height: 44px; border-radius: var(--radius-md); }
   .keys, .recall { display: none; }
   .keys.locked-hint { position: absolute; bottom: 100%; left: 12px; right: 12px; margin: 0; font-size: 0.75em; }
-  .tools :deep(.trigger), .tools :deep(.gear) { width: 44px; min-height: 44px; }
-  .tools :deep(.mode-chip) { min-height: 44px; }
-  .tools :deep(.mode-chip) { max-width: min(140px, 100%); min-width: 44px; overflow: hidden; }
-  .tools :deep(.settings-menu), .tools :deep(.approval-picker) { position: static; }
-  .tools :deep(.settings-menu .panel), .tools :deep(.approval-picker .menu) {
-    left: 12px;
-    right: 12px;
-    bottom: calc(100% + 4px);
-    width: auto;
-    max-width: none;
-    max-height: min(400px, calc(100dvh - var(--rail-height) - 160px));
-    overflow-y: auto; scrollbar-gutter: stable;
-    overscroll-behavior: contain;
-  }
+  .plus-wrap > .plus { width: 44px; height: 44px; }
+  .plus-panel > .attach, .plus-panel :deep(.trigger), .plus-panel :deep(.gear), .plus-panel :deep(.mode-chip) { width: 100%; height: 44px; min-height: 44px; }
   .attach:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-}
-/* The narrowest phones, with Queue shown: the approval chip is its icon, its label kept for screen readers. */
-@media (max-width: 360px) {
-  .tools:has(.queue-slot) :deep(.mode-chip) { justify-content: center; }
-  .tools:has(.queue-slot) :deep(.mode-chip .label) { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
-  .tools:has(.queue-slot) :deep(.mode-chip .lock-icon) { display: none; }
 }
 @keyframes plane-fly {
   0% {

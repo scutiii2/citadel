@@ -152,7 +152,7 @@ onServerLost(() => {
   margin: 0 8px 8px 0;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: var(--radius-2xl);
+  border-radius: var(--radius-lg);
   background: light-dark(#f6f6f7, #1f1f23);
 }
 

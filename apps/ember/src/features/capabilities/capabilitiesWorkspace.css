@@ -53,12 +53,12 @@
 .tool-list button { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 44px; padding: 12px 0; border: 0; border-radius: 0; color: var(--text); background: transparent; font-size: .85em; text-align: left; cursor: pointer; }
 .tool-list button span:first-child { overflow-wrap: anywhere; }
 .tool-list button span:last-child { color: var(--muted); }
-.tool-list button:disabled { color: var(--muted); cursor: default; }
+.tool-list button:disabled { color: var(--muted); cursor: not-allowed; }
 .tool-list button:disabled span:last-child { visibility: hidden; }
 .private-note, .notice { margin: 16px 0; color: var(--muted); font-size: .8em; line-height: 1.65; }
 .resources li { display: grid; gap: 5px; padding: 10px 0; }
 .resource-link, .link { width: fit-content; min-height: 44px; padding: 0; border: 0; color: var(--accent); background: transparent; font: inherit; font-size: .85em; text-align: left; cursor: pointer; }
-.resource-link:disabled { color: var(--muted); cursor: default; }
+.resource-link:disabled { color: var(--muted); cursor: not-allowed; }
 .resources code { color: var(--muted); font-size: .75em; overflow-wrap: anywhere; }
 .detail-footer { flex-shrink: 0; padding: 16px 20px; border-top: 1px solid var(--border); }
 .detail-footer p { margin: 0; color: var(--muted); font-size: .8em; }

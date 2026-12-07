@@ -67,7 +67,7 @@ withDefaults(defineProps<{ saved: boolean; label?: string; savedLabel?: string; 
   height: 12px;
 }
 .save-button:disabled {
-  cursor: default;
+  cursor: not-allowed;
   opacity: 0.6;
 }
 .save-button:focus-visible {

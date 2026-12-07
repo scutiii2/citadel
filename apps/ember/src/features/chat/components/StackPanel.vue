@@ -122,21 +122,9 @@ defineExpose({ clearDraft: (): void => { draft.value = ""; } });
 </template>
 
 <style scoped>
-.stack-panel {
-  box-sizing: border-box;
-  width: min(360px, calc(100vw - 32px));
-  max-height: 70vh;
-  overflow-y: auto; scrollbar-gutter: stable;
-  padding: 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  color: var(--text);
-  background: var(--surface);
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--text) 18%, transparent);
-  font-size: 0.9em;
-}
+.stack-panel { color: var(--text); font-size: 0.9em; }
 .summary { margin: 0 0 8px; }
-.bar { height: 6px; overflow: hidden; border-radius: var(--radius-full); background: var(--code-bg); }
+.bar { height: 8px; overflow: hidden; border-radius: var(--radius-full); background: var(--bg); }
 .bar i { display: block; height: 100%; background: var(--accent); }
 .bar i.warn { background: var(--warning); }
 .bar i.full { background: var(--danger); }
@@ -150,7 +138,8 @@ defineExpose({ clearDraft: (): void => { draft.value = ""; } });
 .error { margin: 8px 0 0; color: var(--text); overflow-wrap: anywhere; }
 .stack-panel :deep(.state.error) { color: var(--text); }
 .items { margin: 12px 0 0; padding: 0; list-style: none; }
-.items li { display: flex; align-items: flex-start; gap: 6px; padding: 6px 0; border-top: 1px solid var(--border); }
+.items li { display: flex; align-items: flex-start; gap: 6px; padding: 8px; border-radius: var(--radius-md); background: var(--bg); }
+.items li + li { margin-top: 8px; }
 .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .text { overflow-wrap: anywhere; white-space: pre-wrap; }
 .meta { display: flex; gap: 8px; }
@@ -160,9 +149,9 @@ defineExpose({ clearDraft: (): void => { draft.value = ""; } });
   min-width: 32px; min-height: 32px; padding: 0; border: none; border-radius: var(--radius-md);
   cursor: pointer; background: transparent; color: var(--muted);
 }
-.icon-btn:hover:not(:disabled) { background: var(--code-bg); color: var(--text); }
+.icon-btn:hover:not(:disabled) { background: var(--surface); color: var(--text); }
 .icon-btn.on { color: var(--accent); }
-.icon-btn:disabled { cursor: default; opacity: 0.5; }
+.icon-btn:disabled { cursor: not-allowed; opacity: 0.5; }
 .note { margin: 8px 0 0; }
 .add { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 14px; }
 .add label { font-weight: 600; }

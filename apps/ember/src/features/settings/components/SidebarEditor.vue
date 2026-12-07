@@ -276,7 +276,7 @@ function onDragStart(event: DragEvent, id: string): void {
   color: var(--accent);
 }
 .icon-btn:disabled {
-  cursor: default;
+  cursor: not-allowed;
   opacity: 0.3;
 }
 .actions :deep(.toggle) {

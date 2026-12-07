@@ -66,6 +66,6 @@ input[type="number"] { max-width: 9em; min-width: 0; padding: 6px 10px; border: 
 .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 10px 0; }
 button { padding: 6px 16px; border: 1px solid var(--border); border-radius: var(--radius-full); color: var(--text); background: transparent; cursor: pointer; font: inherit; }
 button.primary { border-color: var(--accent); background: var(--accent); color: var(--accent-contrast); font-weight: 600; }
-button:disabled { opacity: 0.5; cursor: default; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
 .muted { color: var(--muted); }
 </style>
