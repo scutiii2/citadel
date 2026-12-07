@@ -1,5 +1,5 @@
 import { createPinia, setActivePinia } from "pinia";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { authClient, type Account } from "../api/auth/AuthClient";
 import { UnauthorizedError } from "../api/http";
 import { router } from ".";
@@ -336,5 +336,26 @@ describe("pages hidden by the administrator", () => {
 
   it("still applies the account's permissions to the pages left", () => {
     expect(visiblePages((p) => p === "", ["/usage"]).map((p) => p.to)).toEqual([]);
+  });
+});
+
+describe("layout-only pages", () => {
+  const narrow = (matches: boolean) => vi.stubGlobal("matchMedia", () => ({ matches }));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps the Profile tab to portrait and Overview to landscape", async () => {
+    me.mockResolvedValue(ACCOUNT);
+
+    narrow(false);
+    await router.push("/more");
+    expect(router.currentRoute.value.name).toBe("chat");
+    await router.push("/overview");
+    expect(router.currentRoute.value.name).toBe("overview");
+
+    narrow(true);
+    await router.push("/more");
+    expect(router.currentRoute.value.name).toBe("more");
+    await router.push("/overview");
+    expect(router.currentRoute.value.name).toBe("chat");
   });
 });
