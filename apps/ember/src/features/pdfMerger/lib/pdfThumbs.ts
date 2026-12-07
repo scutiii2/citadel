@@ -61,6 +61,10 @@ export function renderPage(url: string, pageIndex: number, canvas: HTMLCanvasEle
   })
 }
 
+export async function pageCount(url: string): Promise<number> {
+  return (await loadDocument(url)).numPages
+}
+
 /** Drop a cached document, e.g. after its file is removed. */
 export function forgetDocument(url: string): void {
   void documents.get(url)?.then((document) => document.destroy()).catch(() => {})

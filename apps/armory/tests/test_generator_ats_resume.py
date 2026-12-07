@@ -53,6 +53,14 @@ def test_pdf_has_extractable_text_and_refuses_non_latin1():
         r.render_pdf(r.ResumeData(name="山田 太郎"))
 
 
+def test_dates_sit_beside_the_title_in_docx_and_pdf():
+    data = r.ResumeData(**SAMPLE)
+    doc = Document(io.BytesIO(r.render_docx(data)))
+    assert "Senior Developer\tJan 2021 - Present" in [p.text for p in doc.paragraphs]
+    text = "".join(page.extract_text() for page in PdfReader(io.BytesIO(r.render_pdf(data))).pages)
+    assert text.index("Senior Developer") < text.index("Jan 2021 - Present") < text.index("Acme Corp, Makati")
+
+
 def test_limits_unknown_fields_and_file_name():
     with pytest.raises(ValueError):
         r.ResumeData(name="x", unknown="y")

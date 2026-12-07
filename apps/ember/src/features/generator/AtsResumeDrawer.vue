@@ -13,6 +13,7 @@ import { useAuthStore } from "../../stores/auth";
 import { downloadMarkersOf, parseDownloads, type DownloadCard } from "../../utils/content/downloads";
 import { errorMessage } from "../../utils/errors";
 import { downloadAll } from "./downloadAll";
+import ResumeViewer from "./ResumeViewer.vue";
 import ResumeSheet from "./ResumeSheet.vue";
 import { useResumeFill } from "./useResumeFill";
 import "./panel.css";
@@ -45,12 +46,16 @@ const backwards = ref(false);
 const pasteText = ref("");
 /** The file whose details are in the form; empty until an import succeeds. */
 const fileName = ref("");
+/** That file itself, for the full-screen preview; unset for pasted text. */
+const attached = ref<File>();
 const reading = ref(false);
 const busy = ref(false);
 const sealed = ref(false);
 const notice = ref("");
 const error = ref("");
 const downloads = ref<DownloadCard[]>([]);
+/** The PDF the full-screen preview shows. It is only offered for download when PDF is ticked. */
+const preview = ref<DownloadCard>();
 const over = ref<"hero" | "panel">();
 const asking = ref<"regenerate" | "replace">();
 /** The import waiting for a yes, because another file's details are in the form. */
@@ -90,11 +95,12 @@ const hint = computed(() => {
 // A change makes the old files stale.
 watch([resume, formats], () => {
   downloads.value = [];
+  preview.value = undefined;
   notice.value = error.value = "";
 }, { deep: true });
 
 /** Asks the resume-writer to read pasted text or a file, then fills the form with what it found. */
-async function fill(name: string, body: () => Promise<Record<string, string>>): Promise<void> {
+async function fill(file: File | undefined, body: () => Promise<Record<string, string>>): Promise<void> {
   if (working.value) return;
   const mine = ++run;
   reading.value = true;
@@ -103,7 +109,8 @@ async function fill(name: string, body: () => Promise<Record<string, string>>): 
     const answer = await apiRequest<{ resume: ResumeData; truncated: boolean }>("POST", "/api/jobs/resume/structure", await body());
     if (mine !== run) return;
     reading.value = false;
-    fileName.value = name;
+    attached.value = file;
+    fileName.value = file?.name ?? "";
     if (!(await pour({ ...emptyResume(), ...answer.resume }))) return;
     go("contact");
     notice.value = answer.truncated ? "Only the first part of the text fit; check the end of the resume." : "Form filled. Check every field.";
@@ -129,12 +136,12 @@ function importFiles(files: FileList | File[] | null | undefined): void {
   else if (!/\.(pdf|docx|txt)$/i.test(file.name)) error.value = "Choose a PDF, DOCX, or TXT file.";
   else if (file.size > MAX_RESUME_BYTES) error.value = "Choose a resume file no larger than 5 MB.";
   else if (!file.size) error.value = "This file is empty. Choose a resume file with content.";
-  else replacing(file.name, () => void fill(file.name, async () => ({ filename: file.name, data: await toBase64(file) })));
+  else replacing(file.name, () => void fill(file, async () => ({ filename: file.name, data: await toBase64(file) })));
 }
 
 function fillFromPaste(): void {
   const text = pasteText.value.trim();
-  if (text) replacing("the pasted text", () => void fill("", async () => ({ text })));
+  if (text) replacing("the pasted text", () => void fill(undefined, async () => ({ text })));
 }
 
 function pickFile(event: Event): void {
@@ -163,6 +170,15 @@ function dropFile(event: DragEvent): void {
   importFiles(event.dataTransfer.files);
 }
 
+/** Runs the generator once; no cards means it did not make the files. */
+async function render(wanted: ResumeFormat[]): Promise<{ cards: DownloadCard[]; failure: string }> {
+  const outcome = await server.runTool("tool_gen_atsResume", toToolArguments(resume.value, wanted, FONT));
+  const markers = outcome.structured?.download_markers;
+  const cards = parseDownloads(downloadMarkersOf(JSON.stringify({ download_markers: markers })).join(" ")).downloads;
+  if (!outcome.isError && cards.length) return { cards, failure: "" };
+  return { cards: [], failure: (outcome.isError && outcome.text) || "The generator returned no resume." };
+}
+
 async function generate(): Promise<void> {
   if (working.value || !ready.value) return;
   const mine = ++run;
@@ -170,14 +186,18 @@ async function generate(): Promise<void> {
   sealed.value = false;
   error.value = notice.value = "";
   try {
-    const outcome = await server.runTool("tool_gen_atsResume", toToolArguments(resume.value, formats.value, FONT));
+    const ticked = [...formats.value];
+    const extra = !ticked.includes("pdf");
+    let { cards, failure } = await render(extra ? [...ticked, "pdf"] : ticked);
+    // A PDF refuses some letters. Then the ticked files are still made, without a PDF to preview.
+    if (failure && extra && mine === run) ({ cards, failure } = await render(ticked));
     if (mine !== run) return;
-    const markers = outcome.structured?.download_markers;
-    const cards = parseDownloads(downloadMarkersOf(JSON.stringify({ download_markers: markers })).join(" ")).downloads;
-    if (outcome.isError || !cards.length) {
-      error.value = (outcome.isError && outcome.text) || "The generator returned no resume.";
+    if (failure) {
+      error.value = failure;
     } else {
-      downloads.value = cards;
+      const isPdf = (card: DownloadCard): boolean => /\.pdf$/i.test(card.filename);
+      preview.value = cards.find(isPdf);
+      downloads.value = extra ? cards.filter(card => !isPdf(card)) : cards;
       sealed.value = !props.skip;
     }
   } catch (err) {
@@ -216,7 +236,7 @@ function pressBox(event: Event): void {
 </script>
 
 <template>
-  <RecordDrawer card open title="ATS resume" :busy="working" @close="emit('close')">
+  <RecordDrawer card start-full open title="ATS resume" :busy="working" @close="emit('close')">
     <template #help>
       <PanelHelp title="ATS resume">Enter your details or import a resume. The generator uses a single column, standard headings, and a standard font for applicant tracking systems.</PanelHelp>
     </template>
@@ -229,7 +249,8 @@ function pressBox(event: Event): void {
           @click="pressBox" @dragover="dragFile($event, 'hero')" @dragleave="leaveFile" @drop="dropFile"
         >
           <p v-if="over === 'hero'" class="drop-cover">{{ fileName ? "Drop to replace " + fileName : "Drop to import" }}</p>
-          <ResumeSheet :resume="resume" :idle="!ready && !working && !skip" :writing="(reading || busy) && !skip" />
+          <ResumeSheet class="ats-sheet" :resume="resume" :idle="!ready && !working && !skip" :writing="(reading || busy) && !skip" />
+          <ResumeViewer class="ats-viewer" :resume="resume" :file="attached" :made="done" :pdf="auth.hasPermission('files.download') ? preview?.href ?? undefined : undefined" />
           <div class="ats-state">
             <button type="button" class="gen-start" :class="{ strong: done }" :disabled="working" @click="ready ? requestGenerate() : fileInput?.click()">{{ headline }}</button>
             <p v-if="error" class="error ats-small" role="alert">{{ error }}</p>
@@ -346,10 +367,13 @@ function pressBox(event: Event): void {
 .ats-regen:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 .ats-regen svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-/* Full screen: the paper shows the real text on the left, the layers keep one column on the right. */
+/* Full screen: the file previews on the left, the layers keep one column on the right. */
+.ats-viewer { display: none; }
 @container (min-width: 800px) {
   .gen.ats { grid-template-columns: minmax(0, 1fr) 512px; }
-  .ats-hero { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; justify-items: center; gap: 16px; padding: 16px; text-align: center; }
+  .ats-hero { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; justify-items: center; gap: 16px; height: calc(100dvh - 240px); min-height: 384px; padding: 16px; text-align: center; }
+  .ats-sheet { display: none; }
+  .ats-viewer { display: grid; }
   .ats-state { justify-items: center; }
   .ats-panel { height: calc(100dvh - 320px); min-height: 256px; }
 }

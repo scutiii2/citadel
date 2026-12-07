@@ -472,7 +472,7 @@ describe("GeneratorView", () => {
       await w.get('input[aria-label="HTML"]').setValue(false); // the last one stays on
       await w.get("form").trigger("submit");
       await flushPromises();
-      expect(mocks.runTool).toHaveBeenCalledWith("tool_gen_atsResume", expect.objectContaining({ formats: ["html"] }));
+      expect(mocks.runTool).toHaveBeenCalledWith("tool_gen_atsResume", expect.objectContaining({ formats: ["html", "pdf"] }));
     });
 
     it("generates, offers one download, and asks before generating again", async () => {
@@ -484,7 +484,7 @@ describe("GeneratorView", () => {
       await flushPromises();
       expect(mocks.runTool).toHaveBeenCalledWith("tool_gen_atsResume", expect.objectContaining({
         resume: expect.objectContaining({ name: "Maria Santos", email: "maria@example.com" }),
-        formats: ["docx"],
+        formats: ["docx", "pdf"],
         font: "Calibri",
       }));
       expect(w.text()).toContain("DOCX ready to download.");
@@ -498,6 +498,17 @@ describe("GeneratorView", () => {
       await layer(w, "Contact");
       await w.get('input[type="email"]').setValue("updated@example.com");
       expect(button(w, "Download")).toBeUndefined();
+    });
+
+    it("makes the ticked files without a preview PDF when a PDF cannot hold the letters", async () => {
+      const w = await openResume();
+      await enterDetails(w);
+      await layer(w, "Finish");
+      mocks.runTool.mockResolvedValueOnce({ text: "A PDF supports Latin letters only.", isError: true });
+      await w.get("form").trigger("submit");
+      await flushPromises();
+      expect(mocks.runTool.mock.calls.map((call) => call[1].formats)).toEqual([["docx", "pdf"], ["docx"]]);
+      expect(w.text()).toContain("DOCX ready to download.");
     });
   });
 });
