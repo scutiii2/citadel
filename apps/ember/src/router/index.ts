@@ -1,3 +1,4 @@
+import AuthView from "../features/auth/views/AuthView.vue";
 import { createRouter, createWebHistory, type RouteLocationRaw } from "vue-router";
 import { useAuthStore } from "../stores/auth";
 import ChatView from "../features/chat/views/ChatView.vue";
@@ -13,6 +14,8 @@ declare module "vue-router" {
     connect?: boolean;
     /** A shared chat can open without signing in. */
     public?: boolean;
+    /** Privacy, cookies, terms and help: readable by anyone, signed in or not. */
+    legal?: boolean;
     /** The ember_api permission the page needs; a list = any one of them. */
     permission?: string | string[];
     /** Open to any logged-in account, verified or not (the Account page,
@@ -122,11 +125,13 @@ export const router = createRouter({
       meta: { anyAccount: true },
     },
     { path: "/connect", name: "connect", component: () => import("../features/auth/views/ConnectView.vue"), meta: { connect: true } },
-    { path: "/login", name: "login", component: () => import("../features/auth/views/LoginView.vue"), meta: { guestOnly: true } },
+    // One component for both: the page stays mounted between them, so the form morphs instead of remounting.
+    { path: "/login", name: "login", component: AuthView, props: { mode: "login" }, meta: { guestOnly: true } },
     {
       path: "/register",
       name: "register",
-      component: () => import("../features/auth/views/RegisterView.vue"),
+      component: AuthView,
+      props: { mode: "register" },
       meta: { guestOnly: true },
     },
     { path: "/verify-email", name: "verify-email", component: () => import("../features/auth/views/VerifyEmailView.vue") },
@@ -143,6 +148,12 @@ export const router = createRouter({
       component: () => import("../features/folders/SharedFolderView.vue"),
       meta: { public: true },
     },
+    ...(["privacy", "cookies", "terms", "help"] as const).map((name) => ({
+      path: `/${name}`,
+      name,
+      component: () => import("../features/auth/views/LegalView.vue"),
+      meta: { legal: true },
+    })),
     { path: "/:pathMatch(.*)*", redirect: "/" },
   ],
 });
@@ -160,12 +171,12 @@ router.beforeEach(async (to): Promise<true | RouteLocationRaw> => {
   const account = auth.account;
 
   if (!account) {
-    return to.meta.guestOnly || to.meta.public
+    return to.meta.guestOnly || to.meta.public || to.meta.legal
       ? true
       : { name: "login", query: to.fullPath === "/" ? {} : { redirect: to.fullPath } };
   }
   if (auth.needsVerification) {
-    return to.name === "verify-email" || to.meta.anyAccount ? true : { name: "verify-email" };
+    return to.name === "verify-email" || to.meta.anyAccount || to.meta.legal ? true : { name: "verify-email" };
   }
 
   const home = HOME_PAGES.find((p) => auth.hasPermission(p.permission));

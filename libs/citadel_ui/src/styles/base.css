@@ -122,6 +122,14 @@ button[aria-busy="true"]::before {
 }
 @keyframes ember-busy { to { transform: rotate(360deg); } }
 
+/* Every press answers at once: buttons and links dip while held, before any request has replied. */
+button:not(:disabled),
+a[href],
+[role="button"] { transition: transform 0.12s ease; }
+button:not(:disabled):active,
+a[href]:active,
+[role="button"]:active { transform: scale(0.97); }
+
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;

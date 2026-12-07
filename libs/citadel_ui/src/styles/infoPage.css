@@ -15,39 +15,6 @@
   list-style: none;
 }
 .record-card-grid > li { min-width: 0; }
-
-.record-disclosure {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 8px 12px;
-  border-radius: var(--radius-md);
-  list-style: none;
-  cursor: pointer;
-  font-weight: 600;
-}
-.record-disclosure::-webkit-details-marker { display: none; }
-.record-disclosure::after {
-  content: "";
-  grid-column: 3;
-  inline-size: 6px;
-  block-size: 6px;
-  margin-inline: 3px;
-  border-block-start: 1px solid currentColor;
-  border-inline-end: 1px solid currentColor;
-  color: var(--muted);
-  rotate: 45deg;
-  transition: rotate .15s ease;
-}
-.record-disclosure:dir(rtl)::after { rotate: -45deg; }
-details[open] > .record-disclosure::after { rotate: 135deg; }
-details[open] > .record-disclosure:dir(rtl)::after { rotate: -135deg; }
-.record-disclosure:hover { background: var(--surface); }
-details[open] > .record-disclosure { color: var(--accent); }
-.record-disclosure .record-disclosure-hint { color: var(--muted); font-size: .85em; font-weight: 400; text-align: end; }
-
 .brain-header { display: flex; flex-shrink: 0; align-items: center; gap: 12px; padding-block: 16px 12px; border-bottom: 1px solid var(--border); }
 .brain-header .segmented-control { flex: none; }
 .brain-actions { display: flex; flex: 1; min-width: 0; align-items: center; justify-content: flex-end; gap: 8px; }

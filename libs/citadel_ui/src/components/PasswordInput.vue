@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { ref, useId } from "vue";
+import { useId } from "vue";
 
 defineOptions({ inheritAttrs: false });
 defineProps<{ label: string; id?: string; disabled?: boolean }>();
 const model = defineModel<string>({ default: "" });
 const inputId = useId();
-const visible = ref(false);
+// Two-way so a page can ask for a repeat password only while the text is hidden.
+const visible = defineModel<boolean>("visible", { default: false });
 </script>
 
 <template>

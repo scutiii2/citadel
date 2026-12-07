@@ -60,7 +60,7 @@ const logout = useLogout();
       <p v-if="codeSent && !error && action !== 'resend'" class="notice" role="status">A code was sent to {{ email }}. It expires in 15 minutes.</p>
       <label>
         Verification code
-        <input v-model="code" :aria-invalid="codeError" :aria-describedby="codeError ? 'verification-error' : undefined" autocomplete="one-time-code" spellcheck="false" required autofocus />
+        <input v-model="code" :aria-invalid="codeError" :aria-describedby="codeError ? 'verification-error' : undefined" placeholder="Code from your email" autocomplete="one-time-code" spellcheck="false" required autofocus />
       </label>
       <p v-if="error" class="error" role="alert" id="verification-error">{{ error }}</p>
       <button type="submit" class="primary" :disabled="busy" :aria-busy="action === 'verify'">Verify</button>

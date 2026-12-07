@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
-import { computed, onBeforeUnmount, onMounted, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { RouterView, useRoute, useRouter } from "vue-router";
 import AppHeader from "./components/layout/AppHeader.vue";
 import NavRail from "./components/layout/NavRail.vue";
@@ -14,6 +14,35 @@ const { account } = storeToRefs(auth);
 const route = useRoute();
 const router = useRouter();
 // The wide layout's header shows for a signed-in, verified account, the same condition as the sidebar's pages.
+// Login, register and connect are full-page: no sidebar, no header.
+const bare = computed(() => Boolean(route.meta.guestOnly || route.meta.connect || route.meta.legal));
+// A thin bar at the top shows that a link or button press is still loading its page.
+const navigating = ref(false);
+const stopStart = router.beforeEach(() => void (navigating.value = true));
+// Login <-> register: the card box stays, its content fades, and its height eases to the next form's height.
+let fromHeight = 0;
+function card(el: Element): HTMLElement | null {
+  return el.matches(".auth-page") ? el.querySelector<HTMLElement>(".card") : null;
+}
+function beforeLeave(el: Element): void {
+  fromHeight = card(el)?.getBoundingClientRect().height ?? 0;
+}
+function enter(el: Element, done: () => void): void {
+  const box = card(el);
+  const from = fromHeight;
+  fromHeight = 0;
+  if (!box || !from) return done();
+  const to = box.getBoundingClientRect().height;
+  box.style.height = `${from}px`;
+  box.style.overflow = "hidden";
+  void box.offsetHeight;
+  box.style.transition = "height 0.35s cubic-bezier(0.2, 0.8, 0.2, 1)";
+  box.style.height = `${to}px`;
+  setTimeout(() => { box.style.height = box.style.transition = box.style.overflow = ""; done(); }, 360);
+}
+const stopEnd = router.afterEach(() => void (navigating.value = false));
+const stopErr = router.onError(() => void (navigating.value = false));
+onBeforeUnmount(() => { stopStart(); stopEnd(); stopErr(); });
 const hasHeader = computed(() => account.value !== null && !auth.needsVerification);
 
 // Mobile Safari can leave 100dvh unchanged when its keyboard opens. Keep the
@@ -45,7 +74,7 @@ onBeforeUnmount(() => {
 // The session can end mid-page (expired, or logged out elsewhere): any 401
 // clears the account, and this sends the user back to the login page.
 watch(account, (now) => {
-  if (!now && !route.meta.guestOnly && !route.meta.public && !route.meta.connect) void router.replace({ name: "login" });
+  if (!now && !route.meta.guestOnly && !route.meta.public && !route.meta.legal && !route.meta.connect) void router.replace({ name: "login" });
 });
 
 // Windows app: when a call cannot reach the server, go back to the connect screen and return here after.
@@ -57,18 +86,21 @@ onServerLost(() => {
 
 <template>
   <div class="frame" :class="{ 'has-header': hasHeader }">
+    <div v-if="navigating" class="nav-bar" aria-hidden="true"></div>
     <AppHeader v-if="hasHeader" />
     <div class="shell">
-    <NavRail />
+    <NavRail v-if="!bare" />
     <main class="page" :class="{ 'has-tabs': account && !auth.needsVerification }">
       <!-- KeepAlive: switching to Tools and back keeps the chat (and a turn in
            flight) intact.
            Keyed by account so a
            different user never gets the previous user's cached pages. -->
       <RouterView v-slot="{ Component }">
-        <KeepAlive :key="account?.id ?? 'guest'" include="ChatView,CapabilitiesView">
-          <component :is="Component" />
-        </KeepAlive>
+        <Transition name="auth" :css="bare" mode="out-in" @before-leave="beforeLeave" @enter="enter">
+          <KeepAlive :key="account?.id ?? 'guest'" include="ChatView,CapabilitiesView">
+            <component :is="Component" />
+          </KeepAlive>
+        </Transition>
       </RouterView>
     </main>
     </div>
@@ -76,6 +108,16 @@ onServerLost(() => {
 </template>
 
 <style scoped>
+.nav-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 100;
+  height: 3px;
+  background: var(--accent);
+  animation: nav-bar 1.2s ease-out forwards;
+}
+@keyframes nav-bar { from { width: 0; } to { width: 90%; } }
 .frame {
   display: flex;
   flex: 1;
@@ -101,4 +143,12 @@ onServerLost(() => {
     flex-direction: column-reverse;
   }
 }
+</style>
+
+<style>
+/* Unscoped: the card lives inside the routed view. Only the form content fades; the card box persists and resizes. */
+.auth-leave-active .card .fold { transition: opacity 0.15s ease-in; }
+.auth-leave-to .card .fold { opacity: 0; }
+.auth-enter-active .card .fold { transition: opacity 0.25s ease-out 0.1s; }
+.auth-enter-from .card .fold { opacity: 0; }
 </style>

@@ -8,7 +8,7 @@ const { auth, replace, server } = vi.hoisted(() => ({
   server: { connectServer: vi.fn(), serverBase: vi.fn(), serverError: vi.fn(), isDesktop: vi.fn(), setSessionToken: vi.fn() },
 }));
 vi.mock("../../../stores/auth", () => ({ useAuthStore: () => auth }));
-vi.mock("vue-router", () => ({ useRoute: () => ({ query: { redirect: "/notes" } }), useRouter: () => ({ replace }) }));
+vi.mock("vue-router", () => ({ useRoute: () => ({ query: { redirect: "/notes" } }), useRouter: () => ({ replace }), RouterLink: { template: "<a><slot /></a>" } }));
 vi.mock("../../../utils/server", () => server);
 
 beforeEach(() => {
