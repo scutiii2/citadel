@@ -9,7 +9,6 @@ import { navPreferencesClient, type NavPrefs } from "../../api/navigation/NavPre
 import { settingsClient } from "../../api/navigation/SettingsClient";
 import { NAV_PAGES } from "../../router/pages";
 import { useAuthStore } from "../../stores/auth";
-import AppHeader from "./AppHeader.vue";
 import NavRail from "./NavRail.vue";
 import { ticketsClient } from "../../features/tickets/api/TicketsClient";
 vi.mock("../../features/tickets/api/TicketsClient", () => ({ ticketsClient: { unreadCount: vi.fn(() => Promise.resolve(2)) } }));
@@ -44,12 +43,12 @@ async function setup(account: Account | null) {
       { path: "/chat/:id", name: "chat-id", component: stub },
       { path: "/account", component: stub },
       { path: "/overview", component: stub },
+      { path: "/more", component: stub },
       { path: "/login", name: "login", component: stub },
     ],
   });
-  // As in App.vue: the header (with the account menu) shows for a verified, signed-in account.
-  const Host = defineComponent({
-    render: () => h("div", [auth.account && !auth.needsVerification ? h(AppHeader) : null, h(NavRail)]),
+    const Host = defineComponent({
+    render: () => h("div", [h(NavRail)]),
   });
   const wrapper = mount(Host, { global: { plugins: [pinia, router], stubs: { TransitionGroup: false } } });
   await flushPromises(); // the arrangement loads first
@@ -65,7 +64,7 @@ async function openMenu(wrapper: Wrapper): Promise<void> {
 /** The linked rows of the account menu (its pages, then Profile), after opening it. */
 async function footerLabels(wrapper: Wrapper): Promise<string[]> {
   await openMenu(wrapper);
-  return wrapper.findAll(".menu a.row:not(.admin-link)").map((l) => l.text());
+  return wrapper.findAll(".menu a.row").map((l) => l.text());
 }
 
 beforeEach(() => {
@@ -97,12 +96,12 @@ describe("NavRail", () => {
       window.dispatchEvent(new PointerEvent("pointermove", target));
       await flushPromises();
       expect(navPreferencesClient.save).not.toHaveBeenCalled();
-      expect(pageLinks(wrapper).slice(0, 2).map(link => link.attributes("href"))).toEqual(["/shares", "/brain"]);
+      expect(pageLinks(wrapper).slice(0, 2).map(link => link.attributes("href"))).toEqual(["/watched", "/brain"]);
       window.dispatchEvent(new PointerEvent("pointerup", target));
       await brain!.trigger("click", { detail: 1 });
       expect(router.currentRoute.value.path).not.toBe("/brain");
       expect(navPreferencesClient.save).toHaveBeenCalledOnce();
-      expect(pageLinks(wrapper).slice(0, 2).map(link => link.attributes("href"))).toEqual(["/shares", "/brain"]);
+      expect(pageLinks(wrapper).slice(0, 2).map(link => link.attributes("href"))).toEqual(["/watched", "/brain"]);
     } finally {
       vi.useRealTimers();
       wrapper.unmount();
@@ -132,7 +131,7 @@ describe("NavRail", () => {
     const links = pageLinks(wrapper);
 
     // Capabilities, Agents, Usage and Settings sit in the account menu.
-    expect(links.map((l) => l.attributes("aria-label"))).toEqual(["Brain", "Shares", "Global", "Generator", "PDF merger", "Media downloader"]);
+    expect(links.map((l) => l.attributes("aria-label"))).toEqual(["Brain", "Watched", "Jobs", "Places", "Generator", "PDF merger", "Media downloader", "Shares", "Global"]);
     for (const link of [...links, ...wrapper.findAll("nav.header a")]) {
       // The visible name is a decorative label (shown only while the sidebar is expanded); the link is named by aria-label.
       expect(link.find(".label").attributes("aria-hidden")).toBe("true");
@@ -149,18 +148,40 @@ describe("NavRail", () => {
     expect(brain!.attributes("href")).toBe("/brain");
   });
 
-  it("puts Chat in the header under the wordmark, kept marked on a chat id", async () => {
+  it("puts Chat first and locked, kept marked on a chat id", async () => {
     const { wrapper, router } = await setup(ACCOUNT);
     const chat = wrapper.get("nav.header a");
 
     expect(chat.attributes("data-label")).toBe("Chat");
     expect(chat.attributes("href")).toBe("/");
-    expect(wrapper.get(".wordmark").element.compareDocumentPosition(chat.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(wrapper.find(".wordmark").exists()).toBe(false);
+    expect(chat.element.compareDocumentPosition(wrapper.get("nav.pages").element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(pageLinks(wrapper).map((l) => l.attributes("aria-label"))).not.toContain("Chat");
+
+    await chat.trigger("contextmenu");
+    expect(document.querySelector('[role="menu"]')).toBeNull();
 
     await router.push("/chat/abc");
     await flushPromises();
     expect(chat.classes()).toContain("current");
+  });
+
+  it("opens the page menu with the four placements on a right click", async () => {
+    const { wrapper } = await setup(ACCOUNT);
+    await pageLinks(wrapper)[0]!.trigger("contextmenu");
+    await flushPromises();
+
+    const items = [...document.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent?.trim());
+
+    expect(items).toEqual(["Pin to top", "Pin to bottom", "Hide"]);
+    wrapper.unmount();
+  });
+
+  it("pins Shares and Global and Temp folders at the bottom by default", async () => {
+    const { wrapper } = await setup({ ...ACCOUNT, permissions: [...ACCOUNT.permissions, "files.upload"] });
+    const labels = pageLinks(wrapper).map((l) => l.attributes("aria-label"));
+
+    expect(labels.slice(-2)).toEqual(["Shares", "Global"]);
   });
 
   it("marks the page being viewed", async () => {
@@ -212,37 +233,36 @@ describe("NavRail", () => {
   });
 
   describe("the narrow-screen tab bar", () => {
-    const tabLinks = (wrapper: Awaited<ReturnType<typeof setup>>["wrapper"]) => wrapper.findAll("nav.tabs a");
+    const tabLinks = (wrapper: Awaited<ReturnType<typeof setup>>["wrapper"]) => wrapper.findAll("nav.tabs > a");
 
-    it("has five fixed tabs, Chat in the middle", async () => {
+    it("has the Usage button and four page tabs, Chat in the middle", async () => {
       const { wrapper } = await setup(ACCOUNT);
 
-      const labels = tabLinks(wrapper).map((l) => l.attributes("aria-label"));
-
-      expect(labels).toEqual(["Overview", "Capabilities", "Chat", "Usage", "Profile"]);
-      expect(tabLinks(wrapper).map((l) => l.text())).toEqual(labels);
-      expect(wrapper.find("nav.tabs a.chat").attributes("href")).toBe("/");
+      expect(wrapper.get("nav.tabs button.meter").attributes("aria-expanded")).toBe("false");
+      expect(wrapper.get("nav.tabs button.meter").text()).toContain("Usage");
+      expect(tabLinks(wrapper).map((l) => l.attributes("aria-label"))).toEqual(["Brain", "Chat", "Generator", "Profile"]);
+      expect(tabLinks(wrapper).map((l) => l.text())).toEqual(["Brain", "Chat", "Generator", "Profile"]);
     });
 
     it("keeps keyboard navigation in visual order", async () => {
       const { wrapper } = await setup(ACCOUNT);
 
-      expect(tabLinks(wrapper).map((l) => l.attributes("href"))).toEqual(["/overview", "/capabilities", "/", "/usage", "/account"]);
+      expect(tabLinks(wrapper).map((l) => l.attributes("href"))).toEqual(["/brain", "/", "/generator", "/more"]);
     });
 
-    it("drops the tabs the account may not open but keeps Overview and Profile", async () => {
+    it("drops the tabs the account may not open but keeps Usage and Profile", async () => {
       const { wrapper } = await setup({ ...ACCOUNT, permissions: [] });
 
-      expect(tabLinks(wrapper).map((l) => l.attributes("aria-label"))).toEqual(["Overview", "Profile"]);
+      expect(wrapper.find("nav.tabs button.meter").exists()).toBe(true);
+      expect(tabLinks(wrapper).map((l) => l.attributes("aria-label"))).toEqual(["Profile"]);
     });
 
     it("keeps Chat marked while a chat is open by id", async () => {
       const { wrapper, router } = await setup(ACCOUNT);
-      router.addRoute({ path: "/chat/:id", name: "chat-id", component: { template: "<div />" } });
       await router.push("/chat/7");
       await flushPromises();
 
-      expect(wrapper.find("nav.tabs a.chat").classes()).toContain("current");
+      expect(wrapper.get('nav.tabs a[href="/"]').classes()).toContain("current");
     });
 
     it("is absent for a visitor", async () => {
@@ -257,27 +277,28 @@ describe("NavRail", () => {
     const labels = (wrapper: Awaited<ReturnType<typeof setup>>["wrapper"]) => pageLinks(wrapper).map((l) => l.attributes("aria-label"));
 
     it("puts pinned pages first, then a divider, then the rest", async () => {
-      arrangement({ order: ["/skills", "/notes"], pinned: ["/skills"], hidden: [] });
+      arrangement({ order: ["/generator"], pinned: ["/generator"], hidden: [] });
       const { wrapper } = await setup(ACCOUNT);
 
-      expect(labels(wrapper)).toEqual(["Brain", "Shares", "Global", "Generator", "PDF merger", "Media downloader"]);
+      expect(labels(wrapper)).toEqual(["Generator", "Brain", "Watched", "Jobs", "Places", "PDF merger", "Media downloader", "Shares", "Global"]);
       expect(wrapper.findAll("nav .divider")).toHaveLength(1);
       expect(wrapper.find("nav.pages").element.children[1]!.classList.contains("divider")).toBe(true);
     });
 
     it("leaves hidden pages out", async () => {
-      arrangement({ order: [], pinned: [], hidden: ["/skills", "/notes"] });
+      arrangement({ order: [], pinned: [], hidden: ["/watched", "/jobs"] });
       const { wrapper } = await setup(ACCOUNT);
 
-      expect(labels(wrapper)).toEqual(["Shares", "Global", "Generator", "PDF merger", "Media downloader"]);
+      expect(labels(wrapper)).toEqual(["Brain", "Places", "Generator", "PDF merger", "Media downloader", "Shares", "Global"]);
       expect(wrapper.find("nav .divider").exists()).toBe(false);
+      expect(wrapper.get("button.restore-pages").text()).toBe("Hidden pages (2)");
     });
 
     it("ignores Memory in a saved arrangement", async () => {
       arrangement({ order: ["/memory", "/skills", "/notes"], pinned: ["/memory", "/skills"], hidden: ["/notes"] });
       const { wrapper } = await setup(ACCOUNT);
 
-      expect(labels(wrapper)).toEqual(["Brain", "Shares", "Global", "Generator", "PDF merger", "Media downloader"]);
+      expect(labels(wrapper)).toEqual(["Brain", "Watched", "Jobs", "Places", "Generator", "PDF merger", "Media downloader", "Shares", "Global"]);
     });
 
     it("keeps the account menu pages out of the arrangement", async () => {
@@ -297,7 +318,7 @@ describe("NavRail", () => {
       release({ order: [], pinned: [], hidden: [] });
       await flushPromises();
 
-      expect(pageLinks(wrapper)).toHaveLength(6);
+      expect(pageLinks(wrapper)).toHaveLength(9);
     });
   });
 
@@ -309,7 +330,7 @@ describe("NavRail", () => {
 
     await openMenu(wrapper);
 
-    expect(wrapper.get(".menu .email").text()).toBe("lex@example.com");
+    expect(wrapper.get(".menu .ident small").text()).toBe("lex@example.com");
     expect(wrapper.get('.menu a[href="/account"]').text()).toBe("Profile");
     expect(wrapper.get(".menu .theme-row").text()).toContain("Theme");
     await wrapper.get(".menu").trigger("keydown", { key: "Escape" });
@@ -329,20 +350,12 @@ describe("NavRail", () => {
   });
 });
 
-it("offers Ember Admin to delegated admins and hides it for members and unverified accounts", async () => {
-  const { wrapper, auth } = await setup(ACCOUNT);
+it("has no Ember Admin entry, even for delegated admins", async () => {
+  const { wrapper } = await setup({ ...ACCOUNT, permissions: ["roles.view"] });
   await openMenu(wrapper);
+
   expect(wrapper.find(".admin-link").exists()).toBe(false);
-  auth.account = { ...ACCOUNT, permissions: ["roles.view"] };
-  await flushPromises();
-  await openMenu(wrapper);
-  expect(wrapper.get(".admin-link").attributes("href")).toBe("http://localhost:26501/overview");
-  expect(wrapper.get(".admin-link").attributes("target")).toBe("_blank");
-  expect(wrapper.get(".admin-link").attributes("rel")).toBe("noopener noreferrer");
-  auth.account = { ...auth.account, email_verified: false };
-  await flushPromises();
-  await openMenu(wrapper);
-  expect(wrapper.find(".admin-link").exists()).toBe(false);
+  expect(wrapper.find('.menu a[href*="26501"]').exists()).toBe(false);
 });
 
 describe("pages hidden by the administrator", () => {
@@ -350,7 +363,7 @@ describe("pages hidden by the administrator", () => {
     vi.mocked(settingsClient.pages).mockResolvedValue({ hidden: ["/usage"] });
     const { wrapper } = await setup(ACCOUNT);
 
-    expect(pageLinks(wrapper).map((l) => l.attributes("aria-label"))).toEqual(["Brain", "Shares", "Global", "Generator", "PDF merger", "Media downloader"]);
+    expect(pageLinks(wrapper).map((l) => l.attributes("aria-label"))).toEqual(["Brain", "Watched", "Jobs", "Places", "Generator", "PDF merger", "Media downloader", "Shares", "Global"]);
     expect(await footerLabels(wrapper)).toEqual(["Capabilities", "Agents", "Settings", "Profile"]);
   });
 
@@ -370,6 +383,6 @@ describe("pages hidden by the administrator", () => {
     expect(pageLinks(wrapper)).toHaveLength(0);
     release({ hidden: [] });
     await flushPromises();
-    expect(pageLinks(wrapper)).toHaveLength(6);
+    expect(pageLinks(wrapper)).toHaveLength(9);
   });
 });

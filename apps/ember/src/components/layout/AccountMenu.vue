@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// The rail's account button and the menu it opens: the account's email, then
-// Usage, Settings, Profile, the theme switch, Ember Admin (for admins) and Log out.
+// The rail's account button (avatar and name) and the menu it opens: the account's name and email,
+// then Capabilities, Agents, Usage, Settings, Profile, the theme switch and Log out.
 // It closes on Esc, a press outside, a route change or a choice; arrow keys move
 // between the rows.
 import { nextTick, ref, watch } from "vue";
@@ -15,8 +15,8 @@ defineProps<{
   email: string;
   /** Page rows listed first, in groups with a divider between them. */
   groups: NavPage[][];
-  /** Ember Admin's address, or null when the account may not open it. */
-  adminUrl: string | null;
+  /** The rail is folded to icons: the name is clipped away, the avatar stays put. */
+  collapsed?: boolean;
 }>();
 const emit = defineEmits<{ logout: [] }>();
 
@@ -96,38 +96,37 @@ useOutsideClose(root, open, () => close());
       :aria-expanded="open"
       @click="toggle"
     >
-      {{ username.charAt(0).toUpperCase() }}
+      <span class="avatar" aria-hidden="true">{{ username.charAt(0).toUpperCase() }}</span>
+      <span class="name" :class="{ clipped: collapsed }" aria-hidden="true">{{ username }}</span>
     </button>
 
     <div v-if="open" class="menu" role="menu" :aria-label="`${username} - account menu`">
-      <div class="email" role="presentation">{{ email }}</div>
+      <div class="who" role="presentation">
+        <span class="avatar" aria-hidden="true">{{ username.charAt(0).toUpperCase() }}</span>
+        <span class="ident"><b>{{ username }}</b><small>{{ email }}</small></span>
+      </div>
 
       <template v-for="(group, i) in groups" :key="i">
         <hr v-if="i > 0" role="separator" />
         <RouterLink v-for="p in group" :key="p.to" :to="p.to" class="row" :class="{ current: isCurrent(p.to) }" role="menuitem">
-          <svg class="line-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path v-for="d in p.icon" :key="d" :d="d" /></svg>
+          <svg class="line-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path v-for="d in p.icon" :key="d" :d="d" /></svg>
           <span>{{ p.label }}</span>
         </RouterLink>
       </template>
       <hr v-if="groups.length" role="separator" />
       <RouterLink to="/account" class="row" role="menuitem">
-        <svg class="line-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path v-for="d in PROFILE_ICON" :key="d" :d="d" /></svg>
+        <svg class="line-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path v-for="d in PROFILE_ICON" :key="d" :d="d" /></svg>
         <span>Profile</span>
       </RouterLink>
       <button type="button" class="row theme-row" role="menuitem" @click="cycle">
         <ThemeIcon :theme="theme" />
         <span>Theme</span>
-        <span class="value">{{ THEME_LABELS[theme] }}</span>
+        <span class="value badge">{{ THEME_LABELS[theme] }}</span>
       </button>
-      <a v-if="adminUrl" :href="adminUrl" target="_blank" rel="noopener noreferrer" class="row admin-link" role="menuitem" @click="close()">
-        <svg class="line-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3 3 7v5c0 5 5 8 9 10 4-2 9-5 9-10V7zM8 12l3 3 5-6" /></svg>
-        <span>Ember Admin</span>
-        <svg class="line-icon value" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></svg>
-      </a>
 
       <hr role="separator" />
       <button type="button" class="row logout" role="menuitem" @click="logout">
-        <svg class="line-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+        <svg class="line-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
           <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
         </svg>
         <span>Log out</span>
@@ -141,57 +140,82 @@ useOutsideClose(root, open, () => close());
   position: relative;
 }
 .account {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  padding: 0;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  height: 40px;
+  padding: 0 8px;
   border: none;
   border-radius: var(--radius-md);
   cursor: pointer;
-  font-size: 0.85em;
-  font-weight: 600;
+  font: inherit;
   color: var(--muted);
   background: transparent;
+  white-space: nowrap;
 }
 .account:hover,
 .account[aria-expanded='true'] {
   color: var(--text);
-  background: var(--bg);
+  background: var(--surface);
 }
+.avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-full);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--accent-contrast);
+  background: var(--accent);
+}
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  clip-path: inset(0 0 0 0);
+  transition: clip-path 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.name.clipped { clip-path: inset(0 100% 0 0); }
 .menu {
   position: absolute;
   z-index: 40;
   left: calc(100% + 8px);
   bottom: 0;
-  width: 240px;
-  padding: 4px;
+  width: 256px;
+  padding: 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
-  box-shadow: 0 6px 24px rgb(0 0 0 / 22%);
+  animation: menu-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.email {
-  padding: 8px 10px 6px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 0.8rem;
-  color: var(--muted);
+@keyframes menu-in { from { opacity: 0; transform: translateY(4px); } }
+.who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
 }
+.ident { display: flex; flex-direction: column; min-width: 0; }
+.ident b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ident small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
 .row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 16px;
   width: 100%;
-  padding: 7px 10px;
+  height: 40px;
+  padding: 0 8px;
   border: none;
   border-radius: var(--radius-md);
   cursor: pointer;
   text-align: left;
   text-decoration: none;
   font: inherit;
-  font-size: 0.9em;
   color: var(--text);
   background: transparent;
 }
@@ -200,24 +224,30 @@ useOutsideClose(root, open, () => close());
   outline: none;
   background: var(--bg);
 }
+.row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.row:active { transform: scale(0.98); }
 .row.router-link-exact-active,
 .row.current {
-  box-shadow: inset 2px 0 0 var(--accent);
+  color: var(--accent);
 }
+.row svg { color: var(--muted); }
+.row.router-link-exact-active svg,
+.row.current svg { color: var(--accent); }
 .value {
   margin-left: auto;
-  font-size: 0.8rem;
+  font-size: 12px;
   color: var(--muted);
 }
+.badge { padding: 2px 8px; border-radius: var(--radius-full); background: var(--bg); }
 hr {
-  margin: 4px 6px;
+  margin: 8px 0;
   border: none;
   border-top: 1px solid var(--border);
 }
 svg {
   flex-shrink: 0;
 }
-:focus-visible {
+.account:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

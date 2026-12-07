@@ -49,7 +49,7 @@
 
   /* Height of the bottom nav bar on narrow screens; sheets pinned to the
      bottom of the page sit above it, not under it. */
-  --rail-height: calc(52px + env(safe-area-inset-bottom, 0px));
+  --rail-height: calc(64px + env(safe-area-inset-bottom, 0px));
 
   color-scheme: light dark;
   font: 15px/1.55 var(--sans);

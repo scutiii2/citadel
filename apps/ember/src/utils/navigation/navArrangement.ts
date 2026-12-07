@@ -4,6 +4,9 @@ import type { NavPrefs } from "../../api/navigation/NavPreferencesClient";
 
 export const EMPTY_PREFS: NavPrefs = { order: [], pinned: [], hidden: [] };
 
+/** Pages pinned to the bottom until the account saves its own arrangement (a saved empty `footer` means none). */
+export const DEFAULT_FOOTER: readonly string[] = ["/global", "/shares", "/folders"];
+
 type Page = { to: string };
 
 const GROUPS = ["pinned", "rest", "footer"] as const;
@@ -11,8 +14,8 @@ export type NavPlacement = typeof GROUPS[number];
 type Arranged<T> = Record<NavPlacement, T[]>;
 
 export function isDefault(prefs: NavPrefs, pages: readonly Page[]): boolean {
-  const { order, pinned, hidden, footer = [] } = prefs;
-  return !pages.some(({ to }) => order.includes(to) || pinned.includes(to) || hidden.includes(to) || footer.includes(to));
+  const { order, pinned, hidden, footer } = prefs;
+  return !pages.some(({ to }) => order.includes(to) || pinned.includes(to) || hidden.includes(to)) && (footer === undefined || footer.join() === DEFAULT_FOOTER.join());
 }
 
 /** Each group follows the saved order. Hidden pages sort with unpinned pages. */
@@ -21,7 +24,7 @@ export function arrange<T extends Page>(pages: T[], prefs: NavPrefs): Arranged<T
   const ordered = [...pages].sort((a, b) => (rank.get(a.to) ?? prefs.order.length) - (rank.get(b.to) ?? prefs.order.length));
   const hidden = new Set(prefs.hidden);
   const pinned = new Set(prefs.pinned);
-  const footer = new Set(prefs.footer);
+  const footer = new Set(prefs.footer ?? DEFAULT_FOOTER);
   const groups: Arranged<T> = { pinned: [], rest: [], footer: [] };
   for (const page of ordered) {
     const group = hidden.has(page.to) ? "rest" : pinned.has(page.to) ? "pinned" : footer.has(page.to) ? "footer" : "rest";
@@ -40,13 +43,13 @@ export function railPages<T extends Page>(pages: T[], prefs: NavPrefs): Arranged
 function build<T extends Page>(groups: Arranged<T>, hidden: Iterable<string>, prefs: NavPrefs): NavPrefs {
   const order = GROUPS.flatMap(group => groups[group].map(p => p.to));
   const visibleIds = new Set(order);
-  const unlisted = (ids: string[]) => ids.filter(id => !visibleIds.has(id));
-  const footer = [...groups.footer.map(p => p.to), ...unlisted(prefs.footer ?? [])];
+  const unlisted = (ids: readonly string[]) => ids.filter(id => !visibleIds.has(id));
+  const footer = [...groups.footer.map(p => p.to), ...unlisted(prefs.footer ?? DEFAULT_FOOTER)];
   return {
     order: [...order, ...unlisted(prefs.order)],
     pinned: [...groups.pinned.map(p => p.to), ...unlisted(prefs.pinned)],
     hidden: [...hidden],
-    ...(footer.length ? { footer } : {}),
+    footer,
   };
 }
 
@@ -93,7 +96,7 @@ export function setHidden<T extends Page>(pages: T[], prefs: NavPrefs, id: strin
   const hidden = new Set(prefs.hidden);
   if (on) {
     hidden.add(id);
-    if (prefs.pinned.includes(id) || prefs.footer?.includes(id)) prefs = setPlacement(pages, prefs, id, "rest");
+    if (prefs.pinned.includes(id) || (prefs.footer ?? DEFAULT_FOOTER).includes(id)) prefs = setPlacement(pages, prefs, id, "rest");
   } else {
     hidden.delete(id);
   }

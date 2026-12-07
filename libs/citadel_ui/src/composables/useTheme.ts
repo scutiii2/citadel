@@ -39,6 +39,13 @@ function apply(theme: Theme): void {
   document.documentElement.style.colorScheme = theme === "system" ? "light dark" : theme;
 }
 
+/** A change the user makes crossfades (View Transitions API, 0.25s in base.css); browsers without it switch at once. */
+function applyAnimated(theme: Theme): void {
+  const start = (document as Document & { startViewTransition?: (update: () => void) => unknown }).startViewTransition;
+  if (typeof start === "function") start.call(document, () => apply(theme));
+  else apply(theme);
+}
+
 const theme = ref<Theme>("system");
 
 /** Applies the saved theme; call once before the app mounts. */
@@ -61,7 +68,7 @@ export function useTheme(): {
   const next = (): Theme => CYCLE[(CYCLE.indexOf(theme.value) + 1) % CYCLE.length]!;
   function setTheme(value: Theme): void {
     theme.value = value;
-    apply(value);
+    applyAnimated(value);
     writeStored(value);
   }
   function cycle(): void {

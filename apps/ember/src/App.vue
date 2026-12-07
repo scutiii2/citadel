@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
 import { RouterView, useRoute, useRouter } from "vue-router";
 import AppHeader from "./components/layout/AppHeader.vue";
 import NavRail from "./components/layout/NavRail.vue";
@@ -43,6 +43,14 @@ function enter(el: Element, done: () => void): void {
 const stopEnd = router.afterEach(() => void (navigating.value = false));
 const stopErr = router.onError(() => void (navigating.value = false));
 onBeforeUnmount(() => { stopStart(); stopEnd(); stopErr(); });
+// Portrait: a page opened from the Profile tab (or any page outside the bottom bar) gets a back arrow in its header.
+const IN_BAR = ["/", "/brain", "/generator", "/more"];
+const back = computed<(() => void) | null>(() =>
+  bare.value || IN_BAR.includes(route.path) || route.path.startsWith("/chat")
+    ? null
+    : () => { if (window.history.state?.back === "/more") router.back(); else void router.push("/more"); },
+);
+provide("pageBack", back);
 const hasHeader = computed(() => account.value !== null && !auth.needsVerification);
 
 // Mobile Safari can leave 100dvh unchanged when its keyboard opens. Keep the
@@ -90,7 +98,7 @@ onServerLost(() => {
     <AppHeader v-if="hasHeader" />
     <div class="shell">
     <NavRail v-if="!bare" />
-    <main class="page" :class="{ 'has-tabs': account && !auth.needsVerification }">
+    <main class="page" :class="{ 'has-tabs': account && !auth.needsVerification, framed: !bare }">
       <!-- KeepAlive: switching to Tools and back keeps the chat (and a turn in
            flight) intact.
            Keyed by account so a
@@ -138,7 +146,23 @@ onServerLost(() => {
   flex-direction: column;
 }
 
+/* Wide: the page sits in its own panel, flush against the sidebar. Tokens step one shade so cards keep contrast. */
+.page.framed {
+  --bg: light-dark(#f6f6f7, #1f1f23);
+  --surface: light-dark(#ececee, #27272c);
+  margin: 0 8px 8px 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-2xl);
+  background: var(--bg);
+}
+
 @media (max-width: 767px) {
+  .page.framed {
+    margin: 0;
+    border: none;
+    border-radius: 0;
+  }
   .shell {
     flex-direction: column-reverse;
   }

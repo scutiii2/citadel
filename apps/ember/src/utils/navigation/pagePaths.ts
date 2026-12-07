@@ -14,6 +14,5 @@ export function canonicalHiddenPaths(values: string[]): string[] {
 
 export function canonicalNavPrefs(prefs: NavPrefs): NavPrefs {
   const paths = (values: string[]) => [...new Set(values.map(canonicalPagePath))]
-  const footer = paths(prefs.footer ?? [])
-  return { order: paths(prefs.order), pinned: paths(prefs.pinned), hidden: canonicalHiddenPaths(prefs.hidden), ...(footer.length ? { footer } : {}) }
+  return { order: paths(prefs.order), pinned: paths(prefs.pinned), hidden: canonicalHiddenPaths(prefs.hidden), ...(prefs.footer === undefined ? {} : { footer: paths(prefs.footer) }) }
 }
