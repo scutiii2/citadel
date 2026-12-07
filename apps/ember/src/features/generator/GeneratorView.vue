@@ -437,7 +437,7 @@ onBeforeUnmount(() => {
     </div>
 
     <PickerDrawer v-if="selected?.id === 'picker'" @close="closePicker" />
-    <AtsResumeDrawer v-if="selected?.id === 'ats-resume'" @close="requestClose" />
+    <AtsResumeDrawer v-if="selected?.id === 'ats-resume'" @close="requestClose" :skip="skipAnimation" @skip="setSkipAnimation" />
     <RecordDrawer v-else-if="!!selected" card :open="true" :title="selected?.label ?? 'Generator'" :note="blocked" @close="requestClose">
       <div v-if="secretTool" class="gen-wrap">
         <div class="gen">

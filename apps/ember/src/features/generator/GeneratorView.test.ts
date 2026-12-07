@@ -420,40 +420,51 @@ describe("GeneratorView", () => {
   });
 
   describe("ATS resume drawer", () => {
-    it("opens from the Documents group and shows the form", async () => {
+    async function openResume() {
       const w = await show("");
       await w.get('button[aria-label="Open ATS resume"]').trigger("click");
       await flushPromises();
-      expect(w.text()).toContain("ATS resume");
-      expect(w.find('input[autocomplete="name"]').exists()).toBe(true);
-      expect(w.get(".ats-details details").attributes()).toHaveProperty("open");
-      expect(w.get(".ats-import").attributes()).not.toHaveProperty("open");
-      expect(w.find(".ats-output").exists()).toBe(false);
+      return w;
+    }
+    const button = (w: Awaited<ReturnType<typeof show>>, text: string) => w.findAll("button").find((b) => b.text() === text)!;
+    const layer = (w: Awaited<ReturnType<typeof show>>, label: string) => w.findAll("button.step").find((b) => b.text() === label)!.trigger("click");
+
+    async function attach(w: Awaited<ReturnType<typeof show>>, name: string) {
+      const input = w.get('input[aria-label="Resume file"]');
+      Object.defineProperty(input.element, "files", { value: [new File(["Maria"], name)], configurable: true });
+      await input.trigger("change");
+    }
+
+    async function enterDetails(w: Awaited<ReturnType<typeof show>>) {
+      await layer(w, "Contact");
+      await w.get('input[autocomplete="name"]').setValue("Maria Santos");
+      await w.get('input[type="email"]').setValue("maria@example.com");
+    }
+
+    it("opens on the import layer without calling anything", async () => {
+      const w = await openResume();
+      expect(w.get('button.step[aria-current="step"]').text()).toBe("Import");
+      expect(w.text()).toContain("Press here to import a resume.");
       expect(mocks.runTool).not.toHaveBeenCalled();
     });
 
-    it("fills the form from an attached file through the resume-writer", async () => {
+    it("fills the form from a file, and asks before another file replaces it", async () => {
       mocks.apiRequest.mockResolvedValueOnce({ resume: { name: "Maria Santos", email: "m@example.com" }, truncated: false });
-      const w = await show("");
-      await w.get('button[aria-label="Open ATS resume"]').trigger("click");
-      await flushPromises();
-      w.get<HTMLDetailsElement>(".ats-details details").element.open = false;
-      const input = w.get('input[aria-label="Resume file"]');
-      Object.defineProperty(input.element, "files", { value: [new File(["Maria"], "cv.txt")] });
-      await input.trigger("change");
-      await vi.waitFor(() => expect(mocks.apiRequest).toHaveBeenCalled());
-      await flushPromises();
+      const w = await openResume();
+      await attach(w, "cv.txt");
+      await vi.waitFor(() => expect(w.find('input[autocomplete="name"]').exists()).toBe(true));
       expect(mocks.apiRequest).toHaveBeenCalledWith("POST", "/api/jobs/resume/structure", expect.objectContaining({ filename: "cv.txt", data: expect.any(String) }));
       expect((w.get('input[autocomplete="name"]').element as HTMLInputElement).value).toBe("Maria Santos");
-      expect(w.get(".ats-details details").attributes()).toHaveProperty("open");
+
+      await attach(w, "other.txt");
+      expect(w.text()).toContain("will be replaced by other.txt");
+      expect(mocks.apiRequest).toHaveBeenCalledTimes(1);
     });
 
     it("sends the formats the user ticks and keeps one on", async () => {
-      const w = await show("");
-      await w.get('button[aria-label="Open ATS resume"]').trigger("click");
-      await flushPromises();
-      await w.get('input[autocomplete="name"]').setValue("Maria Santos");
-      await w.get('input[type="email"]').setValue("maria@example.com");
+      const w = await openResume();
+      await enterDetails(w);
+      await layer(w, "Finish");
       await w.get('input[aria-label="PDF"]').setValue(true);
       await w.get('input[aria-label="HTML"]').setValue(true);
       await w.get('input[aria-label="DOCX"]').setValue(false);
@@ -464,14 +475,11 @@ describe("GeneratorView", () => {
       expect(mocks.runTool).toHaveBeenCalledWith("tool_gen_atsResume", expect.objectContaining({ formats: ["html"] }));
     });
 
-    it("calls tool_gen_atsResume with the form data and shows the result", async () => {
-      const w = await show("");
-      await w.get('button[aria-label="Open ATS resume"]').trigger("click");
-      await flushPromises();
-      await w.get('input[autocomplete="name"]').setValue("Maria Santos");
-      await w.get('input[type="email"]').setValue("maria@example.com");
-      const generate = w.findAll("button").find((b) => b.text() === "Generate resume")!;
-      expect(generate.attributes("form")).toBe(w.get("form").attributes("id"));
+    it("generates, offers one download, and asks before generating again", async () => {
+      const w = await openResume();
+      await enterDetails(w);
+      await layer(w, "Finish");
+      expect(button(w, "Generate resume").attributes("form")).toBe(w.get("form").attributes("id"));
       await w.get("form").trigger("submit");
       await flushPromises();
       expect(mocks.runTool).toHaveBeenCalledWith("tool_gen_atsResume", expect.objectContaining({
@@ -479,12 +487,17 @@ describe("GeneratorView", () => {
         formats: ["docx"],
         font: "Calibri",
       }));
-      expect(w.text()).toContain("Maria_Santos_Resume.docx");
-      expect(w.find("a.file").attributes("href")).toBe("/api/server/download?path=abc"); // a real Armory marker, not "unavailable"
-      expect(w.text()).toContain("Your resume is ready");
-      expect(w.find("pre.ats-plain").text()).toContain("Maria Santos");
+      expect(w.text()).toContain("DOCX ready to download.");
+      expect(button(w, "Download")).toBeDefined();
+      expect(button(w, "Generate resume")).toBeUndefined();
+
+      await w.get('button[aria-label="Regenerate resume"]').trigger("click");
+      expect(w.text()).toContain("Regenerate resume?");
+      expect(mocks.runTool).toHaveBeenCalledTimes(1);
+
+      await layer(w, "Contact");
       await w.get('input[type="email"]').setValue("updated@example.com");
-      expect(w.find(".ats-output").exists()).toBe(false);
+      expect(button(w, "Download")).toBeUndefined();
     });
   });
 });

@@ -1,10 +1,15 @@
+<script lang="ts">
+export type ResumeSection = "contact" | "experience" | "education" | "more";
+</script>
+
 <script setup lang="ts">
 /** The shared resume form for the whole resume data shape, used by the Generator drawer and the Jobs
  * conversion drawer. Repeating entries are rows inside this form, never nested modals. No checkboxes. */
 import { MAX, emptyJob, emptyProject, emptySchool, type ResumeData } from "./resumeData";
 
 const resume = defineModel<ResumeData>({ required: true });
-defineProps<{ collapsible?: boolean }>();
+/** Show only this part, for a drawer that walks the form in layers. Without it the whole form shows. */
+defineProps<{ section?: ResumeSection }>();
 
 /** The list fields hold one entry per line. A blank line stays while typing and is dropped when sent. */
 const lines = (event: Event): string[] => {
@@ -22,13 +27,12 @@ function move<T>(list: T[], index: number, step: -1 | 1): void {
 </script>
 
 <template>
-  <div class="resume-form" :class="{ 'resume-collapsible': collapsible }">
-    <component :is="collapsible ? 'details' : 'fieldset'" class="resume-section" :open="collapsible || undefined">
-      <summary v-if="collapsible" class="record-disclosure"><span>Contact &amp; summary</span></summary>
-      <legend v-else>Details</legend>
+  <div class="resume-form" :class="{ sectioned: section }">
+    <fieldset v-if="!section || section === 'contact'" class="resume-section">
+      <legend>Details</legend>
       <div class="r-fields r-contact">
         <label class="r-field r-contact-wide">Full name
-          <input v-model="resume.name" type="text" required :maxlength="MAX.name" autocomplete="name" :autofocus="collapsible" />
+          <input v-model="resume.name" type="text" required :maxlength="MAX.name" autocomplete="name" />
         </label>
         <div class="r-pair r-contact-wide">
           <label class="r-field">Email
@@ -42,16 +46,16 @@ function move<T>(list: T[], index: number, step: -1 | 1): void {
           <input v-model="resume.location" type="text" :maxlength="MAX.contact" />
         </label>
         <label class="r-field">Links, one per line ({{ filled(resume.links) }}/{{ MAX.links }})
-          <textarea :value="resume.links.join('\n')" @input="resume.links = lines($event)" :rows="collapsible ? 1 : 2" :maxlength="MAX.links * (MAX.link + 1)" placeholder="linkedin.com/in/you" spellcheck="false"></textarea>
+          <textarea :value="resume.links.join('\n')" @input="resume.links = lines($event)" rows="2" :maxlength="MAX.links * (MAX.link + 1)" placeholder="linkedin.com/in/you" spellcheck="false"></textarea>
         </label>
         <label class="r-field r-contact-wide">Summary
-          <textarea v-model="resume.summary" :rows="collapsible ? 2 : 3" :maxlength="MAX.summary"></textarea>
+          <textarea v-model="resume.summary" rows="3" :maxlength="MAX.summary"></textarea>
         </label>
       </div>
-    </component>
+    </fieldset>
 
-    <component :is="collapsible ? 'details' : 'fieldset'" class="resume-section">
-      <component :is="collapsible ? 'summary' : 'legend'" :class="{ 'record-disclosure': collapsible }"><span>Experience</span> <span :class="collapsible ? 'record-disclosure-hint' : 'r-count'">{{ resume.experience.length }}/{{ MAX.experience }}</span></component>
+    <fieldset v-if="!section || section === 'experience'" class="resume-section">
+      <legend><span>Experience</span> <span class="r-count">{{ resume.experience.length }}/{{ MAX.experience }}</span></legend>
       <div class="r-fields">
         <div v-for="(job, index) in resume.experience" :key="index" class="r-entry">
           <div class="r-entry-head">
@@ -91,12 +95,12 @@ function move<T>(list: T[], index: number, step: -1 | 1): void {
             <textarea :value="job.bullets.join('\n')" @input="job.bullets = lines($event)" rows="3" :maxlength="MAX.bullets * (MAX.bullet + 1)"></textarea>
           </label>
         </div>
-        <button type="button" class="add-entry" :class="collapsible ? 'chip' : 'pill-btn'" :disabled="resume.experience.length >= MAX.experience" @click="resume.experience.push(emptyJob())">Add experience</button>
+        <button type="button" class="add-entry pill-btn" :disabled="resume.experience.length >= MAX.experience" @click="resume.experience.push(emptyJob())">Add experience</button>
       </div>
-    </component>
+    </fieldset>
 
-    <component :is="collapsible ? 'details' : 'fieldset'" class="resume-section">
-      <component :is="collapsible ? 'summary' : 'legend'" :class="{ 'record-disclosure': collapsible }"><span>Education</span> <span :class="collapsible ? 'record-disclosure-hint' : 'r-count'">{{ resume.education.length }}/{{ MAX.education }}</span></component>
+    <fieldset v-if="!section || section === 'education'" class="resume-section">
+      <legend><span>Education</span> <span class="r-count">{{ resume.education.length }}/{{ MAX.education }}</span></legend>
       <div class="r-fields">
         <div v-for="(school, index) in resume.education" :key="index" class="r-entry">
           <div class="r-entry-head">
@@ -134,12 +138,11 @@ function move<T>(list: T[], index: number, step: -1 | 1): void {
             <input v-model="school.details" type="text" :maxlength="MAX.bullet" />
           </label>
         </div>
-        <button type="button" class="add-entry" :class="collapsible ? 'chip' : 'pill-btn'" :disabled="resume.education.length >= MAX.education" @click="resume.education.push(emptySchool())">Add education</button>
+        <button type="button" class="add-entry pill-btn" :disabled="resume.education.length >= MAX.education" @click="resume.education.push(emptySchool())">Add education</button>
       </div>
-    </component>
+    </fieldset>
 
-    <component :is="collapsible ? 'details' : 'div'" class="resume-section">
-      <summary v-if="collapsible" class="record-disclosure"><span>Skills, certifications &amp; projects</span></summary>
+    <div v-if="!section || section === 'more'" class="resume-section">
       <div class="r-fields r-additional">
       <fieldset class="resume-section">
         <legend>Skills <span class="r-count">{{ filled(resume.skills) }}/{{ MAX.skills }}</span></legend>
@@ -182,10 +185,10 @@ function move<T>(list: T[], index: number, step: -1 | 1): void {
             <textarea :value="project.bullets.join('\n')" @input="project.bullets = lines($event)" rows="2" :maxlength="MAX.bullets * (MAX.bullet + 1)"></textarea>
           </label>
         </div>
-            <button type="button" class="add-entry" :class="collapsible ? 'chip' : 'pill-btn'" :disabled="resume.projects.length >= MAX.projects" @click="resume.projects.push(emptyProject())">Add project</button>
+            <button type="button" class="add-entry pill-btn" :disabled="resume.projects.length >= MAX.projects" @click="resume.projects.push(emptyProject())">Add project</button>
       </fieldset>
       </div>
-    </component>
+    </div>
   </div>
 </template>
 
@@ -194,10 +197,6 @@ function move<T>(list: T[], index: number, step: -1 | 1): void {
 .resume-section, .r-fields { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .r-additional { gap: 18px; }
 .resume-section legend { padding: 0; font-size: .92rem; font-weight: 650; }
-.resume-collapsible { gap: 0; }
-.resume-collapsible details { display: block; border-top: 1px solid var(--border); }
-.resume-collapsible details > .r-fields { padding: 0 12px 12px; }
-.resume-collapsible .r-contact { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
 .r-contact-wide { grid-column: 1 / -1; }
 .r-count { margin-inline-start: 6px; color: var(--muted); font-size: .78rem; font-weight: 400; }
 .r-field { display: grid; gap: 6px; min-width: 0; font-size: .85rem; }
@@ -213,4 +212,15 @@ function move<T>(list: T[], index: number, step: -1 | 1): void {
 @media (max-width: 767px) {
   .r-field input, .r-field textarea { font-size: max(1em, 16px); }
 }
+/* One layer at a time: the step bar names it, so the legend is for screen readers. */
+.sectioned > fieldset > legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.sectioned .r-contact { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.sectioned .r-contact textarea { height: 44px; resize: none; }
+.sectioned .r-field { gap: 4px; font-size: 12px; }
+/* Beats the info page's `input { font: inherit }`, which would shrink the text to the label's size. */
+.resume-form.sectioned .r-field input, .resume-form.sectioned .r-field textarea { font-size: 16px; }
+.sectioned .admin-icon { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); color: var(--text); }
+.sectioned .admin-icon:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.sectioned .admin-icon:disabled { opacity: .4; }
+.sectioned .admin-icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 </style>
