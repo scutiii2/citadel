@@ -151,7 +151,7 @@ describe("email verification", () => {
     await router.push("/account");
 
     expect(router.currentRoute.value.name).toBe("account");
-    expect(router.getRoutes().filter((route) => route.meta.anyAccount).map((route) => route.name)).toEqual(["account"]);
+    expect(router.getRoutes().filter((route) => route.meta.anyAccount).map((route) => route.name)).toEqual(["more", "account"]);
   });
 
   it("sends a verified account away from the verify page", async () => {
