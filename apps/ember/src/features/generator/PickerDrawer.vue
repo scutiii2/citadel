@@ -487,7 +487,7 @@ onBeforeUnmount(() => {
 .picker-control, .picker-result :deep(.copy) { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding-inline: 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); color: var(--text); font: 600 .84rem/1.3 var(--sans); }
 button.picker-control, select.picker-control { cursor: pointer; }
 .picker-control:hover:not(:disabled), .picker-result :deep(.copy:hover) { background: var(--surface); border-color: var(--muted); }
-.picker-control:disabled { color: var(--muted); cursor: default; }
+.picker-control:disabled { color: var(--muted); cursor: not-allowed; }
 .picker-upload svg { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
 .picker-editor { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
 .picker-editor textarea { min-height: 132px; padding: 10px 12px; resize: vertical; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); color: var(--text); caret-color: var(--accent); font: .93rem/1.55 var(--sans); overflow-y: auto; scrollbar-gutter: stable; }

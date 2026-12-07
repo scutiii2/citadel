@@ -12,7 +12,6 @@ import type {
   ToolStep,
   TurnPlan,
 } from "../../../api/types";
-import type { CommandInfo } from "../../../api/tools/CommandsClient";
 import { agentLabelFor } from "../utils/agentLabels";
 import { FILE_ONLY_QUESTION, splitAttachments } from "../../../utils/content/attachments";
 import { hideDownloadMarkers, parseDownloads } from "../../../utils/content/downloads";
@@ -77,8 +76,8 @@ const props = defineProps<{
   elicitationProblems?: Record<string, string>;
   /** When the answer being written started (a Date.now() value): shows a running clock. */
   since?: number | null;
-  /** The slash commands the account may run, for the welcome card of an empty chat. */
-  commands?: CommandInfo[];
+  /** What the screen of an empty chat offers: the name to greet, saved prompts, other chats. */
+  welcome?: InstanceType<typeof WelcomeCard>["$props"];
   /** Agent ids with the names to show for them, for the tag under each answer. */
   agentLabels?: Record<string, string>;
   /** The texts of the account's saved prompts: a question that matches one
@@ -95,6 +94,9 @@ const emit = defineEmits<{
   /** Continue from before the question at `index` in a new chat, with its text in the box. */
   fork: [index: number];
   jumped: [];
+  /** From the empty chat: put `text` in the message box, or open another chat. */
+  starter: [text: string];
+  "open-chat": [id: string];
   decide: [stepId: string, decision: ApprovalDecision];
   "answer-question": [stepId: string, answers: QuestionAnswer[]];
   "skip-question": [stepId: string];
@@ -158,10 +160,14 @@ const { hasNew, stickToBottom, flashIndex, onScroll, jumpToNew } = useMessageScr
 
 <template>
   <div class="list">
-  <div ref="scroller" class="scroller" @scroll.passive="onScroll">
+  <WelcomeCard
+    v-if="messages.length === 0 && !busy"
+    v-bind="welcome ?? {}"
+    @starter="(text: string) => emit('starter', text)"
+    @open="(id: string) => emit('open-chat', id)"
+  />
+  <div v-show="messages.length > 0 || busy" ref="scroller" class="scroller" @scroll.passive="onScroll">
     <div class="column">
-      <WelcomeCard v-if="messages.length === 0 && !busy" :commands="commands ?? []" />
-
       <template v-for="(m, i) in messages" :key="i">
       <div v-if="dividers[i]" class="day-divider" role="separator"><span>{{ dividers[i] }}</span></div>
       <div :class="['msg', { flash: flashIndex === i }]" :data-index="i">
@@ -420,18 +426,17 @@ const { hasNew, stickToBottom, flashIndex, onScroll, jumpToNew } = useMessageScr
   transform: translateY(8px);
 }
 .column {
-  max-width: 820px;
+  max-width: 768px;
   margin: 0 auto;
   padding: 24px 16px 8px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 32px;
 }
 @media (max-width: 767px) {
   .column { padding: 20px 16px 12px; gap: 24px; }
-  .column .assistant { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .column .assistant::before { grid-column: 1; width: 22px; height: 22px; color: var(--accent); background: transparent; }
-  .column .assistant > * { grid-column: 1; }
+  .column .assistant { grid-template-columns: 24px minmax(0, 1fr); column-gap: 8px; }
+  .column .assistant::before { width: 24px; height: 24px; }
   .column .user-bubble { max-width: 88%; border-radius: var(--radius-lg); }
 }
 .elapsed {
@@ -512,8 +517,8 @@ const { hasNew, stickToBottom, flashIndex, onScroll, jumpToNew } = useMessageScr
    same, with a plain "/" mark instead of the accent-colored spark. */
 .assistant {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-  column-gap: 10px;
+  grid-template-columns: 32px minmax(0, 1fr);
+  column-gap: 16px;
   align-items: start;
 }
 .assistant::before {
@@ -522,8 +527,8 @@ const { hasNew, stickToBottom, flashIndex, onScroll, jumpToNew } = useMessageScr
   grid-row: 1;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   border-radius: var(--radius-full);
   font-size: 0.8em;
   color: var(--accent-contrast);
@@ -634,7 +639,7 @@ const { hasNew, stickToBottom, flashIndex, onScroll, jumpToNew } = useMessageScr
   color: var(--danger);
 }
 .approval .buttons button:disabled {
-  cursor: default;
+  cursor: not-allowed;
   opacity: 0.45;
 }
 .approval .note {

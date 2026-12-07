@@ -182,7 +182,7 @@ h1 { margin: 0 0 4px; font-size: 32px; }
   color: var(--accent-contrast);
   background: var(--accent);
 }
-.card :deep(.primary:disabled) { cursor: default; opacity: 0.5; }
+.card :deep(.primary:disabled) { cursor: not-allowed; opacity: 0.5; }
 .card :deep(.primary[aria-busy="true"]) { opacity: 1; }
 .card :deep(.link-button) { padding: 0; border: none; cursor: pointer; color: var(--accent); background: none; text-decoration: underline; }
 .card :deep(.error) { margin: 0; color: var(--danger); }

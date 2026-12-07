@@ -323,7 +323,7 @@ function close(): void {
   color: var(--danger);
 }
 .link:disabled {
-  cursor: default;
+  cursor: not-allowed;
   opacity: 0.3;
 }
 </style>

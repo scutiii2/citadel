@@ -1033,7 +1033,7 @@ button.forget {
 }
 
 .primary:disabled {
-  cursor: default;
+  cursor: not-allowed;
   opacity: 0.5;
 }
 

@@ -283,9 +283,9 @@ describe("select mode", () => {
   it("Delete is off until something is ticked", async () => {
     const wrapper = await selecting();
 
-    expect(bar(wrapper).find("button.danger").attributes("disabled")).toBeDefined();
+    expect(bar(wrapper).find("button.delete-button").attributes("disabled")).toBeDefined();
     await rows(wrapper)[0]!.trigger("click");
-    expect(bar(wrapper).find("button.danger").attributes("disabled")).toBeUndefined();
+    expect(bar(wrapper).find("button.delete-button").attributes("disabled")).toBeUndefined();
   });
 
   it("deletes the ticked chats after confirming, then leaves select mode", async () => {
@@ -293,7 +293,7 @@ describe("select mode", () => {
     await rows(wrapper)[0]!.trigger("click");
     await rows(wrapper)[2]!.trigger("click");
 
-    await bar(wrapper).find("button.danger").trigger("click");
+    await bar(wrapper).find("button.delete-button").trigger("click");
 
     expect(dialog(wrapper).props("message")).toBe("Delete 2 chats? This can't be undone.");
     expect(wrapper.emitted("deleteMany")).toBeUndefined();
@@ -308,7 +308,7 @@ describe("select mode", () => {
     const wrapper = await selecting();
     await rows(wrapper)[0]!.trigger("click");
 
-    await bar(wrapper).find("button.danger").trigger("click");
+    await bar(wrapper).find("button.delete-button").trigger("click");
 
     expect(dialog(wrapper).props("message")).toBe("Delete 1 chat? This can't be undone.");
   });
@@ -317,7 +317,7 @@ describe("select mode", () => {
     const wrapper = await selecting();
     await rows(wrapper)[0]!.trigger("click");
 
-    await bar(wrapper).find("button.danger").trigger("click");
+    await bar(wrapper).find("button.delete-button").trigger("click");
     await dialog(wrapper).get(".cancel").trigger("click");
 
     expect(wrapper.emitted("deleteMany")).toBeUndefined();
@@ -328,7 +328,7 @@ describe("select mode", () => {
     const wrapper = await selecting();
     await rows(wrapper)[0]!.trigger("click");
 
-    await bar(wrapper).findAll("button").at(-1)!.trigger("click"); // Cancel
+    await bar(wrapper).get(".cancel").trigger("click");
     expect(bar(wrapper).exists()).toBe(false);
 
     await wrapper.find("button.link").trigger("click");
@@ -398,7 +398,7 @@ describe("select mode", () => {
     await wrapper.find(".title").trigger("dblclick");
     await wrapper.find("button.link").trigger("click");
 
-    await bar(wrapper).findAll("button").at(-1)!.trigger("click"); // Cancel
+    await bar(wrapper).get(".cancel").trigger("click");
 
     expect(wrapper.find("input.rename").exists()).toBe(false);
   });
@@ -1092,7 +1092,7 @@ describe("drag and drop", () => {
     await startDrag(wrapper, "Chat 1");
 
     await wrapper.find("button.link").trigger("click"); // Select
-    await wrapper.find(".select-bar button:last-child").trigger("click"); // Cancel
+    await wrapper.find(".select-bar .cancel").trigger("click"); // Cancel
 
     expect(acceptingNames(wrapper)).toEqual([]);
   });

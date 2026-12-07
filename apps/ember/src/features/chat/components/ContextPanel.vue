@@ -121,16 +121,7 @@ function formatPercent(percent: number): string {
   --part-mcp_tools: var(--context-mcp-tools);
   --part-messages: var(--context-messages);
   --part-other: var(--muted);
-  box-sizing: border-box;
-  width: min(320px, calc(100vw - 32px));
-  max-height: 65vh;
-  overflow-y: auto; scrollbar-gutter: stable;
-  padding: 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
   color: var(--text);
-  background: var(--surface);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
   font-size: 0.9em;
 }
 .summary {
@@ -148,7 +139,7 @@ function formatPercent(percent: number): string {
   height: 8px;
   overflow: hidden;
   border-radius: var(--radius-full);
-  background: var(--code-bg);
+  background: var(--bg);
 }
 .bar i {
   display: block;
@@ -166,6 +157,14 @@ function formatPercent(percent: number): string {
   grid-template-columns: 12px 1fr auto 56px;
   align-items: center;
   gap: 8px;
+}
+.rows:not(.agent-rows) li {
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: var(--radius-md);
+}
+.rows:not(.agent-rows) li:hover {
+  background: var(--bg);
 }
 .swatch {
   width: 10px;
@@ -199,9 +198,10 @@ function formatPercent(percent: number): string {
   color: var(--muted);
 }
 .agent-contexts {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
+  margin-top: 16px;
+  padding: 16px;
+  border-radius: var(--radius-md);
+  background: var(--bg);
 }
 .agent-contexts h3 {
   margin: 0 0 6px;

@@ -1,41 +1,53 @@
-import type { CommandInfo } from "../../../api/tools/CommandsClient";
+// What the screen of a new chat says and offers.
 
-export const GREETINGS = [
-  "Hello! How can I help you today?",
-  "Hi there! What can I do for you?",
-  "Hey! What's on your mind?",
-  "Welcome back! What would you like to know?",
-  "Hello! Ask me anything to get started.",
-  "Hi! I'm ready when you are.",
-  "Hey there! What are we working on today?",
-] as const;
-
-/** One greeting; `random` is injectable so a test can choose. */
-export function pickGreeting(random: () => number = Math.random): string {
-  return GREETINGS[Math.min(GREETINGS.length - 1, Math.floor(random() * GREETINGS.length))]!;
+export interface Starter {
+  title: string;
+  line: string;
+  /** Put in the message box on a click, to be changed or sent. */
+  prompt: string;
+  /** Path of a 24px line icon. */
+  icon: string;
 }
 
-/** What to try first. Slash commands are offered only when there are some
- * (they need the tools.view permission). */
-export function welcomeTip(hasCommands: boolean): string {
-  return hasCommands
-    ? "Type / to run a command, # for a saved prompt, or just ask a question."
-    : "Type # for a saved prompt, or just ask a question.";
+export const STARTERS: readonly Starter[] = [
+  {
+    title: "Pick a movie",
+    line: "Rate what you watched and find the next one.",
+    prompt: "What should I watch next based on what I rated highly?",
+    icon: "M4 4h16v16H4zM8 4v16M16 4v16M4 12h16",
+  },
+  {
+    title: "Find a place",
+    line: "Cafés, parks or a spot to work from.",
+    prompt: "Find three quiet cafés near Ortigas and save them to Places.",
+    icon: "M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11zM12 7.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z",
+  },
+  {
+    title: "Save a note",
+    line: "Capture an idea so Ember remembers it.",
+    prompt: "Remember that I prefer window seats on flights.",
+    icon: "M12 18V5M17.6 6.5A3 3 0 1 0 12 5a3 3 0 1 0-5.6 1.5 4 4 0 0 0-2.8 5.6 4 4 0 0 0 .6 6.9A4 4 0 0 0 12 20a4 4 0 0 0 7.8-1 4 4 0 0 0 .6-6.9 4 4 0 0 0-2.8-5.6",
+  },
+  {
+    title: "Tailor a resume",
+    line: "Match your resume to a job post.",
+    prompt: "Rewrite my resume summary for a backend engineer role.",
+    icon: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4",
+  },
+];
+
+export function greetingFor(now: Date, name?: string): string {
+  const hour = now.getHours();
+  const part = hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening";
+  return name ? `Good ${part}, ${name}` : `Good ${part}`;
 }
 
-const MAX_CAPABILITIES = 10;
-
-/** "files" -> "Files", "watcher_x" -> "Watcher x". */
-function capabilityLabel(id: string): string {
-  const words = id.replace(/[_-]+/g, " ").trim();
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
-/** "I can help you with: Files (/files), Notes (/notes)"; empty when there are no commands. */
-export function capabilityLine(commands: CommandInfo[]): string {
-  const ids = [...new Set(commands.map((c) => c.capability))];
-  if (ids.length === 0) return "";
-  const shown = ids.slice(0, MAX_CAPABILITIES).map((id) => `${capabilityLabel(id)} (/${id})`);
-  const more = ids.length - shown.length;
-  return `I can help you with: ${shown.join(", ")}${more > 0 ? `, and ${more} more` : ""}`;
+/** "Today", "Yesterday", the weekday within a week, else the date. */
+export function whenLabel(at: number, now: Date): string {
+  const day = (d: Date): number => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const then = new Date(at);
+  const days = Math.round((day(now) - day(then)) / 86_400_000);
+  if (days <= 0) return "Today";
+  if (days === 1) return "Yesterday";
+  return then.toLocaleDateString(undefined, days < 7 ? { weekday: "short" } : { month: "short", day: "numeric" });
 }

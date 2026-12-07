@@ -53,7 +53,6 @@
   --radius-md: 8px; /* button, input, row */
   --radius-lg: 12px; /* card, panel */
   --radius-xl: 16px; /* modal, sheet */
-  --radius-2xl: 32px; /* the page panel beside the sidebar */
   --radius-full: 9999px; /* single-line pill, avatar, toggle only */
 
   /* Height of the bottom nav bar on narrow screens; sheets pinned to the
@@ -220,3 +219,10 @@ table.admin-records thead th { overflow-wrap: normal; white-space: nowrap; }
 
 /* Theme switch: the whole page crossfades. */
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.25s; animation-timing-function: ease-out; }
+
+/* Cursors follow what a control does: a hand for anything that acts, an I-beam for text entry, not-allowed when off.
+   :where() keeps the specificity at zero, so a component's own cursor still wins. */
+:where(button, a[href], summary, select, label[for], [role="button"], [role="tab"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [role="switch"], [role="radio"], [role="checkbox"], input[type="checkbox"], input[type="radio"], input[type="range"], input[type="file"], input[type="submit"], input[type="button"]) { cursor: pointer; }
+:where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="submit"], [type="button"], [type="color"]), textarea, [contenteditable="true"]) { cursor: text; }
+:where(button:disabled, input:disabled, select:disabled, textarea:disabled, [aria-disabled="true"], [role="button"][aria-disabled="true"]) { cursor: not-allowed; }
+:where([aria-busy="true"]:is(button, a)) { cursor: progress; }

@@ -73,6 +73,7 @@ useOutsideClose(root, open, close);
           stroke-linejoin="round"
         />
       </svg>
+      <span class="row-label">Saved prompts</span>
     </button>
 
     <div v-if="open" class="popover" role="dialog" aria-label="Saved prompts">

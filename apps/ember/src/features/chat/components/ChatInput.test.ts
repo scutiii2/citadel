@@ -54,26 +54,11 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-describe("compact composer tools", () => {
-  it("opens extra tools and closes them after asking a structured question", async () => {
+describe("composer tools", () => {
+  it("asks a structured question straight from the toolbar", async () => {
     const wrapper = mountInput();
-    const trigger = wrapper.get('button[aria-label="More message tools"]');
-    expect(trigger.attributes("aria-expanded")).toBe("false");
-    await trigger.trigger("click");
-    expect(trigger.attributes("aria-expanded")).toBe("true");
     await wrapper.get('button[aria-label="Ask a multiple choice or yes or no question"]').trigger("click");
     expect(wrapper.emitted("triage")).toHaveLength(1);
-    expect(trigger.attributes("aria-expanded")).toBe("false");
-    wrapper.unmount();
-  });
-
-  it("dismisses extra tools on an outside press", async () => {
-    const wrapper = mountInput();
-    const trigger = wrapper.get('button[aria-label="More message tools"]');
-    await trigger.trigger("click");
-    document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-    await wrapper.vm.$nextTick();
-    expect(trigger.attributes("aria-expanded")).toBe("false");
     wrapper.unmount();
   });
 });
@@ -1087,19 +1072,27 @@ describe("saved prompts", () => {
 });
 
 describe("the tools row", () => {
-  it("holds attach, saved prompts, the page's own controls and Send under the text box", () => {
+  it("keeps attach, saved prompts and the page's controls behind + and Send beside the text", async () => {
     const wrapper = mount(ChatInput, {
       props: { busy: false },
       slots: { tools: '<span class="page-control">Settings</span>' },
       attachTo: document.body,
     });
 
-    const row = wrapper.get(".box .tools");
-    expect(row.element.previousElementSibling).toBe(wrapper.get("textarea").element);
-    expect(row.find(".attach").exists()).toBe(true);
-    expect(row.find(".picker").exists()).toBe(true);
-    expect(row.find(".page-control").text()).toBe("Settings");
-    expect(row.find("button.send").exists()).toBe(true);
+    const plus = wrapper.get(".plus");
+    const menu = wrapper.get(".plus-panel");
+    expect(menu.find(".picker").exists()).toBe(true);
+    expect(menu.find(".page-control").text()).toBe("Settings");
+    expect(wrapper.find(".entry textarea").exists()).toBe(true);
+    expect(wrapper.find(".tools button.send").exists()).toBe(true);
+
+    expect(plus.attributes("aria-expanded")).toBe("false");
+    await plus.trigger("click");
+    expect(plus.attributes("aria-expanded")).toBe("true");
+    await menu.get('button[aria-label="Ask a multiple choice or yes or no question"]').trigger("click");
+    expect(wrapper.emitted("triage")).toHaveLength(1);
+    expect(plus.attributes("aria-expanded")).toBe("false");
+    wrapper.unmount();
   });
 
   it("swaps Send for Stop in the same row while an answer is being written", () => {

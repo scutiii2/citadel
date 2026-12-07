@@ -407,7 +407,7 @@ textarea:focus-visible {
   background: var(--accent);
 }
 .run:disabled {
-  cursor: default;
+  cursor: not-allowed;
   opacity: 0.5;
 }
 .range-row {

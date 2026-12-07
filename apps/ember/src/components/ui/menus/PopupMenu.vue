@@ -305,7 +305,7 @@ onBeforeUnmount(() => {
   background: var(--bg);
 }
 .item[aria-disabled='true'] {
-  cursor: default;
+  cursor: not-allowed;
   opacity: 0.45;
 }
 .danger {

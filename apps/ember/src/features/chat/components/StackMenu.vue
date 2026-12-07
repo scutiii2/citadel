@@ -5,11 +5,18 @@ import { useAuthStore } from "../../../stores/auth";
 import ShareDialog, { type ShareTarget } from "../../sharing/components/ShareDialog.vue";
 import { useStackStore } from "../stores/stack";
 import StackPanel from "./StackPanel.vue";
+import { PanelDrawer } from "@citadel/ui";
 
 /** The Memory control in the chat header: how much short-term memory the chat holds, and the panel to manage it.
- * A non-modal popover (a sheet above the nav bar on a phone): Esc or a press outside closes it. The memory is
+ * A non-modal drawer inside the chat: Esc or a press outside closes it. The memory is
  * private to the chat: it is dropped when the chat changes and when this control goes away. */
-const props = defineProps<{ chatId: string | null; locked: boolean }>();
+const props = defineProps<{
+  chatId: string | null;
+  locked: boolean;
+  /** The header has no room: its ⋮ menu opens the drawer instead of the pill. */
+  hideButton?: boolean;
+}>();
+const emit = defineEmits<{ dismissed: [] }>();
 
 const store = useStackStore();
 const auth = useAuthStore();
@@ -33,8 +40,14 @@ function close(): void {
 
 function closeOnEscape(event: KeyboardEvent): void {
   if (event.key !== "Escape" || event.repeat || shareTarget.value) return;
+  dismiss();
+}
+
+/** Closes the drawer and puts focus back on what opened it. */
+function dismiss(): void {
   close();
-  button.value?.focus();
+  if (props.hideButton) emit("dismissed");
+  else button.value?.focus();
 }
 
 function shareItem(itemId: number): void {
@@ -72,6 +85,12 @@ onBeforeUnmount(() => {
   if (props.chatId) store.forget(props.chatId);
 });
 
+defineExpose({
+  show: (): void => { open.value = true; },
+  /** "3/40", and "full" or "nearly full" when it is. */
+  summary: computed(() => [countText.value, level.value === "full" ? "full" : level.value ? "nearly full" : ""].filter(Boolean).join(" ")),
+});
+
 async function add(text: string): Promise<void> {
   const origin = panel.value;
   if (props.chatId && (await store.add(props.chatId, text)) && panel.value === origin) origin?.clearDraft();
@@ -81,20 +100,19 @@ async function add(text: string): Promise<void> {
 <template>
   <div v-if="chatId && shown" ref="box" class="stack-box">
     <button
-      ref="button" type="button" class="stack-button" :class="level" data-test="stack-button" aria-haspopup="dialog" :aria-expanded="open" :aria-controls="open ? panelId : undefined"
+      v-show="!hideButton" ref="button" type="button" class="stack-button" :class="level" data-test="stack-button" aria-haspopup="dialog" :aria-expanded="open" :aria-controls="open ? panelId : undefined"
       title="Short-term memory: the short facts saved for this chat" @click="open ? close() : (open = true)"
     >
-      <svg v-if="level" class="line-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2l6.5 11.5h-13zM8 6.5v3M8 11.5v.5" /></svg>
-      Memory
+      <svg class="line-icon" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path :d="level ? 'M8 2l6.5 11.5h-13zM8 6.5v3M8 11.5v.5' : 'M3 3h10v10H3zM6 3v10M8.5 6H11M8.5 9H11'" /></svg>
+      <span class="word">Memory</span>
       <span v-if="countText" class="count">{{ countText }}</span>
       <span v-if="level === 'full'" class="level">full</span>
       <span v-else-if="level === 'warn'" class="level">nearly full</span>
     </button>
+    <PanelDrawer :open="open" title="Short-term memory" @close="dismiss">
     <StackPanel
-      v-if="open"
       ref="panel"
       :id="panelId"
-      class="panel"
       :status="shown.status === 'idle' ? 'loading' : shown.status"
       :view="view"
       :error="shown.error"
@@ -110,31 +128,20 @@ async function add(text: string): Promise<void> {
       @compact="store.compact(chatId!)"
       @retry="store.load(chatId!)"
     />
+    </PanelDrawer>
     <ShareDialog v-if="shareTarget" :open="true" :target="shareTarget" @close="shareTarget = null" />
   </div>
 </template>
 
 <style scoped>
 .stack-button {
-  display: inline-flex; align-items: center; gap: 6px; padding: 2px 6px; border: none; border-radius: var(--radius-md);
-  cursor: pointer; background: transparent; color: var(--muted); font: inherit; font-size: 0.8em;
+  display: inline-flex; align-items: center; gap: 4px; height: 28px; min-height: 28px; padding: 0 8px; border: none; border-radius: var(--radius-full);
+  cursor: pointer; background: var(--bg); color: var(--muted); font: inherit; font-size: 0.75rem; font-weight: 600; white-space: nowrap;
 }
-.stack-button:hover, .stack-button[aria-expanded="true"] { background: var(--code-bg); }
+.stack-button:hover, .stack-button[aria-expanded="true"] { background: var(--surface); color: var(--text); }
 .stack-button.warn .line-icon { color: var(--warning); }
 .stack-button.full .line-icon { color: var(--danger); }
 .count { font-variant-numeric: tabular-nums; }
-.panel { position: absolute; top: calc(100% + 6px); right: 16px; z-index: 30; }
-@media (min-width: 768px) {
-  .panel { max-width: calc(100% - 32px); }
-}
-@media (max-width: 767px) {
-  .stack-button { min-width: 44px; min-height: 44px; justify-content: center; }
-  .panel {
-    position: fixed; top: auto; right: env(safe-area-inset-right, 0px); left: env(safe-area-inset-left, 0px);
-    bottom: calc(var(--rail-height) + 100dvh - var(--app-viewport-height, 100dvh) - var(--app-viewport-top, 0px));
-    z-index: 40; width: auto;
-    max-height: min(70dvh, calc(var(--app-viewport-height, 100dvh) - var(--rail-height) - env(safe-area-inset-top, 0px)));
-    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-  }
-}
+/* The icon and the count are enough to see; the words stay for screen readers. */
+.word, .level { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>

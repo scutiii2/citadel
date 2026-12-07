@@ -1,47 +1,31 @@
 import { mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
-import type { CommandInfo } from "../../../api/tools/CommandsClient";
-import { GREETINGS } from "../utils/welcome";
+import { STARTERS } from "../utils/welcome";
 import WelcomeCard from "./WelcomeCard.vue";
 
-const command = (capability: string): CommandInfo => ({ capability, name: "list", description: "", tool_name: `${capability}_list` });
-
 describe("WelcomeCard", () => {
-  it("greets with one of the greetings", () => {
-    const wrapper = mount(WelcomeCard, { props: { commands: [] } });
+  it("greets the person and offers the starters", async () => {
+    const w = mount(WelcomeCard, { props: { name: "lex" } });
 
-    expect(GREETINGS).toContain(wrapper.find("h2").text());
+    expect(w.get("h2").text()).toMatch(/^Good (morning|afternoon|evening), lex$/);
+    expect(w.findAll(".start")).toHaveLength(STARTERS.length);
+    await w.findAll(".start")[0]!.trigger("click");
+    expect(w.emitted("starter")).toEqual([[STARTERS[0]!.prompt]]);
   });
 
-  it("keeps its greeting while the commands change", async () => {
-    const wrapper = mount(WelcomeCard, { props: { commands: [] } });
-    const greeting = wrapper.find("h2").text();
+  it("offers saved prompts and recent chats only when there are some", async () => {
+    const empty = mount(WelcomeCard);
+    expect(empty.find(".saved").exists()).toBe(false);
+    expect(empty.find(".recent").exists()).toBe(false);
 
-    await wrapper.setProps({ commands: [command("files")] });
+    const w = mount(WelcomeCard, { props: {
+      prompts: [{ id: "p1", name: "explain", body: "Explain this." }],
+      recent: [{ id: "c1", title: "Resume rewrite", updatedAt: Date.now() }],
+    } });
+    await w.get(".chip").trigger("click");
+    await w.get(".again").trigger("click");
 
-    expect(wrapper.find("h2").text()).toBe(greeting);
-  });
-
-  it("offers slash commands and lists what can be done when there are commands", () => {
-    const wrapper = mount(WelcomeCard, { props: { commands: [command("files"), command("notes")] } });
-
-    expect(wrapper.find(".tip").text()).toContain("Type / to run a command");
-    expect(wrapper.find(".caps").text()).toBe("I can help you with: Files (/files), Notes (/notes)");
-  });
-
-  it("leaves slash commands out, and shows no list, when there are none", () => {
-    const wrapper = mount(WelcomeCard, { props: { commands: [] } });
-
-    expect(wrapper.find(".tip").text()).toBe("Type # for a saved prompt, or just ask a question.");
-    expect(wrapper.find(".caps").exists()).toBe(false);
-  });
-
-  it("follows the commands when they arrive after the card is shown", async () => {
-    const wrapper = mount(WelcomeCard, { props: { commands: [] } });
-
-    await wrapper.setProps({ commands: [command("files")] });
-
-    expect(wrapper.find(".tip").text()).toContain("Type / to run a command");
-    expect(wrapper.find(".caps").exists()).toBe(true);
+    expect(w.emitted("starter")).toEqual([["Explain this."]]);
+    expect(w.emitted("open")).toEqual([["c1"]]);
   });
 });

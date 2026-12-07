@@ -7,7 +7,7 @@ import type { Conversation } from "../../../api/types";
 import { chatMenuItems, folderMenuItems, parseChatChoice } from "../utils/chatMenu";
 import { dropOps, type DropTarget } from "../utils/chatDrop";
 import { buildLayout } from "../utils/chatSections";
-import { ConfirmModal } from "@citadel/ui";
+import { ConfirmModal, DeleteButton } from "@citadel/ui";
 import ChatRow from "./ChatRow.vue";
 import ChatSection from "./ChatSection.vue";
 import PopupMenu from "../../../components/ui/menus/PopupMenu.vue";
@@ -539,15 +539,21 @@ watch(
     />
 
     <div v-if="selecting" class="select-bar">
-      <label class="all">
-        <input type="checkbox" :checked="allChosen" :disabled="selectable.length === 0" @change="toggleAll" />
-        All
-      </label>
-      <span class="count-chosen" aria-live="polite">{{ chosen.length }} selected</span>
-      <button type="button" class="danger" :disabled="chosen.length === 0" @click="confirmDeleteChosen">
-        Delete {{ chosen.length || "" }}
-      </button>
-      <button type="button" @click="stopSelecting">Cancel</button>
+      <div class="summary">
+        <label class="all">
+          <input type="checkbox" :checked="allChosen" :disabled="selectable.length === 0" @change="toggleAll" />
+          Select all
+        </label>
+        <span class="count-chosen" aria-live="polite">{{ chosen.length }} selected</span>
+      </div>
+      <div class="actions">
+        <button type="button" class="cancel" @click="stopSelecting">Cancel</button>
+        <DeleteButton
+          :label="chosen.length ? `Delete ${chatCount(chosen.length)}` : 'Delete'"
+          :disabled="chosen.length === 0"
+          @click="confirmDeleteChosen"
+        />
+      </div>
     </div>
     <div v-else-if="!searchActive && conversations.length > 0" class="footer">
       <button type="button" class="link" @click="startSelecting">Select</button>
@@ -577,37 +583,42 @@ watch(
   gap: 8px;
   width: 260px;
   height: 100%;
-  padding: 12px 8px;
+  padding: 8px;
   overflow-y: auto; scrollbar-gutter: stable;
   border-right: 1px solid var(--border);
-  background: var(--surface);
+  /* The same surface, rows and current mark as the main sidebar (NavRail). */
+  background: var(--bg);
 }
 .top {
   display: flex;
-  gap: 6px;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
 }
 .new-chat,
 .new-folder {
   display: flex;
   align-items: center;
-  border: 1px solid var(--border);
+  height: 40px;
+  border: none;
   border-radius: var(--radius-md);
   cursor: pointer;
-  color: var(--text);
-  background: var(--bg);
+  color: var(--muted);
+  background: transparent;
+  font: inherit;
 }
 .new-chat {
   flex: 1;
-  gap: 8px;
-  padding: 8px 12px;
+  gap: 16px;
+  padding: 0 8px;
 }
-.new-chat svg,
-.new-folder svg {
-  stroke: var(--accent);
+.new-chat svg {
+  width: 20px;
+  height: 20px;
 }
 .new-folder {
   justify-content: center;
-  width: 36px;
+  width: 40px;
   padding: 0;
 }
 .new-folder svg {
@@ -615,11 +626,15 @@ watch(
 }
 .new-chat:hover:not(:disabled),
 .new-folder:hover:not(:disabled) {
-  border-color: var(--accent);
+  color: var(--text);
+  background: var(--surface);
+}
+.new-chat:active:not(:disabled) {
+  transform: scale(0.97);
 }
 .new-chat:disabled,
 .new-folder:disabled {
-  cursor: default;
+  cursor: not-allowed;
   opacity: 0.5;
 }
 .empty {
@@ -636,7 +651,7 @@ watch(
 .search-icon {
   position: absolute;
   top: 50%;
-  left: 10px;
+  left: 8px;
   transform: translateY(-50%);
   stroke: var(--muted);
   stroke-width: 1.6;
@@ -645,14 +660,14 @@ watch(
 .search input {
   box-sizing: border-box;
   width: 100%;
-  padding: 6px 10px 6px 30px;
-  border: 1px solid var(--border);
+  height: 40px;
+  padding: 0 8px 0 40px;
+  border: none;
   border-radius: var(--radius-md);
   outline: none;
   color: var(--text);
-  background: var(--bg);
+  background: var(--surface);
   font: inherit;
-  font-size: 0.9em;
 }
 .search input:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
@@ -696,28 +711,40 @@ mark {
 .list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .row {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 7px 8px 7px 12px;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 8px;
   border-radius: var(--radius-md);
   cursor: pointer;
   color: var(--muted);
 }
 .row:hover {
   color: var(--text);
-  background: var(--bg);
+  background: var(--surface);
 }
 .row.active {
-  color: var(--text);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  box-shadow: inset 2px 0 0 var(--accent);
+  color: var(--accent);
+  background: var(--surface);
+  font-weight: 600;
+}
+.row.active::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: -8px;
+  top: 8px;
+  bottom: 8px;
+  width: 4px;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--accent);
 }
 .row.locked:not(.active) {
   cursor: default;
@@ -734,6 +761,8 @@ mark {
   align-items: center;
   gap: 4px;
   margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
 }
 .footer {
   flex-wrap: wrap;
@@ -742,10 +771,9 @@ mark {
 .sections {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
-.link,
-.select-bar button {
+.link {
   padding: 6px 12px;
   border: none;
   border-radius: var(--radius-md);
@@ -754,38 +782,141 @@ mark {
   color: var(--muted);
   background: transparent;
 }
-.link:hover:not(:disabled),
-.select-bar button:hover:not(:disabled) {
+.link:hover:not(:disabled) {
   color: var(--text);
 }
-.delete-all:hover:not(:disabled),
-.select-bar .danger:hover:not(:disabled) {
+.delete-all:hover:not(:disabled) {
   color: var(--danger);
 }
-.link:disabled,
-.select-bar button:disabled {
-  cursor: default;
+.link:disabled {
+  cursor: not-allowed;
   opacity: 0.5;
 }
 .select-bar {
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
   font-size: 0.85em;
   color: var(--muted);
+}
+.summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 8px;
 }
 .select-bar .all {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
+  min-height: 32px;
+  color: var(--text);
   cursor: pointer;
 }
-.count-chosen {
-  flex: 1;
+.actions {
+  display: flex;
+  gap: 8px;
 }
-.row.ticked {
+.cancel {
+  flex: 1;
+  height: 40px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
   color: var(--text);
-  background: var(--bg);
+  background: transparent;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cancel:hover {
+  background: var(--surface);
+}
+/* A dusty brick red: clearly destructive, apart from the orange accent, and easy on the eyes. */
+.select-bar, .sections {
+  --delete-red: light-dark(#a8443f, #a3524e);
+}
+.actions :deep(button.delete-button) {
+  display: flex;
+  flex: 2;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px;
+  border-color: var(--delete-red);
+  color: #fff;
+  background: var(--delete-red);
+}
+/* The bin sits beside the label: on a button this wide, its usual fixed place looks detached. */
+.actions :deep(.bin) {
+  position: static;
+}
+.actions :deep(button.delete-button:hover:not(:disabled)) {
+  filter: brightness(1.1);
+}
+/* A ticked row is marked for deletion, so it turns red too (this also outranks the open chat's accent). */
+.sections :deep(.row.ticked) {
+  color: var(--text);
+  background: color-mix(in srgb, var(--delete-red) 16%, transparent);
+}
+.sections :deep(.row.ticked::before) {
+  content: none;
+}
+/* Drawn here rather than by the browser: a soft rounded box that fills and shows a tick. */
+.select-bar .all input,
+.sections :deep(.row input[type="checkbox"]) {
+  appearance: none;
+  display: grid;
+  place-content: center;
+  flex: none;
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border: 2px solid color-mix(in srgb, var(--muted) 60%, transparent);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.select-bar .all input::after,
+.sections :deep(.row input[type="checkbox"]::after) {
+  content: "";
+  width: 4px;
+  height: 8px;
+  margin-top: -2px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg) scale(0);
+  transition: transform 0.15s;
+}
+.select-bar .all input:hover:not(:disabled),
+.sections :deep(.row input[type="checkbox"]:hover:not(:disabled)) {
+  border-color: var(--muted);
+}
+.select-bar .all input:checked,
+.sections :deep(.row input[type="checkbox"]:checked) {
+  border-color: var(--delete-red);
+  background: var(--delete-red);
+}
+.select-bar .all input:checked::after,
+.sections :deep(.row input[type="checkbox"]:checked::after) {
+  transform: rotate(45deg) scale(1);
+}
+.select-bar .all input:focus-visible,
+.sections :deep(.row input[type="checkbox"]:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.select-bar .all input:disabled,
+.sections :deep(.row input[type="checkbox"]:disabled) {
+  cursor: default;
+  opacity: 0.4;
 }
 @media (max-width: 767px), (pointer: coarse) {
-  .new-folder { min-width: 44px; min-height: 44px; }
+  .new-chat, .new-folder, .row, .search input { min-height: 44px; }
+  .new-folder { min-width: 44px; }
+  .cancel, .actions :deep(button.delete-button) { height: 44px; }
 }
 </style>

@@ -407,25 +407,16 @@ describe("tool approval cards", () => {
 });
 
 describe("the welcome card", () => {
-  const COMMANDS = [{ capability: "files", name: "list", description: "", tool_name: "files_list" }];
-
-  it("is shown in an empty chat, with a tip and what can be done", () => {
-    const wrapper = mountList({ messages: [], commands: COMMANDS });
-
-    expect(wrapper.find(".welcome").exists()).toBe(true);
-    expect(wrapper.find(".welcome .tip").text()).toContain("Type / to run a command");
-    expect(wrapper.find(".welcome .caps").text()).toContain("Files (/files)");
-  });
-
-  it("works without any commands", () => {
+  it("is shown in an empty chat and passes a starter on", async () => {
     const wrapper = mountList({ messages: [] });
 
     expect(wrapper.find(".welcome").exists()).toBe(true);
-    expect(wrapper.find(".welcome .caps").exists()).toBe(false);
+    await wrapper.get(".welcome .start").trigger("click");
+    expect(wrapper.emitted("starter")).toHaveLength(1);
   });
 
   it("is gone once the chat has messages", () => {
-    expect(mountList({ commands: COMMANDS }).find(".welcome").exists()).toBe(false);
+    expect(mountList({}).find(".welcome").exists()).toBe(false);
   });
 
   it("is not shown while the first answer is being written", () => {
