@@ -51,7 +51,7 @@ const when = (at: number): string => whenLabel(at, new Date());
 .welcome-room { flex: 1; min-height: 0; overflow: hidden; container-type: size; }
 .welcome {
   display: flex; flex-direction: column; justify-content: safe center; gap: 32px; box-sizing: border-box;
-  max-width: 768px; height: 100%; margin: 0 auto; padding: 32px 16px;
+  height: 100%; padding: 32px 16px;
 }
 .hero { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
 .hero p { margin: 0; color: var(--muted); }

@@ -44,7 +44,7 @@
 .collapsed .sidebar span { display: none; }
 
 .workspace { grid-area: view; display: flex; flex-direction: column; min-width: 0; min-height: 0; container-type: inline-size; }
-.workspace :deep(.page-column) { max-width: 1140px; padding: 22px clamp(14px, 2.2cqi, 28px) 28px; }
+.workspace :deep(.page-column) { padding: 22px clamp(14px, 2.2cqi, 28px) 28px; }
 .workspace :deep(.page-head) { display: none; }
 .panel, .account-filters { min-width: 0; overflow: clip; border: 1px solid var(--border); border-radius: var(--radius-lg); }
 .account-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-block-end: 14px; padding: 5px; }

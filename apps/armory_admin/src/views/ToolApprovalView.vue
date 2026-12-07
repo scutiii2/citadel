@@ -97,7 +97,7 @@ onMounted(load);
 <style scoped>
 .note { margin: 0; padding: 12px 16px 0; }
 .muted { color: var(--muted); }
-.group { display: grid; gap: 12px; max-width: 720px; padding: 16px; }
+.group { display: grid; gap: 12px; padding: 16px; }
 .group h3 { margin: 0; font-size: 1em; }
 .lede { margin: 0; color: var(--muted); font-size: 0.9em; }
 .switch-row { display: flex; align-items: center; gap: 4px; }

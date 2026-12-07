@@ -546,7 +546,7 @@ onBeforeUnmount(() => {
 .generator :deep(.page-title) { margin-bottom: 0; }
 .board-search { flex: 0 1 280px; }
 .board { flex: 1; min-height: 0; padding: 4px 7px 24px; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; }
-.board-inner { width: 100%; max-width: 1120px; margin-inline: auto; }
+.board-inner { width: 100%; }
 
 .tool-group + .tool-group { margin-top: 26px; }
 .tool-group h2 { margin: 0 0 10px; font-size: .92rem; font-weight: 650; }

@@ -78,7 +78,7 @@ function refreshApproved(destination: "notes" | "skills"): void {
 .notice { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 16px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); color: var(--text); font-size: .85em; overflow-wrap: anywhere; }
 .notice .line-icon { flex-shrink: 0; margin-top: 2px; color: var(--warning); }
 .sections { flex: 1; min-width: 0; min-height: 0; padding: 12px 6px 24px; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; }
-.sections > * { width: 100%; max-width: 1120px; margin-inline: auto; }
+.sections > * { width: 100%; }
 @media (max-width: 480px) {
   .global-writer:has(.search-field) { flex-wrap: wrap; }
   .global-writer .brain-actions:has(.search-field) { flex-basis: 100%; }

@@ -126,7 +126,7 @@ const sections = computed(() => [
 </template>
 
 <style scoped>
-.agent-card { display: flex; flex-direction: column; gap: 8px; max-width: 720px; }
+.agent-card { display: flex; flex-direction: column; gap: 8px; }
 .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 h3 { margin: 0; font-size: 1.2em; font-weight: 600; color: var(--text); }
 .status { flex-shrink: 0; font-size: 0.8em; color: var(--muted); }

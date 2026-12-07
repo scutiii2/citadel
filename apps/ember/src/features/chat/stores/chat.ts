@@ -170,6 +170,8 @@ export const useChatStore = defineStore("chat", () => {
   // The account's chat list has been fetched (or failed) at least once, so a
   // chat id missing from it is really missing, not just not loaded yet.
   const listReady = ref(false);
+  /** A question refused after being sent from outside the chat page: the page puts it back in its box. */
+  const returned = ref<string | null>(null);
   const loadError = ref("");
   const saveError = ref("");
   const sendError = ref("");
@@ -1489,6 +1491,7 @@ export const useChatStore = defineStore("chat", () => {
     contextAgentUsage,
     listLoading,
     listReady,
+    returned,
     chatLoading,
     loadError,
     saveError,

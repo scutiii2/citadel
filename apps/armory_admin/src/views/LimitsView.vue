@@ -189,7 +189,7 @@ async function reset(card: Card) {
 .error { color: var(--danger); }
 .muted { color: var(--muted); }
 .cards { display: grid; }
-.group { display: grid; gap: 12px; max-width: 720px; padding: 16px; }
+.group { display: grid; gap: 12px; padding: 16px; }
 .group + .group { border-top: 1px solid var(--border); }
 .group h3 { margin: 0; font-size: 1em; }
 .tag { margin-left: 8px; padding: 1px 8px; border: 1px solid var(--accent); border-radius: var(--radius-full); font-size: 0.8em; font-weight: 400; }
