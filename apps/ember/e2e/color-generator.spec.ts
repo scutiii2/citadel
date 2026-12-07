@@ -38,22 +38,22 @@ test("Color celebrates each pick, copies it on request, and keeps history until 
   const shade = drawer.locator(".color-shade");
   const value = drawer.getByTestId("generated-value");
   const copyColor = drawer.getByRole("button", { name: "Copy hex color" });
-  const resultRow = drawer.locator(".color-result");
-  const celebration = drawer.locator(".color-celebration");
+  const resultRow = drawer.locator(".gen-hero");
+  const celebration = drawer.locator(".color-flood");
   const history = drawer.getByRole("region", { name: "Chosen colors" });
   const autoCopy = drawer.getByRole("switch", { name: "Copy each color automatically" });
   const clipboard = () => page.evaluate<string>("navigator.clipboard.readText()");
   await expect(generate).toBeFocused();
   await expect(autoCopy).not.toBeChecked();
-  await expect(value).toHaveText("#000000");
-  await expect(copyColor).toBeDisabled();
-  await expect(history).toBeHidden();
+  await expect(value).toHaveText("#------");
+  await expect(copyColor).toBeHidden();
+  await expect(history.getByRole("listitem")).toHaveCount(0);
   const initialHeight = (await resultRow.boundingBox())!.height;
   await generate.click();
   try {
     await expect.poll(() => marker.evaluate(el => el.getAnimations().length)).toBe(1);
     await expect.poll(() => shade.evaluate(el => Number(el.ownerDocument.defaultView!.getComputedStyle(el).opacity))).toBeGreaterThan(0.01);
-    await expect(value).toHaveText("#000000");
+    await expect(value).toHaveText("#------");
     await expect(celebration).toBeHidden();
   } finally {
     releaseColor();
@@ -68,7 +68,7 @@ test("Color celebrates each pick, copies it on request, and keeps history until 
   const dot = (await marker.locator("span").boundingBox())!;
   expect(dot.x + dot.width / 2).toBeCloseTo(wheel.x + wheel.width / 2, 1);
   expect(dot.y + dot.height / 2).toBeCloseTo(wheel.y + wheel.height * 0.75, 1);
-  await copyColor.click();
+  await celebration.click();
   await expect.poll(clipboard).toBe("#408080");
   await expect(celebration).toBeHidden();
 
@@ -94,8 +94,8 @@ test("Color celebrates each pick, copies it on request, and keeps history until 
   await confirm.getByRole("button", { name: "Discard colors" }).click();
   await expect(open).toBeFocused();
   await open.click();
-  await expect(history).toBeHidden();
-  await expect(value).toHaveText("#000000");
+  await expect(history.getByRole("listitem")).toHaveCount(0);
+  await expect(value).toHaveText("#------");
   await close.click();
   await expect(drawer).toBeHidden();
   await expect(confirm).toBeHidden();
