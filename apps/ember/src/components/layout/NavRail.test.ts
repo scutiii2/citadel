@@ -131,7 +131,7 @@ describe("NavRail", () => {
     const links = pageLinks(wrapper);
 
     // Capabilities, Agents, Usage and Settings sit in the account menu.
-    expect(links.map((l) => l.attributes("aria-label"))).toEqual(["Brain", "Watched", "Jobs", "Places", "Generator", "PDF merger", "Media downloader", "Shares", "Global"]);
+    expect(links.map((l) => l.attributes("aria-label"))).toEqual(["Brain", "Watched", "Jobs", "Places", "Generator", "Media downloader", "Shares", "Global"]);
     for (const link of [...links, ...wrapper.findAll("nav.header a")]) {
       // The visible name is a decorative label (shown only while the sidebar is expanded); the link is named by aria-label.
       expect(link.find(".label").attributes("aria-hidden")).toBe("true");
@@ -280,7 +280,7 @@ describe("NavRail", () => {
       arrangement({ order: ["/generator"], pinned: ["/generator"], hidden: [] });
       const { wrapper } = await setup(ACCOUNT);
 
-      expect(labels(wrapper)).toEqual(["Generator", "Brain", "Watched", "Jobs", "Places", "PDF merger", "Media downloader", "Shares", "Global"]);
+      expect(labels(wrapper)).toEqual(["Generator", "Brain", "Watched", "Jobs", "Places", "Media downloader", "Shares", "Global"]);
       expect(wrapper.findAll("nav .divider")).toHaveLength(1);
       expect(wrapper.find("nav.pages").element.children[1]!.classList.contains("divider")).toBe(true);
     });
@@ -289,7 +289,7 @@ describe("NavRail", () => {
       arrangement({ order: [], pinned: [], hidden: ["/watched", "/jobs"] });
       const { wrapper } = await setup(ACCOUNT);
 
-      expect(labels(wrapper)).toEqual(["Brain", "Places", "Generator", "PDF merger", "Media downloader", "Shares", "Global"]);
+      expect(labels(wrapper)).toEqual(["Brain", "Places", "Generator", "Media downloader", "Shares", "Global"]);
       expect(wrapper.find("nav .divider").exists()).toBe(false);
       expect(wrapper.get("button.restore-pages").text()).toBe("Hidden pages (2)");
     });
@@ -298,7 +298,7 @@ describe("NavRail", () => {
       arrangement({ order: ["/memory", "/skills", "/notes"], pinned: ["/memory", "/skills"], hidden: ["/notes"] });
       const { wrapper } = await setup(ACCOUNT);
 
-      expect(labels(wrapper)).toEqual(["Brain", "Watched", "Jobs", "Places", "Generator", "PDF merger", "Media downloader", "Shares", "Global"]);
+      expect(labels(wrapper)).toEqual(["Brain", "Watched", "Jobs", "Places", "Generator", "Media downloader", "Shares", "Global"]);
     });
 
     it("keeps the account menu pages out of the arrangement", async () => {
@@ -318,7 +318,7 @@ describe("NavRail", () => {
       release({ order: [], pinned: [], hidden: [] });
       await flushPromises();
 
-      expect(pageLinks(wrapper)).toHaveLength(9);
+      expect(pageLinks(wrapper)).toHaveLength(8);
     });
   });
 
@@ -363,7 +363,7 @@ describe("pages hidden by the administrator", () => {
     vi.mocked(settingsClient.pages).mockResolvedValue({ hidden: ["/usage"] });
     const { wrapper } = await setup(ACCOUNT);
 
-    expect(pageLinks(wrapper).map((l) => l.attributes("aria-label"))).toEqual(["Brain", "Watched", "Jobs", "Places", "Generator", "PDF merger", "Media downloader", "Shares", "Global"]);
+    expect(pageLinks(wrapper).map((l) => l.attributes("aria-label"))).toEqual(["Brain", "Watched", "Jobs", "Places", "Generator", "Media downloader", "Shares", "Global"]);
     expect(await footerLabels(wrapper)).toEqual(["Capabilities", "Agents", "Settings", "Profile"]);
   });
 
@@ -383,6 +383,6 @@ describe("pages hidden by the administrator", () => {
     expect(pageLinks(wrapper)).toHaveLength(0);
     release({ hidden: [] });
     await flushPromises();
-    expect(pageLinks(wrapper)).toHaveLength(9);
+    expect(pageLinks(wrapper)).toHaveLength(8);
   });
 });

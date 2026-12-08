@@ -32,3 +32,4 @@ export { installFileDropGuard } from "./utils/fileDrop";
 export { ADMIN_APPS, adminAppUrl, type AdminApp } from "./utils/siblings";
 export { default as ActionsScope } from "./components/ActionsScope.vue";
 export { PAGE_ACTIONS_KEY, useHeaderHelp } from "./composables/useHeaderHelp";
+export { useHoldReorder } from "./composables/useHoldReorder";

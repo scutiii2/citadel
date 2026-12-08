@@ -11,7 +11,8 @@
     "./focus.css": "./src/styles/focus.css",
     "./admin.css": "./src/styles/admin.css",
     "./infoPage.css": "./src/styles/infoPage.css",
-    "./pageLayout.css": "./src/styles/pageLayout.css"
+    "./pageLayout.css": "./src/styles/pageLayout.css",
+    "./holdReorder.css": "./src/styles/holdReorder.css"
   },
   "scripts": {
     "build": "vue-tsc --noEmit",

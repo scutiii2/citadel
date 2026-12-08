@@ -1,6 +1,7 @@
 // Lazy pdf.js thumbnails. The library and its worker load on first use; each
 // document is fetched once; at most MAX_ACTIVE pages render at the same time.
 import type { PDFDocumentProxy } from 'pdfjs-dist'
+import { apiUrl, authHeaders } from '../../../utils/server'
 
 type PdfJs = typeof import('pdfjs-dist')
 
@@ -20,10 +21,15 @@ function loadLibrary(): Promise<PdfJs> {
   return library
 }
 
+/** An `/api/` file needs the server address and sign-in the Windows app adds; blob URLs load as they are. */
+function source(url: string) {
+  return url.startsWith('/api/') ? { url: apiUrl(url), httpHeaders: authHeaders() } : { url }
+}
+
 function loadDocument(url: string): Promise<PDFDocumentProxy> {
   let document = documents.get(url)
   if (!document) {
-    document = loadLibrary().then((pdfjs) => pdfjs.getDocument({ url }).promise)
+    document = loadLibrary().then((pdfjs) => pdfjs.getDocument(source(url)).promise)
     documents.set(url, document)
     document.catch(() => documents.delete(url))
   }

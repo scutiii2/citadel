@@ -4,7 +4,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import * as api from '../api/PdfMergerClient'
 import type { FileKind, Fit, JobEvent, MergePlan, MergeResult, OutputOptions } from '../api/pdfMergerTypes'
 import { errorMessage } from '../../../utils/errors'
-import { moveItem, pageKey, reconcile, toSegments, type PageItem } from '../lib/segments'
+import { arrange, moveItem, pageKey, reconcile, toSegments, type PageItem } from '../lib/segments'
 import { useAuthStore } from '../../../stores/auth'
 import { useFilesStore } from './files'
 
@@ -19,6 +19,8 @@ export const usePlanStore = defineStore('pdfMergerPlan', () => {
 
   const pages = ref<PageItem[]>([])
   const manualOrder = ref(false)
+  /** Page keys that keep their position when the order is regenerated. */
+  const locked = ref(new Set<string>())
   const output = reactive<OutputOptions>({
     filename: 'merged.pdf',
     title: null,
@@ -70,9 +72,24 @@ export const usePlanStore = defineStore('pdfMergerPlan', () => {
     manualOrder.value = true
   }
 
-  function resetOrder(): void {
-    manualOrder.value = false
-    pages.value = freshPages()
+  const regenerated = computed(() => arrange(pages.value, freshPages(), locked.value))
+  const canRegenerate = computed(() => regenerated.value.some((item, index) => item.key !== pages.value[index]?.key))
+
+  /** Follow the source files' order again; locked pages stay put. */
+  function regenerate(): void {
+    const next = regenerated.value
+    manualOrder.value = next.some((item) => locked.value.has(item.key))
+    pages.value = next
+  }
+
+  function toggleLock(key: string): void {
+    const keys = new Set(locked.value)
+    if (!keys.delete(key)) {
+      keys.add(key)
+      // A locked page must not follow later source moves by itself.
+      manualOrder.value = true
+    }
+    locked.value = keys
   }
 
   function buildPlan(): MergePlan {
@@ -145,7 +162,7 @@ export const usePlanStore = defineStore('pdfMergerPlan', () => {
     } catch (caught) { if (current === generation) error.value = errorMessage(caught) }
   }
   watch(() => auth.account?.id, () => {
-    stop(); status.value = 'idle'; pages.value = []; manualOrder.value = false; result.value = null; error.value = null; jobId = null
+    stop(); status.value = 'idle'; pages.value = []; manualOrder.value = false; locked.value = new Set(); result.value = null; error.value = null; jobId = null
     progress.value = {done: 0, total: 0}
     Object.assign(output, {filename: 'merged.pdf', title: null, author: null, bookmarks: true, image_page_size: 'A4', image_fit: 'fit', image_margin_mm: 10})
   }, {flush: 'sync'})
@@ -163,7 +180,10 @@ export const usePlanStore = defineStore('pdfMergerPlan', () => {
     hasRangeErrors,
     canMerge,
     movePage,
-    resetOrder,
+    locked,
+    canRegenerate,
+    regenerate,
+    toggleLock,
     buildPlan,
     merge,
   }

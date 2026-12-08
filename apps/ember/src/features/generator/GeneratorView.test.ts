@@ -32,11 +32,13 @@ const CODE = { code: "123456", seconds_remaining: 20, period: 30, message: "Vali
 
 const ok = (structured: Record<string, unknown>) => ({ text: "", isError: false, structured });
 
-async function show(tool = "Password") {
+async function show(tool = "Password", address = "/generator") {
   const pinia = createPinia();
   setActivePinia(pinia);
   useAuthStore().account = makeAccount(); // DownloadCards needs the account's download permission
-  const w = mount(GeneratorView, { global: { plugins: [pinia] } });
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/generator", component: GeneratorView }] });
+  await router.push(address);
+  const w = mount(GeneratorView, { global: { plugins: [pinia, router] } });
   await flushPromises();
   if (tool) await openTool(w, tool);
   return w;
@@ -161,7 +163,7 @@ describe("GeneratorView", () => {
     await search.setValue("password");
     expect(w.text()).toContain("No generators match your filters");
     await tabButton(w, "Clear search and filters").trigger("click");
-    expect(w.findAll(".tool-grid li")).toHaveLength(8);
+    expect(w.findAll(".tool-grid li")).toHaveLength(9);
 
     await credentials.trigger("click");
     await search.setValue("pin");
@@ -181,7 +183,7 @@ describe("GeneratorView", () => {
     await search.setValue("unmatched");
     expect(w.text()).toContain("No generators match your search");
     await tabButton(w, "Clear search").trigger("click");
-    expect(w.findAll(".tool-grid li")).toHaveLength(8);
+    expect(w.findAll(".tool-grid li")).toHaveLength(9);
     expect(mocks.runTool).not.toHaveBeenCalled();
   });
 
@@ -424,6 +426,13 @@ describe("GeneratorView", () => {
     expect(w.get('[data-testid=generated-value]').text()).toBe('•'.repeat(PASSWORD.password.length));
     await tabButton(w, "Reveal").trigger("click");
     expect(w.get('[data-testid=generated-value]').text()).toBe(PASSWORD.password);
+    w.unmount();
+  });
+
+  it("opens the PDF merger from an old merger link and drops the query", async () => {
+    mocks.apiRequest.mockResolvedValue([]);
+    const w = await show("", "/generator?tool=pdf-merger");
+    expect(w.find('dialog[open][aria-label="PDF merger"]').exists()).toBe(true);
     w.unmount();
   });
 
