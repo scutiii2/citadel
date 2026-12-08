@@ -17,6 +17,8 @@ import ResumeViewer from "./ResumeViewer.vue";
 import ResumeSheet from "./ResumeSheet.vue";
 import { useResumeFill } from "./useResumeFill";
 import { useWaitStages, type Waiting } from "./useWaitStages";
+import { useResumeImprove } from "./useResumeImprove";
+import ResumeReview from "./ResumeReview.vue";
 import "./panel.css";
 
 /** `skip` is the one "Skip animation" setting of all generators; the page owns it. */
@@ -60,7 +62,7 @@ const downloads = ref<DownloadCard[]>([]);
 /** The PDF the full-screen preview shows. It is only offered for download when PDF is ticked. */
 const preview = ref<DownloadCard>();
 const over = ref<"hero" | "panel">();
-const asking = ref<"regenerate" | "replace">();
+const asking = ref<"regenerate" | "replace" | "improve">();
 /** The import waiting for a yes, because another file's details are in the form. */
 const replacement = ref<{ name: string; start: () => void }>();
 let run = 0;
@@ -76,22 +78,37 @@ const move = (by: 1 | -1): void => go(STEPS[at.value + by]!.id);
 
 const { typing, pour } = useResumeFill(resume, panel, go, () => !!props.skip);
 const importing = computed(() => reading.value || typing.value);
-const working = computed(() => importing.value || busy.value);
+const improve = useResumeImprove(resume);
+const { proposed, reviewing, chosen, previous, changes } = improve;
+const working = computed(() => importing.value || busy.value || improve.improving.value);
 const ready = computed(() => hasContent(resume.value));
 const done = computed(() => downloads.value.length > 0);
-const waiting = computed<Waiting | undefined>(() => (reading.value ? "reading" : busy.value ? "writing" : undefined));
+const waiting = computed<Waiting | undefined>(() => (reading.value ? "reading" : improve.improving.value ? "improving" : busy.value ? "writing" : undefined));
 const stage = useWaitStages(() => waiting.value);
 const formatNames = computed(() => formats.value.map(format => format.toUpperCase()).join(", "));
+
+/** True when at least one field the improver may change has text. */
+const canImprove = computed(() => {
+  const r = resume.value;
+  return r.summary.trim() !== ''
+    || r.experience.some(job => job.bullets.some(bullet => bullet.trim()))
+    || r.education.some(school => school.details.trim())
+    || r.projects.some(project => project.description.trim() || project.bullets.some(bullet => bullet.trim()));
+});
 
 const headline = computed(() => {
   if (reading.value) return "Reading your resume…";
   if (typing.value) return `Filling ${STEPS[at.value]!.label}…`;
   if (busy.value) return "Writing your resume…";
+  if (improve.improving.value) return "Improving your resume…";
+  if (reviewing.value) return `${changes.value.length} suggested changes`;
   if (done.value) return "Resume ready";
   return ready.value ? "Press here to generate." : "Press here to import a resume.";
 });
 const hint = computed(() => {
+  if (reviewing.value) return "Switch off any change you do not want.";
   if (stage.value) return stage.value;
+  if (improve.empty.value) return "Nothing to improve found.";
   if (notice.value) return notice.value;
   if (done.value) return `${formatNames.value} ready to download.`;
   if (fileName.value) return ready.value ? `${fileName.value}. Drop a new file to replace it.` : "Enter a name and one more detail.";
@@ -111,9 +128,11 @@ async function fill(file: File | undefined, body: () => Promise<Record<string, s
   const mine = ++run;
   reading.value = true;
   incoming.value = file;
+  improve.reset();
   error.value = notice.value = "";
   try {
-    const answer = await apiRequest<{ resume: ResumeData; truncated: boolean }>("POST", "/api/jobs/resume/structure", await body());
+    const data = await body();
+    const answer = await apiRequest<{ resume: ResumeData; truncated: boolean }>("POST", "/api/jobs/resume/structure", data);
     if (mine !== run) return;
     reading.value = false;
     incoming.value = undefined;
@@ -121,6 +140,7 @@ async function fill(file: File | undefined, body: () => Promise<Record<string, s
     fileName.value = file?.name ?? "";
     if (!(await pour({ ...emptyResume(), ...answer.resume }))) return;
     go("contact");
+    asking.value = "improve";
     notice.value = answer.truncated ? "Only the first part of the text fit; check the end of the resume." : "Form filled. Check every field.";
   } catch (err) {
     if (mine === run) error.value = errorMessage(err);
@@ -220,15 +240,22 @@ async function generate(): Promise<void> {
 
 /** A resume that is already made is only made again after a yes. */
 function requestGenerate(): void {
-  if (working.value || !ready.value) return;
+  if (working.value || reviewing.value || !ready.value) return;
   if (done.value) asking.value = "regenerate";
   else void generate();
+}
+
+function improveResume(): void {
+  if (working.value || !canImprove.value) return;
+  error.value = notice.value = "";
+  void improve.improve(resume.value);
 }
 
 function confirmAsked(): void {
   const asked = asking.value;
   asking.value = undefined;
-  if (asked === "replace") replacement.value?.start();
+  if (asked === "improve") improveResume();
+  else if (asked === "replace") replacement.value?.start();
   else if (asked === "regenerate") void generate();
 }
 
@@ -260,20 +287,26 @@ function pressBox(event: Event): void {
           @click="pressBox" @dragover="dragFile($event, 'hero')" @dragleave="leaveFile" @drop="dropFile"
         >
           <p v-if="over === 'hero'" class="drop-cover">{{ fileName ? "Drop to replace " + fileName : "Drop to import" }}</p>
-          <ResumeSheet class="ats-sheet" :resume="resume" :idle="!ready && !working && !skip" :writing="(reading || busy) && !skip" />
-          <ResumeViewer class="ats-viewer" :resume="resume" :file="incoming ?? attached" :made="done" :waiting="waiting" :still="!!skip" :pdf="auth.hasPermission('files.download') ? preview?.href ?? undefined : undefined" />
+          <ResumeSheet class="ats-sheet" :resume="resume" :idle="!ready && !working && !skip" :writing="!!waiting && !skip" />
+          <ResumeViewer class="ats-viewer" :resume="proposed" :file="incoming ?? attached" :made="done" :waiting="waiting" :still="!!skip" :pdf="!reviewing && auth.hasPermission('files.download') ? preview?.href ?? undefined : undefined" />
           <div class="ats-state">
-            <button type="button" class="gen-start" :class="{ strong: done || working }" :disabled="working" @click="ready ? requestGenerate() : fileInput?.click()">{{ headline }}</button>
-            <p v-if="error" class="error ats-small" role="alert">{{ error }}</p>
+            <button type="button" class="gen-start" :class="{ strong: done || working }" :disabled="working || reviewing" @click="ready ? requestGenerate() : fileInput?.click()">{{ headline }}</button>
+            <p v-if="error || improve.error.value" class="error ats-small" role="alert">{{ error || improve.error.value }}</p>
             <p v-else class="gen-hint ats-small" role="status">{{ hint }}</p>
-            <div v-if="done || fileName" class="gen-actions ats-files">
+            <div v-if="done || fileName || ready" class="gen-actions ats-files">
+              <button v-if="ready && canImprove && !reviewing" type="button" class="pill-btn" :disabled="working" @click="improveResume">Improve with AI</button>
+              <button v-if="previous && !reviewing" type="button" class="pill-btn" :disabled="working" @click="improve.undo">Undo improvements</button>
               <button v-if="done" type="button" class="pill-btn" @click="download">Download</button>
               <button v-if="fileName" type="button" class="pill-btn" :disabled="working" @click="fileInput?.click()">Replace file</button>
             </div>
           </div>
         </section>
 
-        <form :id="formId" class="gen-options" @submit.prevent="requestGenerate">
+        <section v-if="reviewing" class="gen-options review" aria-label="Suggested changes">
+          <ResumeReview :changes="changes" :chosen="chosen" />
+        </section>
+
+        <form v-else :id="formId" class="gen-options" @submit.prevent="requestGenerate">
           <ol class="steps" aria-label="Resume steps">
             <li v-for="(item, i) in STEPS" :key="item.id" :class="{ on: i <= at, here: i === at }">
               <button type="button" class="step" :disabled="importing" :aria-current="i === at ? 'step' : undefined" @click="go(item.id)"><i />{{ item.label }}</button>
@@ -281,7 +314,7 @@ function pressBox(event: Event): void {
           </ol>
 
           <div
-            ref="panel" class="gen-box ats-panel" :inert="typing"
+            ref="panel" class="gen-box ats-panel" :inert="typing || improve.improving.value"
             @dragover="current === 'import' && dragFile($event, 'panel')" @dragleave="leaveFile" @drop="current === 'import' && dropFile($event)"
           >
             <div :key="current" class="layer" :class="{ backwards }">
@@ -310,6 +343,11 @@ function pressBox(event: Event): void {
     <template #footer>
       <span class="ats-skip"><ToggleSwitch small :checked="!!skip" @change="emit('skip', $event)">Skip animation</ToggleSwitch></span>
       <span class="ats-nav">
+        <template v-if="reviewing">
+          <button type="button" class="pill-btn ghost ats-main" @click="improve.keepOriginal">Keep original</button>
+          <button type="button" class="pill-btn primary ats-main" @click="improve.applyChanges">Apply {{ chosen }} {{ chosen === 1 ? "change" : "changes" }}</button>
+        </template>
+        <template v-else>
         <button v-if="at > 0" type="button" class="pill-btn ghost ats-main" :disabled="importing" @click="move(-1)">Back</button>
         <template v-if="done">
           <button type="button" class="ats-regen" aria-label="Regenerate resume" title="Regenerate resume" :disabled="working" @click="requestGenerate">
@@ -319,15 +357,16 @@ function pressBox(event: Event): void {
         </template>
         <button v-else-if="!last" key="next" type="button" class="pill-btn primary ats-main" autofocus :disabled="importing" @click="move(1)">Next</button>
         <button v-else key="make" type="submit" :form="formId" class="pill-btn primary ats-main" :aria-busy="busy" :disabled="working || !ready">Generate resume</button>
+        </template>
       </span>
     </template>
   </RecordDrawer>
 
   <ConfirmModal
     :open="!!asking"
-    :title="asking === 'replace' ? 'Replace resume?' : 'Regenerate resume?'"
-    :message="asking === 'replace' ? `The details from ${fileName} and your edits will be replaced by ${replacement?.name}.` : 'The files made before are replaced by new ones.'"
-    :confirm-label="asking === 'replace' ? 'Replace resume' : 'Regenerate resume'"
+    :title="asking === 'improve' ? 'Improve your resume?' : asking === 'replace' ? 'Replace resume?' : 'Regenerate resume?'"
+    :message="asking === 'improve' ? 'AI can rewrite your summary and bullet points so they read stronger. It uses only what is in your fields, and you review every change before it is used.' : asking === 'replace' ? `The details from ${fileName} and your edits will be replaced by ${replacement?.name}.` : 'The files made before are replaced by new ones.'"
+    :confirm-label="asking === 'improve' ? 'Improve it' : asking === 'replace' ? 'Replace resume' : 'Regenerate resume'"
     :danger="asking === 'replace'"
     @confirm="confirmAsked"
     @close="asking = undefined"

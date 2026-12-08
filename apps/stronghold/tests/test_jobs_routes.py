@@ -173,3 +173,20 @@ def test_structure_reads_an_attached_file(client):
     assert ok.status_code == 200 and "Maria Santos" in seen["text"]
     assert client.post("/jobs/resume/structure", json={"data": data}).status_code == 422
     assert client.post("/jobs/resume/structure", json={"filename": "cv.exe", "data": data}).status_code == 422
+
+
+def test_resume_improve_route(client):
+    login(client, "alice")
+
+    class Improver:
+        async def improve(self, caller, resume):
+            return [{"path": "summary", "before": "Developer.", "after": "Improved summary"}]
+
+    client.app.state.jobs_resume_improver = Improver()
+    resume = {"name": "John Doe", "summary": "Developer.", "experience": [], "education": [], "projects": []}
+    response = client.post("/jobs/resume/improve", json={"resume": resume})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["changes"] == [{"path": "summary", "before": "Developer.", "after": "Improved summary"}]
+    # An invalid resume shape is 422 (no name)
+    assert client.post("/jobs/resume/improve", json={"resume": {"summary": "No name"}}).status_code == 422

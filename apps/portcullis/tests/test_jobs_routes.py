@@ -32,6 +32,8 @@ def jobs_stronghold(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"new": 2, "last_run": None, "used": 3, "limit": 150})
     if request.url.path == "/jobs/resume/structure":
         return httpx.Response(200, json={"resume": {"name": "Test"}, "truncated": False})
+    if request.url.path == "/jobs/resume/improve":
+        return httpx.Response(200, json={"changes": []})
     return httpx.Response(200, json={})
 
 
@@ -52,6 +54,7 @@ def test_account_without_chat_use_gets_403(client: TestClient, email: FakeEmailS
     assert client.get("/api/jobs/listings").status_code == 403
     assert client.get("/api/jobs/searches").status_code == 403
     assert client.post("/api/jobs/resume/structure", json={"text": "test"}).status_code == 403
+    assert client.post("/api/jobs/resume/improve", json={"resume": {}}).status_code == 403
 
 
 def test_listings_reach_the_fake_stronghold_with_the_requester(client: TestClient, served) -> None:
@@ -90,6 +93,7 @@ def test_every_spec_route_is_passed_on(client: TestClient, served) -> None:
         ("GET", "/jobs/profile"), ("PUT", "/jobs/profile"), ("DELETE", "/jobs/profile"),
         ("POST", "/jobs/profile/resume"),
         ("POST", "/jobs/resume/structure"),
+        ("POST", "/jobs/resume/improve"),
         ("GET", "/jobs/searches"), ("POST", "/jobs/searches"),
         ("PATCH", f"/jobs/searches/{SEARCH_ID}"), ("DELETE", f"/jobs/searches/{SEARCH_ID}"),
         ("POST", f"/jobs/searches/{SEARCH_ID}/run"),
