@@ -54,10 +54,14 @@ async function closeTool(w: ReturnType<typeof mount>) {
   await flushPromises();
 }
 
-async function applyPickerEntries(w: Awaited<ReturnType<typeof show>>, entries: string) {
-  await tabButton(w, "Edit list").trigger("click");
-  await w.get("textarea").setValue(entries);
-  await tabButton(w, "Apply list").trigger("click");
+/** One line is typed and entered; several lines arrive as a paste. */
+async function addPickerEntries(w: Awaited<ReturnType<typeof show>>, entries: string) {
+  const field = w.get('input[aria-label="Add an entry"]');
+  if (entries.includes("\n")) await field.trigger("paste", { clipboardData: { getData: () => entries } });
+  else {
+    await field.setValue(entries);
+    await field.trigger("keydown.enter");
+  }
 }
 
 async function generate(w: { get(selector: string): { trigger(event: string): Promise<void> } }) {
@@ -89,45 +93,49 @@ afterEach(() => vi.useRealTimers());
 
 describe("GeneratorView", () => {
   it("draws weighted entries in separate rounds, then confirms before discarding", async () => {
-    vi.useFakeTimers();
     mocks.runTool.mockResolvedValue(ok({ chosen: ["C", "A"], indices: [2, 0] }));
     const w = await show("Picker");
-    await applyPickerEntries(w, "A\nB\nC");
-    await w.get('label.picker-field input[type="number"]').setValue("2");
-    await w.get(".picker-weight:last-child input").setValue("5");
+    await addPickerEntries(w, "A\nB\nC");
+    await w.get('input[aria-label="Rounds"]').setValue("2");
+    await w.findAll(".picker-chip")[2].trigger("click");
+    await w.get('input[aria-label="Weight for C, entry 3"]').setValue("5");
     await generate(w);
     expect(mocks.runTool).toHaveBeenCalledWith("tool_gen_pickItems", {
       pool: ["A", "B", "C"], rounds: 2, eliminations: true, weights: [1, 1, 5],
     });
-    expect(w.get(".picker-visual").classes()).toEqual(expect.arrayContaining(["cards", "preview"]));
-    expect(w.findAll(".picker-result li")).toHaveLength(0);
-    await vi.advanceTimersByTimeAsync(450);
-    expect(w.findAll(".picker-result li").map(item => item.text())).toEqual(["C", "A"]);
+    expect(w.findAll(".picker-chosen li").map(item => item.text())).toEqual(["1 C", "2 A"]);
     await closeTool(w);
     expect(w.text()).toContain("Discard chosen entries?");
     await tabButton(w, "Cancel").trigger("click");
-    expect(w.findAll(".picker-result li")).toHaveLength(2);
+    expect(w.findAll(".picker-chosen li")).toHaveLength(2);
     await closeTool(w);
     await tabButton(w, "Discard draw").trigger("click");
     await openTool(w, "Picker");
-    await tabButton(w, "Edit list").trigger("click");
-    expect(w.get("textarea").element.value).toBe("");
-    expect(w.findAll(".picker-result li")).toHaveLength(0);
+    expect(w.findAll(".picker-chip")).toHaveLength(0);
+    expect(w.findAll(".picker-chosen li")).toHaveLength(0);
     w.unmount();
   });
 
   it("blocks impossible elimination rounds and rejects inconsistent picker results", async () => {
-    vi.useFakeTimers();
     mocks.runTool.mockResolvedValue(ok({ chosen: ["A", "A"], indices: [0, 0] }));
     const w = await show("Picker");
-    await applyPickerEntries(w, "A");
-    await w.get('label.picker-field input[type="number"]').setValue("2");
+    await addPickerEntries(w, "A");
+    await w.get('input[aria-label="Rounds"]').setValue("2");
     await generate(w);
     expect(mocks.runTool).not.toHaveBeenCalled();
-    await applyPickerEntries(w, "A\nB");
+    await addPickerEntries(w, "B");
     await generate(w);
-    await vi.advanceTimersByTimeAsync(450);
     expect(w.get('[role="alert"]').text()).toBe("The picker returned invalid results.");
+    w.unmount();
+  });
+
+  it("removes a picker entry from its chip", async () => {
+    const w = await show("Picker");
+    expect(w.findAll("dialog[open]")).toHaveLength(1);
+    await addPickerEntries(w, "A\nB");
+    await w.findAll(".picker-chip")[0].trigger("click");
+    await tabButton(w, "Remove").trigger("click");
+    expect(w.findAll(".picker-chip").map(chip => chip.text())).toEqual(["B"]);
     w.unmount();
   });
 

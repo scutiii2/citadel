@@ -5,25 +5,33 @@ import { ConfirmModal, CopyButton, PanelHelp, RecordDrawer, ToggleSwitch } from 
 import { McpServerClient } from "../../api/tools/McpServerClient";
 import { checked } from "../../utils/browser/dom";
 import { errorMessage } from "../../utils/errors";
+import EmberLogo from "../../components/layout/EmberLogo.vue";
 import PickerCard from "./PickerCard.vue";
 import { MAX_PICKER_ITEMS, MAX_PICKER_ITEM_LENGTH, MAX_PICKER_ROUNDS, MAX_PICKER_WEIGHT, pickerCsv, pickerLines, pickerPreset } from "./pickerInput";
 import { movePickerCard, pausePicker, PICKER_ANIMALS, pickerColor, racePicker } from "./pickerMotion";
+import { isBoxPress } from "./secretTools";
 
-const emit = defineEmits<{ close: [] }>();
+const props = defineProps<{ skip: boolean }>();
+const emit = defineEmits<{ close: []; skip: [event: Event] }>();
+const STYLES = [{ id: "wheel", label: "Wheel" }, { id: "cards", label: "Cards" }, { id: "race", label: "Race" }] as const;
+/** Up to this many racers each keep their own lane and a name at the finish. */
+const LANES = 7;
+/** Past this many slices the wheel names are too small to read, so none are drawn. */
+const MAX_LABELS = 48;
 const server = new McpServerClient();
 const formId = useId();
-const fileId = useId();
-const resultsId = useId();
 const list = ref("");
-const draftList = ref<string>();
-const listEditor = ref<HTMLTextAreaElement>();
-const editListButton = ref<HTMLButtonElement>();
+const adding = ref("");
+const addInput = ref<HTMLInputElement>();
 const csvInput = ref<HTMLInputElement>();
 const pool = computed(() => pickerLines(list.value));
+/** The entry whose weight is open for editing; -1 for none. */
+const edited = ref(-1);
+const clearing = ref(false);
 const rounds = ref<number | string>(1);
 const eliminations = ref(true);
 const weights = ref<(number | string)[]>([]);
-const style = ref<"wheel" | "cards" | "race">("wheel");
+const style = ref<(typeof STYLES)[number]["id"]>("wheel");
 const mode = computed(() => Number(rounds.value) > 1 && style.value === "wheel" ? "cards" : style.value);
 const multiRace = computed(() => mode.value === "race" && Number(rounds.value) > 1);
 const removing = computed(() => multiRace.value || eliminations.value);
@@ -33,8 +41,12 @@ const visualRun = computed(() => latest.value?.mode === stageMode.value ? latest
 const stageEntries = computed(() => visualRun.value?.entries ?? pool.value.slice(0, MAX_PICKER_ITEMS));
 const importing = ref(false);
 const phase = ref<"preview" | "settle">();
+const busy = computed(() => !!phase.value || importing.value);
 const error = ref("");
-const chosen = ref<string[]>([]);
+/** The last draw, with each entry's color as it was drawn: later edits do not repaint it. */
+const chosen = ref<{ name: string; color: string }[]>([]);
+const done = computed(() => !phase.value && chosen.value.length > 0);
+const flood = ref(false);
 const stage = ref<HTMLElement>();
 const wheel = ref<HTMLElement>();
 const wheelAngle = ref(0);
@@ -43,27 +55,16 @@ const racePositions = ref<number[]>([]);
 const raceFinishers = ref<number[]>([]);
 const dealt = ref<number[]>([]);
 const revealFrom = ref(Infinity);
-const cardLead = ref<number>();
-const deckOrder = ref<number[]>([]);
+const deck = ref([0, 1, 2, 3, 4]);
 const progress = ref("");
-const deck = computed(() => {
-  const naturalOrder = stageEntries.value.map((_, index) => index);
-  const order = deckOrder.value.length === naturalOrder.length ? deckOrder.value : naturalOrder;
-  const available = order.filter(index => !removing.value || !dealt.value.includes(index));
-  const lead = cardLead.value;
-  if (lead === undefined) return available.slice(0, 5).reverse();
-  const leadingCards = available.filter(index => index !== lead).slice(0, 4);
-  leadingCards.splice(dealCount.value === 1 ? 2 : 0, 0, lead);
-  return leadingCards.reverse();
-});
+const idle = computed(() => !props.skip && !phase.value && visualRun.value === undefined);
 const dealCount = computed(() => Math.max(1, dealt.value.length, Math.min(MAX_PICKER_ROUNDS, Math.floor(Number(rounds.value)) || 1)));
 const dealLayout = computed(() => {
   const count = dealCount.value;
   const columns = count <= 4 ? count : Math.ceil(Math.sqrt(count * 1.6));
-  const rows = Math.ceil(count / columns);
-  const gap = count > 16 ? 3 : 8;
-  return { "--deal-cols": columns, "--deal-gap": `${gap}px`, "--deal-width": `${Math.min(114, (240 - gap * (rows - 1)) / rows * 5 / 7)}px` };
+  return { "--cols": columns, "--rows": Math.ceil(count / columns), "--gap": count > 16 ? "2px" : "8px" };
 });
+const pickLabel = computed(() => Number(rounds.value) > 1 ? `Pick ${rounds.value}` : "Pick one");
 let wheelMotion: Animation | undefined;
 let active = true;
 
@@ -78,19 +79,9 @@ watch(pool, (next, previous) => {
   weights.value = next.slice(0, MAX_PICKER_ITEMS).map(item => oldWeights.get(item)?.pop() ?? 1);
 }, { flush: "sync" });
 
-watch([pool, weights], () => {
-  latest.value = undefined;
-  wheelAngle.value = 0;
-  winnerIndex.value = -1;
-  racePositions.value = [];
-  raceFinishers.value = [];
-  dealt.value = [];
-  deckOrder.value = [];
-  revealFrom.value = Infinity;
-}, { deep: true });
+watch([pool, weights], () => resetStage(), { deep: true });
 
 const blocked = computed(() => {
-  if (draftList.value !== undefined) return "Apply or cancel your list edits first.";
   if (!pool.value.length) return "Add at least one entry.";
   if (pool.value.length > MAX_PICKER_ITEMS) return `Use at most ${MAX_PICKER_ITEMS} entries.`;
   if (pool.value.some(item => [...item].length > MAX_PICKER_ITEM_LENGTH)) return `Use at most ${MAX_PICKER_ITEM_LENGTH} characters per entry.`;
@@ -104,20 +95,55 @@ const blocked = computed(() => {
   return "";
 });
 
-async function editList(): Promise<void> {
-  draftList.value = list.value;
-  await nextTick();
-  listEditor.value?.focus();
+function resetStage(): void {
+  latest.value = undefined;
+  wheelAngle.value = 0;
+  winnerIndex.value = -1;
+  racePositions.value = [];
+  raceFinishers.value = [];
+  dealt.value = [];
+  revealFrom.value = Infinity;
 }
 
-async function finishListEdit(apply: boolean): Promise<void> {
-  if (apply && draftList.value !== undefined) {
-    list.value = draftList.value;
-    error.value = "";
-  }
-  draftList.value = undefined;
+function replaceList(entries: string): void {
+  list.value = entries;
+  edited.value = -1;
+  error.value = "";
+}
+
+function addEntries(text = adding.value): void {
+  const lines = pickerLines(text);
+  if (!lines.length) return;
+  replaceList([...pool.value, ...lines].join("\n"));
+  adding.value = "";
+}
+
+/** A pasted list becomes one entry per line; a single line pastes as usual. */
+function pasteEntries(event: ClipboardEvent): void {
+  const text = event.clipboardData?.getData("text") ?? "";
+  if (!/[\r\n]/.test(text)) return;
+  event.preventDefault();
+  addEntries(text);
+}
+
+async function removeEntry(index: number): Promise<void> {
+  replaceList(pool.value.filter((_, at) => at !== index).join("\n"));
   await nextTick();
-  editListButton.value?.focus();
+  addInput.value?.focus();
+}
+
+function clearList(): void {
+  clearing.value = false;
+  replaceList("");
+}
+
+function stepRounds(by: number): void {
+  rounds.value = Math.min(MAX_PICKER_ROUNDS, Math.max(1, (Number(rounds.value) || 1) + by));
+}
+
+function setStyle(next: (typeof STYLES)[number]["id"]): void {
+  style.value = next;
+  resetStage();
 }
 
 const segments = computed(() => {
@@ -144,22 +170,21 @@ const wheelLabels = computed(() => {
 function loadPreset(event: Event): void {
   const control = event.target as HTMLSelectElement;
   const preset = control.value;
-  if (preset === "alphabet" || preset === "countries") list.value = pickerPreset(preset);
+  if (preset === "alphabet" || preset === "countries") replaceList(pickerPreset(preset));
   control.value = "";
-  error.value = "";
 }
 
 async function importCsv(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
   input.value = "";
-  if (!file || importing.value || phase.value || draftList.value !== undefined) return;
+  if (!file || busy.value) return;
   importing.value = true;
   error.value = "";
   try {
     if (file.size > 1024 * 1024) throw new Error("Choose a CSV file under 1 MB.");
     const entries = pickerCsv(await file.text());
-    if (active) list.value = entries.join("\n");
+    if (active) replaceList(entries.join("\n"));
   } catch (err) {
     if (active) error.value = errorMessage(err);
   } finally {
@@ -188,27 +213,40 @@ async function settleWheel(index: number): Promise<void> {
   stopWheel();
 }
 
+/** Shuffle the deck: the bottom card slides out to one side and goes back on top. */
+async function shuffleDeck(): Promise<void> {
+  if (!stage.value?.animate) {
+    await pausePicker(450);
+    return;
+  }
+  for (const side of [-1, 1, -1, 1, -1, 1, -1, 1]) {
+    const bottom = stage.value?.querySelector<HTMLElement>(".picker-back");
+    if (!active || phase.value !== "preview" || !bottom) return;
+    const out = `translate(${side * 72}%, -8px) rotate(${side * 16}deg)`;
+    await movePickerCard(bottom, [getComputedStyle(bottom).transform, out], 120, "ease-out");
+    deck.value = [...deck.value.slice(1), deck.value[0]];
+    await nextTick();
+    await movePickerCard(bottom, [out, getComputedStyle(bottom).transform], 120, "ease-in");
+  }
+}
+
+/** Deal face down from the deck, then turn the cards over from the last rank. */
 async function settleCards(indices: number[]): Promise<void> {
   const count = indices.length;
   const animated = !!stage.value?.animate;
+  const from = stage.value?.querySelector<HTMLElement>(".picker-back:last-child")?.getBoundingClientRect();
   for (const index of indices) {
     if (!active) return;
-    cardLead.value = index;
-    await nextTick();
-    const source = stage.value?.querySelector<HTMLElement>(".picker-deck .picker-card[data-lead]");
-    const start = source?.getBoundingClientRect();
     dealt.value.push(index);
-    cardLead.value = undefined;
     await nextTick();
     const card = stage.value?.querySelectorAll<HTMLElement>(".deal-slot .picker-card")[dealt.value.length - 1];
-    if (card && start && animated) {
+    if (card && from && animated) {
       const end = card.getBoundingClientRect();
-      const x = start.left + (start.width - end.width) / 2 - end.left;
-      const y = start.top + (start.height - end.height) / 2 - end.top;
-      const transforms = count === 1 ? ["translateY(-82px) rotate(-4deg)", "rotate(0deg)"]
-        : [`translate(${x}px, ${y}px) rotate(-8deg)`, `translate(${x * .45}px, ${y * .45 - 15}px) rotate(4deg)`, "rotate(0deg)"];
-      if (count === 1) transforms.unshift("rotate(0deg)");
-      await movePickerCard(card, transforms, count === 1 ? 620 : Math.max(65, Math.min(245, 2600 / count)));
+      const x = from.left + (from.width - end.width) / 2 - end.left;
+      const y = from.top + (from.height - end.height) / 2 - end.top;
+      // One card lifts off the deck; several fly to their places.
+      const start = count === 1 ? "translateY(-16px) rotate(-8deg)" : `translate(${x}px, ${y}px) rotate(-8deg)`;
+      await movePickerCard(card, [start, "none"], count === 1 ? 360 : Math.max(65, Math.min(320, 2600 / count)));
     }
     progress.value = `Dealt ${dealt.value.length} of ${count}`;
   }
@@ -229,52 +267,57 @@ async function settleCards(indices: number[]): Promise<void> {
   }
 }
 
-async function previewShuffle(): Promise<void> {
-  if (!stage.value?.animate || deckOrder.value.length < 2) {
-    await pausePicker(450);
-    return;
-  }
-  for (const side of [-1, 1, 1, -1, 1]) {
-    const back = stage.value?.querySelector<HTMLElement>(".picker-deck .picker-card");
-    if (!active || phase.value !== "preview" || !back) return;
-    const index = deck.value[0];
-    const distance = Math.min(83, (stage.value?.clientWidth ?? 0) * .15);
-    const outside = `translate(${side * distance}px, -10px) rotate(${side * 21}deg)`;
-    await movePickerCard(back, [getComputedStyle(back).transform, outside], 145, "ease-out");
-    deckOrder.value = [index, ...deckOrder.value.filter(entry => entry !== index)];
-    await nextTick();
-    await movePickerCard(back, [outside, "rotate(0deg)"], 155);
+async function settleRace(indices: number[]): Promise<void> {
+  const racers = [...(stage.value?.querySelectorAll<HTMLElement>(".picker-runner") ?? [])];
+  const positions: number[] = [];
+  await racePicker(racers, indices, rank => {
+    raceFinishers.value.push(indices[rank]);
+    progress.value = `${raceFinishers.value.length} of ${indices.length} finished…`;
+  }, positions);
+  racePositions.value = positions;
+  await nextTick();
+  racers.forEach(racer => racer.getAnimations?.().forEach(animation => animation.cancel()));
+}
+
+/** Skip animation: show where the draw ends. */
+function showOutcome(run: NonNullable<typeof latest.value>, indices: number[]): void {
+  if (run.mode === "wheel") {
+    const { start, end } = segments.value[indices[0]];
+    wheelAngle.value = 360 - (start + end) / 2;
+    winnerIndex.value = indices[0];
+  } else if (run.mode === "cards") {
+    dealt.value = [...indices];
+    revealFrom.value = 0;
+  } else {
+    racePositions.value = run.entries.map((_, index) => indices.includes(index) ? 100 : 70);
+    raceFinishers.value = [...indices];
   }
 }
 
 async function draw(): Promise<void> {
-  if (blocked.value || phase.value || importing.value) return;
+  if (blocked.value || busy.value) return;
   const entries = pool.value;
   const count = Number(rounds.value);
   const remove = removing.value;
+  const animate = !props.skip;
   const run = { mode: mode.value, weights: weights.value.map(Number), entries } as const;
+  resetStage();
   latest.value = run;
   phase.value = "preview";
+  flood.value = false;
+  edited.value = -1;
+  chosen.value = [];
   error.value = "";
-  wheelAngle.value = 0;
-  winnerIndex.value = -1;
-  racePositions.value = [];
-  raceFinishers.value = [];
-  dealt.value = [];
-  deckOrder.value = entries.map((_, index) => index);
-  revealFrom.value = Infinity;
   progress.value = "";
   try {
     const pending = server.runTool("tool_gen_pickItems", { pool: entries, rounds: count, eliminations: remove, weights: run.weights });
     const preview = nextTick().then(() => {
-      if (!active) return;
-      stage.value?.scrollIntoView?.({ block: "nearest" });
+      if (!active || !animate) return;
       if (run.mode === "wheel") {
         wheelMotion = wheel.value?.animate?.([{ transform: "rotate(0deg)" }, { transform: "rotate(360deg)" }],
           { duration: 700, iterations: 4, fill: "forwards" });
       }
-      if (run.mode === "cards") return previewShuffle();
-      return pausePicker(450);
+      return run.mode === "cards" ? shuffleDeck() : pausePicker(450);
     });
     const [outcome] = await Promise.all([pending, preview]);
     if (!active) return;
@@ -286,23 +329,16 @@ async function draw(): Promise<void> {
       throw new Error("The picker returned invalid results.");
     }
     phase.value = "settle";
-    if (run.mode === "wheel") {
+    if (!animate) showOutcome(run, indices);
+    else if (run.mode === "wheel") {
       await settleWheel(indices[0]);
       winnerIndex.value = indices[0];
-    }
-    if (run.mode === "cards") await settleCards(indices);
-    if (run.mode === "race") {
-      const racers = [...(stage.value?.querySelectorAll<HTMLElement>(".picker-runner") ?? [])];
-      const positions: number[] = [];
-      await racePicker(racers, indices, rank => {
-        raceFinishers.value.push(indices[rank]);
-        progress.value = `${raceFinishers.value.length} of ${count} finished…`;
-      }, positions);
-      racePositions.value = positions;
-      await nextTick();
-      racers.forEach(racer => racer.getAnimations?.().forEach(animation => animation.cancel()));
-    }
-    if (active) chosen.value = values;
+    } else if (run.mode === "cards") await settleCards(indices);
+    else await settleRace(indices);
+    if (animate) await pausePicker(900); // let the stage show the result before the flood covers it
+    if (!active) return;
+    chosen.value = indices.map((index, round) => ({ name: values[round], color: pickerColor(index, entries.length) }));
+    flood.value = animate;
   } catch (err) {
     if (active) error.value = errorMessage(err);
     stage.value?.getAnimations?.({ subtree: true }).forEach(animation => animation.cancel());
@@ -310,6 +346,10 @@ async function draw(): Promise<void> {
     stopWheel();
     phase.value = undefined;
   }
+}
+
+function pressBox(event: Event): void {
+  if (isBoxPress(event)) void draw();
 }
 
 const leaving = ref<"drawer" | "page">();
@@ -344,224 +384,287 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <RecordDrawer open title="Picker" :note="blocked" @close="requestClose">
+  <RecordDrawer card open title="Picker" :note="blocked" @close="requestClose">
     <template #help>
-      <PanelHelp title="Picker">Draw one entry per round. Higher weights make an entry more likely to be picked. Duplicate entries each get their own chance.</PanelHelp>
+      <PanelHelp title="Picker">Draw one entry per round. Press an entry to change its weight or remove it; a higher weight makes it more likely. Paste a list to add many at once. Duplicate entries each get their own chance.</PanelHelp>
     </template>
-    <div class="picker-layout">
-      <div class="picker-draw">
-      <h3 class="picker-heading">Draw</h3>
-      <section ref="stage" class="picker-stage" aria-label="Picker results">
-        <fieldset class="picker-modes" aria-label="Animation" :disabled="!!phase || importing">
-          <button v-if="Number(rounds) <= 1" type="button" class="pill-btn" :aria-pressed="mode === 'wheel'" autofocus @click="style = 'wheel'">Wheel</button>
-          <button type="button" class="pill-btn" :aria-pressed="mode === 'cards'" @click="style = 'cards'">Card shuffle</button>
-          <button type="button" class="pill-btn" :aria-pressed="mode === 'race'" @click="style = 'race'">Animal race</button>
-        </fieldset>
-        <div class="picker-visual" :class="[stageMode, phase]" aria-hidden="true">
-          <div v-if="stageMode === 'wheel'" class="picker-wheel-box">
-            <div class="picker-pointer" />
-            <div ref="wheel" class="picker-wheel" :style="{ background: wheelFill, transform: `rotate(${wheelAngle}deg)` }">
-              <span v-for="(label, index) in wheelLabels" :key="index" class="wheel-label" :class="{ winner: winnerIndex === index }" :style="label.style" :title="label.text">{{ label.text }}</span>
-              <span class="wheel-hub" />
+    <div class="gen-wrap picker">
+      <div class="gen">
+        <section ref="stage" class="gen-hero picker-hero" :class="[stageMode, { pressable: !busy && !blocked, sealed: done && !skip }]" aria-label="Picker results" @click="pressBox">
+          <div class="picker-visual" :class="phase" aria-hidden="true">
+            <div v-if="stageMode === 'wheel'" class="picker-wheel-box" :class="{ spinning: phase }">
+              <i v-for="n in 24" :key="n" class="picker-bulb" :style="{ '--n': n }" />
+              <div class="picker-pointer" />
+              <div ref="wheel" class="picker-wheel" :class="{ idle }" :style="{ background: wheelFill, transform: `rotate(${wheelAngle}deg)` }">
+                <span v-for="(label, index) in (wheelLabels.length > MAX_LABELS ? [] : wheelLabels)" :key="index" class="wheel-label" :class="{ winner: winnerIndex === index }" :style="label.style">{{ label.text }}</span>
+              </div>
+              <span class="picker-hub"><EmberLogo /></span>
+            </div>
+            <div v-else-if="stageMode === 'race'" class="picker-race" :class="{ dense: stageEntries.length > LANES }">
+              <div v-for="(entry, index) in stageEntries" :key="index" class="picker-lane" :class="{ winner: raceFinishers.includes(index) }"
+                :style="{ '--row': stageEntries.length === 1 ? .5 : index / (stageEntries.length - 1) }">
+                <div class="picker-runner" :style="{ transform: `translateX(${racePositions[index] ?? 0}%)` }">
+                  <span class="picker-animal" :class="{ idle }" :style="{ '--n': index % LANES }">{{ PICKER_ANIMALS[index % PICKER_ANIMALS.length] }}</span>
+                </div>
+                <span class="runner-label" :style="{ background: pickerColor(index, stageEntries.length) }">{{ entry }}</span>
+              </div>
+            </div>
+            <div v-else class="picker-table" :class="{ single: dealCount === 1 }">
+              <div class="picker-deck" :class="{ idle }">
+                <div v-for="(card, layer) in deck" :key="card" class="picker-back" :style="{ '--layer': layer }"><PickerCard :color="pickerColor(card, 9)" /></div>
+              </div>
+              <div class="picker-dealt" :style="dealLayout">
+                <div class="picker-slots">
+                  <div v-for="slot in dealCount" :key="slot" class="deal-slot">
+                    <PickerCard v-if="dealt[slot - 1] !== undefined" :color="pickerColor(dealt[slot - 1], stageEntries.length)"
+                      :name="slot - 1 >= revealFrom ? stageEntries[dealt[slot - 1]] : undefined" :rank="dealCount > 1 ? slot : undefined" />
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
-          <div v-else-if="stageMode === 'race'" class="picker-race">
-            <div class="course-labels"><span>Start</span><span>Finish</span></div>
-            <div class="race-course" :style="{ '--count': stageEntries.length }" :class="{ dense: stageEntries.length > 9 }">
-              <div v-for="(entry, index) in stageEntries" :key="index" class="picker-runner" :class="{ winner: raceFinishers.includes(index) }"
-                :style="{ '--row': stageEntries.length === 1 ? .5 : index / (stageEntries.length - 1), '--finish': (racePositions[index] ?? 0) + '%' }">
-                <span class="runner-avatar">
-                  <span class="runner-label" :title="entry">{{ entry }}</span>
-                  <span class="picker-animal">{{ PICKER_ANIMALS[index % PICKER_ANIMALS.length] }}</span>
+          <div class="picker-side">
+            <div class="picker-modes" role="group" aria-label="Animation">
+              <button v-for="item in STYLES" :key="item.id" type="button" :aria-pressed="mode === item.id"
+                :disabled="busy || (item.id === 'wheel' && Number(rounds) > 1)" @click="setStyle(item.id)">{{ item.label }}</button>
+            </div>
+            <div class="picker-result">
+              <p v-if="error" class="error" role="alert">{{ error }}</p>
+              <div class="picker-values" role="status">
+                <code v-if="done && chosen.length === 1" class="gen-value" :class="{ long: chosen[0].name.length > 10 }" data-value>{{ chosen[0].name }}</code>
+                <ol v-else-if="done" class="picker-chosen" role="list" tabindex="0" aria-label="Chosen entries" data-value>
+                  <li v-for="(item, index) in chosen" :key="index" :style="{ background: item.color }">{{ index + 1 }} {{ item.name }}</li>
+                </ol>
+                <p v-else-if="phase || importing" class="gen-hint">{{ importing ? 'Reading CSV…' : progress || 'Picking…' }}</p>
+              </div>
+              <div v-if="done" class="gen-actions"><CopyButton :text="chosen.map(item => item.name).join('\n')" label="Copy chosen entries" /></div>
+              <template v-else-if="!busy && !error">
+                <code class="gen-value gen-idle picker-mystery" :class="{ still: skip }" aria-hidden="true"><span v-for="n in 5" :key="n" :style="{ '--n': n }">?</span></code>
+                <button type="button" class="gen-start" :disabled="!!blocked" @click="draw">{{ blocked ? "Nothing to pick yet." : "Press here to pick." }}</button>
+              </template>
+            </div>
+          </div>
+        </section>
+
+        <form :id="formId" class="gen-options" novalidate @submit.prevent="draw">
+          <section class="gen-box picker-entries" aria-label="Entries">
+            <div class="gen-row">
+              <template v-if="pool[edited] === undefined">
+                <span>Entries <small>{{ pool.length }}</small></span>
+                <span class="picker-tools">
+                  <input ref="csvInput" type="file" accept=".csv,text/csv" aria-label="CSV file" hidden @change="importCsv" />
+                  <button type="button" :disabled="busy" @click="csvInput?.click()">Import CSV</button>
+                  <select aria-label="Replace entries with a preset" :disabled="busy" @change="loadPreset">
+                    <option value="">Presets</option>
+                    <option value="alphabet">Alphabet</option>
+                    <option value="countries">Countries and territories</option>
+                  </select>
+                  <button v-if="pool.length" type="button" :disabled="busy" @click="clearing = true">Clear</button>
                 </span>
-              </div>
+              </template>
+              <template v-else>
+                <span class="picker-editing"><i :style="{ background: pickerColor(edited, pool.length) }" aria-hidden="true" />{{ pool[edited] }}</span>
+                <span class="picker-tools">
+                  <label class="picker-weight">Weight
+                    <input v-model.number="weights[edited]" class="gen-custom" :aria-label="'Weight for ' + pool[edited] + ', entry ' + (edited + 1)" type="number" min="1" :max="MAX_PICKER_WEIGHT" step="1" inputmode="numeric" />
+                  </label>
+                  <button type="button" class="picker-remove" @click="removeEntry(edited)">Remove</button>
+                  <button type="button" @click="edited = -1">Done</button>
+                </span>
+              </template>
             </div>
-          </div>
-          <div v-else class="picker-table" :class="{ single: dealCount === 1 }">
-            <div class="picker-deck">
-              <PickerCard v-for="(entry, index) in deck" :key="entry" :color="pickerColor(entry, stageEntries.length)"
-                :data-lead="cardLead === entry ? '' : undefined" :style="{ '--layer': index - deck.length + 1, zIndex: index + 1 }" />
-            </div>
-            <div class="picker-dealt" :style="dealLayout">
-              <div v-for="slot in dealCount" :key="slot" class="deal-slot">
-                <PickerCard v-if="dealt[slot - 1] !== undefined" :color="pickerColor(dealt[slot - 1], stageEntries.length)"
-                  :name="slot - 1 >= revealFrom ? stageEntries[dealt[slot - 1]] : undefined" :rank="dealCount > 1 ? slot : undefined" />
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="picker-result">
-          <div v-if="chosen.length && !phase" class="picker-result-heading">
-            <h4 :id="resultsId">{{ chosen.length === 1 ? 'Chosen entry' : 'Chosen entries' }}</h4>
-            <CopyButton :text="chosen.join('\n')" label="Copy chosen entries" />
-          </div>
-          <p v-if="importing" class="picker-note" role="status">Reading CSV…</p>
-          <p v-if="error" class="picker-error" role="alert">{{ error }}</p>
-          <div class="picker-result-values" role="status">
-            <p v-if="phase" class="picker-note">{{ progress || 'Picking…' }}</p>
-            <ol v-else-if="chosen.length" role="list" tabindex="0" :aria-labelledby="resultsId">
-              <li v-for="(value, index) in chosen" :key="index"><span>{{ value }}</span></li>
-            </ol>
-            <p v-else-if="!error" class="picker-note">Results appear here after the draw.</p>
-          </div>
-        </div>
-      </section>
-      </div>
-      <form :id="formId" class="picker-settings" novalidate @submit.prevent="draw">
-        <fieldset :disabled="!!phase || importing">
-          <section class="picker-config" aria-label="Configuration">
-            <h3 class="picker-heading">Configuration</h3>
-            <label class="picker-field picker-rounds">Rounds
-              <input v-model.number="rounds" type="number" min="1" :max="MAX_PICKER_ROUNDS" step="1" inputmode="numeric" />
-            </label>
-            <div class="picker-elimination"><ToggleSwitch small :disabled="multiRace" :checked="removing" @change="eliminations = checked($event)">Remove winners</ToggleSwitch></div>
-            <p v-if="multiRace" class="picker-note">Each racer can finish once.</p>
-          </section>
-          <section class="picker-entries" aria-label="Entries">
-            <div class="picker-entry-heading">
-              <h3>Entries <span class="picker-note">{{ pool.length }} {{ pool.length === 1 ? 'entry' : 'entries' }}</span></h3>
-              <button ref="editListButton" type="button" class="picker-control" :aria-expanded="draftList !== undefined" :aria-controls="draftList !== undefined ? formId + '-editor' : undefined" @click="draftList === undefined ? editList() : finishListEdit(false)">Edit list</button>
-            </div>
-            <div v-if="draftList === undefined" class="picker-options">
-              <input :id="fileId" ref="csvInput" type="file" accept=".csv,text/csv" aria-label="CSV file" hidden @change="importCsv" />
-              <button type="button" class="picker-control picker-upload" @click="csvInput?.click()">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4M5 16v4h14v-4" /></svg>
-                Import CSV
+            <div class="picker-chips">
+              <button v-for="(item, index) in pool.slice(0, MAX_PICKER_ITEMS)" :key="index" type="button" class="picker-chip" :disabled="busy" :aria-pressed="edited === index"
+                :style="{ '--chip': pickerColor(index, pool.length) }" @click="edited = edited === index ? -1 : index">
+                {{ item }}<small v-if="Number(weights[index]) > 1">×{{ weights[index] }}</small>
               </button>
-              <select class="picker-control" aria-label="Replace entries with a preset" @change="loadPreset">
-                <option value="">Presets</option>
-                <option value="alphabet">Alphabet</option>
-                <option value="countries">Countries and territories</option>
-              </select>
+              <input ref="addInput" v-model="adding" class="picker-add" aria-label="Add an entry" placeholder="+ Add, then Enter" :disabled="busy"
+                @keydown.enter.prevent="addEntries()" @paste="pasteEntries" @blur="addEntries()" />
             </div>
-            <div v-if="draftList !== undefined" :id="formId + '-editor'" class="picker-editor">
-              <label class="picker-field">One entry per line
-                <textarea ref="listEditor" v-model="draftList" rows="6" maxlength="200500" :aria-describedby="formId + '-input-help'" />
-              </label>
-              <p :id="formId + '-input-help'" class="picker-note">Paste or type your entries.</p>
-              <div class="picker-editor-actions">
-                <button type="button" class="picker-control" @click="finishListEdit(false)">Cancel</button>
-                <button type="button" class="pill-btn primary" @click="finishListEdit(true)">Apply list</button>
-              </div>
-            </div>
-            <div v-if="draftList === undefined && pool.length && pool.length <= MAX_PICKER_ITEMS" class="picker-entry-list">
-              <div class="picker-weight picker-weight-head" aria-hidden="true"><span /><span>Entry</span><span>Weight</span></div>
-              <div class="picker-weights">
-                <label v-for="(item, index) in pool" :key="index" class="picker-weight">
-                  <i aria-hidden="true" :style="{ background: pickerColor(index, pool.length) }" />
-                  <span>{{ item }}</span>
-                  <input v-model.number="weights[index]" :aria-label="'Weight for ' + item + ', entry ' + (index + 1)" type="number" min="1" :max="MAX_PICKER_WEIGHT" step="1" inputmode="numeric" />
-                </label>
-              </div>
-            </div>
-            <p v-else-if="!pool.length && draftList === undefined" class="picker-note picker-empty">Add entries to start a draw.</p>
           </section>
-        </fieldset>
-      </form>
+          <div class="gen-box gen-plain picker-settings">
+            <div class="gen-row">
+              <span>Rounds</span>
+              <span class="gen-step">
+                <button type="button" aria-label="Fewer rounds" :disabled="busy || Number(rounds) <= 1" @click="stepRounds(-1)">−</button>
+                <input v-model.number="rounds" class="gen-custom" aria-label="Rounds" type="number" min="1" :max="MAX_PICKER_ROUNDS" step="1" inputmode="numeric" :disabled="busy" />
+                <button type="button" aria-label="More rounds" :disabled="busy || Number(rounds) >= MAX_PICKER_ROUNDS" @click="stepRounds(1)">+</button>
+              </span>
+            </div>
+            <ToggleSwitch small :disabled="multiRace || busy" :checked="removing" @change="eliminations = checked($event)">Remove winners</ToggleSwitch>
+          </div>
+        </form>
+      </div>
     </div>
+    <Transition name="celebration">
+      <button v-if="flood && chosen.length" type="button" class="picker-flood" :style="{ '--chosen': chosen[0].color }" aria-label="Close the winner" @click="flood = false">
+        <span class="picker-confetti" aria-hidden="true"><i v-for="n in 48" :key="n" :style="{ '--n': n, left: (n * 37) % 100 + '%', background: `var(--picker-color-${n % 8})` }" /></span>
+        <span class="flood-title">{{ chosen.length === 1 ? "The winner is" : "Winners" }}</span>
+        <strong v-if="chosen.length === 1" class="flood-name">{{ chosen[0].name }}</strong>
+        <span v-else class="flood-list">
+          <b v-for="(item, index) in chosen.slice(0, 10)" :key="index">{{ index + 1 }}. {{ item.name }}</b>
+          <span v-if="chosen.length > 10">and {{ chosen.length - 10 }} more</span>
+        </span>
+        <span class="flood-note">Press anywhere to close</span>
+      </button>
+    </Transition>
     <template #footer>
-      <button type="submit" :form="formId" class="pill-btn primary" :disabled="!!blocked || !!phase || importing" :aria-busy="!!phase">Pick {{ Number(rounds) === 1 ? 'entry' : 'entries' }}</button>
+      <ToggleSwitch small :checked="skip" @change="emit('skip', $event)">Skip animation</ToggleSwitch>
+      <p v-if="!blocked" class="gen-unsaved tight">Not saved. Copy the result before you close.</p>
+      <button type="submit" :form="formId" class="pill-btn primary generate" autofocus :disabled="!!blocked || busy" :aria-busy="!!phase">{{ pickLabel }}</button>
     </template>
   </RecordDrawer>
+  <ConfirmModal :open="clearing" title="Clear all entries?" message="The list and its weights will be removed."
+    confirm-label="Clear entries" danger @confirm="clearList" @close="clearing = false" />
   <ConfirmModal :open="!!leaving" title="Discard chosen entries?" message="Your draw will be cleared. Copy the results first if you want to keep them."
     :confirm-label="leaving === 'page' ? 'Discard and leave' : 'Discard draw'" danger @confirm="finishClose(true)" @close="finishClose(false)" />
 </template>
 
 <style scoped>
-.picker-layout { display: grid; gap: 24px; max-width: 1120px; margin-inline: auto; }
-.picker-draw { container-type: inline-size; display: grid; gap: 10px; min-width: 0; }
-.picker-layout fieldset { min-width: 0; padding: 0; margin: 0; border: 0; }
-.picker-settings fieldset { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 24px 34px; align-items: start; }
-.picker-config, .picker-entries { display: grid; gap: 10px; min-width: 0; }
-.picker-layout h3 { margin: 0; font-size: 1.12rem; font-weight: 680; }
-.picker-layout .picker-heading, .picker-entry-heading { min-height: 44px; align-content: center; }
-.picker-entry-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.picker-entries h3 span { margin-inline-start: 6px; font-weight: 400; }
-.picker-field { display: grid; gap: 6px; min-width: 0; font-size: .9rem; }
-.picker-rounds { grid-template-columns: minmax(0, 1fr) 5rem; align-items: center; min-height: 52px; border-block-start: 1px solid var(--border); }
-.picker-elimination { border-block: 1px solid var(--border); padding-block: 8px; min-height: 49px; display: flex; align-items: center; }
-.picker-elimination :deep(.toggle.small) { --w: 39px; --h: 23px; width: 100%; min-height: 44px; flex-direction: row-reverse; justify-content: space-between; }
-.picker-field :is(input, textarea, select), .picker-weight input { width: 100%; min-width: 0; min-height: 44px; }
-.picker-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.picker-options select { flex: 1 1 120px; min-width: min(100%, 120px); max-width: min(100%, 190px); }
-.picker-control, .picker-result :deep(.copy) { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding-inline: 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); color: var(--text); font: 600 .84rem/1.3 var(--sans); }
-button.picker-control, select.picker-control { cursor: pointer; }
-.picker-control:hover:not(:disabled), .picker-result :deep(.copy:hover) { background: var(--surface); border-color: var(--muted); }
-.picker-control:disabled { color: var(--muted); cursor: not-allowed; }
-.picker-upload svg { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
-.picker-editor { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
-.picker-editor textarea { min-height: 132px; padding: 10px 12px; resize: vertical; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); color: var(--text); caret-color: var(--accent); font: .93rem/1.55 var(--sans); overflow-y: auto; scrollbar-gutter: stable; }
-.picker-editor textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.picker-editor-actions { display: flex; justify-content: end; flex-wrap: wrap; gap: 8px; }
-.picker-editor-actions .primary { min-height: 44px; }
-.picker-note, .picker-error { margin: 0; overflow-wrap: anywhere; font-size: .88rem; }
-.picker-note { color: var(--muted); }
-.picker-error { color: var(--danger); }
-.picker-entry-list, .picker-empty { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); }
-.picker-empty { padding: 12px; }
-.picker-weight { display: grid; grid-template-columns: 9px minmax(0, 1fr) 76px; align-items: center; gap: 11px; min-height: 50px; padding: 3px 12px; overflow-wrap: anywhere; font-size: .9rem; }
-.picker-weights .picker-weight { border-block-start: 1px solid var(--border); }
-.picker-weight-head { min-height: 35px; border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--surface); color: var(--muted); font-size: .78rem; }
-.picker-weight-head span:last-child { text-align: center; }
-.picker-weight input { width: 64px; justify-self: center; text-align: center; font-variant-numeric: tabular-nums; background: var(--surface); }
-.picker-weight i { width: 9px; aspect-ratio: 1; border-radius: var(--radius-full); }
-.picker-stage { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
-.picker-layout .picker-modes { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; border-block-end: 1px solid var(--border); border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--bg); }
-.picker-modes button { min-height: 44px; border: 1px solid transparent; border-radius: var(--radius-md); background: transparent; font-weight: 610; }
-.picker-modes button:hover:not(:disabled) { background: var(--surface); }
-.picker-modes [aria-pressed=true] { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--bg)); }
-.picker-visual { position: relative; display: grid; place-items: center; min-width: 0; min-height: 320px; padding: 24px 16px; overflow: clip; }
-.picker-wheel-box { position: relative; width: min(100%, 272px); aspect-ratio: 1; padding: 7px; border-radius: var(--radius-full); border: 1px solid var(--border); background: var(--bg); }
-.picker-wheel { container-type: inline-size; position: relative; display: grid; place-items: center; width: 100%; height: 100%; border-radius: var(--radius-full); }
-.wheel-hub { width: 30%; aspect-ratio: 1; border-radius: var(--radius-full); border: 1px solid var(--border); background: var(--surface); }
-.wheel-label { position: absolute; max-width: 28%; overflow: hidden; color: var(--picker-ink); font-size: clamp(1px, var(--label-size), .82rem); font-weight: 690; line-height: 1; white-space: nowrap; text-overflow: ellipsis; translate: -50% -50%; }
+/* The pick panel keeps one size in every mode, before, during and after a pick. */
+.picker-hero { height: 288px; overflow: clip; grid-template-columns: 256px minmax(0, 1fr); align-items: center; align-content: center; column-gap: 24px; padding: 16px; }
+.picker-visual { justify-self: stretch; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; height: 256px; min-width: 0; }
+.picker-side { display: grid; justify-items: center; align-content: center; gap: 24px; min-width: 0; }
+.picker-modes { display: flex; gap: 4px; padding: 4px; border-radius: var(--radius-full); background: var(--bg); }
+.picker-modes button { min-height: 32px; padding: 0 16px; border: 0; border-radius: var(--radius-full); background: none; color: var(--muted); font: 600 12px var(--sans); cursor: pointer; }
+.picker-modes button[aria-pressed="true"] { background: var(--accent); color: var(--accent-contrast); }
+.picker-modes button:disabled { opacity: .4; cursor: default; }
+.picker-result { display: grid; justify-items: center; align-content: center; gap: 8px; height: 96px; max-width: 100%; overflow: hidden; overflow-wrap: anywhere; }
+.picker-result .error { margin: 0; }
+.picker-values { min-width: 0; max-width: 100%; }
+.picker-values:empty { display: none; }
+.picker-chosen { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; max-height: 56px; margin: 0; padding: 0; overflow-y: auto; list-style: none; scrollbar-width: thin; }
+.picker-chosen li { padding: 0 8px; border-radius: var(--radius-full); color: var(--picker-ink); font-weight: 700; line-height: 24px; }
+
+/* Cards and the race need the width: pills above, stage, result below. */
+.picker-hero:is(.cards, .race) { grid-template-columns: minmax(0, 1fr); row-gap: 8px; padding-block: 8px; }
+:is(.cards, .race) .picker-side { display: contents; }
+:is(.cards, .race) .picker-modes { grid-row: 1; justify-self: center; }
+:is(.cards, .race) .picker-visual { grid-row: 2; height: 160px; }
+:is(.cards, .race) .picker-result { grid-row: 3; justify-self: center; display: flex; justify-content: center; align-items: center; gap: 16px; height: 44px; }
+:is(.cards, .race) .picker-mystery { display: none; }
+:is(.cards, .race) .picker-result .gen-value { font-size: 20px; line-height: 32px; }
+:is(.cards, .race) .picker-chosen { max-height: 44px; }
+
+/* Wheel: a rim of bulbs that chase while it spins. */
+.picker-wheel-box { --size: 256px; position: relative; display: grid; place-items: center; width: var(--size); height: var(--size); padding: 16px; border-radius: var(--radius-full); background: var(--picker-coal); }
+.picker-bulb { position: absolute; inset: 0; margin: auto; width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--picker-color-3); transform: rotate(calc(var(--n) * 15deg)) translateY(calc(var(--size) / -2 + 8px)); animation: picker-blink 1200ms steps(1) infinite; animation-delay: calc(mod(var(--n), 2) * 600ms); }
+.spinning .picker-bulb { animation-duration: 400ms; animation-delay: calc(mod(var(--n), 4) * 100ms); }
+.picker-wheel { container-type: inline-size; position: relative; width: 100%; height: 100%; border-radius: var(--radius-full); }
+.picker-wheel.idle { animation: gen-turn 12s linear infinite; }
+.wheel-label { position: absolute; max-width: 32%; overflow: hidden; color: var(--picker-ink); font-size: clamp(1px, var(--label-size), 7cqw); font-weight: 800; line-height: 1.2; white-space: nowrap; text-overflow: ellipsis; translate: -50% -50%; }
 .wheel-label.winner { text-decoration: underline; text-underline-offset: 2px; }
-.picker-pointer { position: absolute; z-index: 1; top: -5px; left: 50%; width: 23px; height: 24px; background: var(--accent); clip-path: polygon(0 0, 100% 0, 50% 100%); translate: -50% 0; }
-.picker-race { --start-inset: clamp(32px, 7%, 48px); --finish-inset: clamp(24px, 5%, 38px); width: 100%; }
-.course-labels { display: flex; justify-content: space-between; padding-inline: calc(var(--start-inset) - 12px) calc(var(--finish-inset) - 13px); margin-bottom: 6px; color: var(--muted); font-size: .75rem; }
-.race-course { position: relative; height: clamp(90px, calc(18px + var(--count) * 45px), 266px); overflow: clip; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); }
-.race-course::before, .race-course::after { content: ""; position: absolute; inset-block: 0; border-inline-start: 2px dashed var(--muted); }
-.race-course::before { left: var(--start-inset); }
-.race-course::after { right: var(--finish-inset); border-color: var(--accent); }
-.picker-runner { position: absolute; top: calc(4px + (100% - 45px) * var(--row)); left: var(--start-inset); width: calc(100% - var(--start-inset) - var(--finish-inset)); height: 38px; transform: translateX(var(--finish)); }
-.runner-avatar { position: absolute; left: 0; translate: -50% 0; display: grid; justify-items: center; gap: 1px; line-height: 1; }
-.runner-label { max-width: 70px; padding: 2px 4px; border-radius: var(--radius-sm); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text); background: var(--bg); font-size: .73rem; }
-.picker-animal { font-size: 1.55rem; transform: scaleX(-1); }
-.dense .runner-label { font-size: .62rem; }
-.dense .picker-animal { font-size: 1.12rem; }
-.picker-runner.winner { z-index: 1; }
-.picker-runner.winner .runner-label { color: var(--accent-contrast); background: var(--accent); }
-.preview .picker-animal { animation: picker-ready .45s ease-in-out 4 alternate; }
-@keyframes picker-ready { to { translate: 0 -4px; } }
-.picker-table { display: grid; grid-template-columns: minmax(50px, 20%) minmax(0, 1fr); align-items: center; gap: clamp(8px, 3vw, 28px); width: min(100%, 750px); }
-.picker-table.single { grid-template-columns: 1fr; width: min(100%, 416px); }
+.picker-hub { position: absolute; display: grid; place-items: center; width: 56px; height: 56px; border: 4px solid var(--picker-coal); border-radius: var(--radius-full); background: var(--bg); color: var(--accent); }
+.picker-hub :deep(svg) { width: 32px; height: 32px; }
+.picker-pointer { position: absolute; z-index: 1; top: 0; left: 50%; width: 32px; height: 40px; background: var(--accent); clip-path: polygon(0 0, 100% 0, 50% 100%); translate: -50% -4px; }
+.spinning .picker-pointer { transform-origin: top; animation: picker-tick 160ms linear infinite alternate; }
+
+/* Cards: a deck to shuffle and the places the picked cards are dealt to. PickerCard sizes from its wrapper. */
+.picker-table { --card: 88px; display: grid; grid-template-columns: var(--card) minmax(0, 1fr); align-items: center; gap: 32px; width: 100%; height: 100%; perspective: 650px; }
+.picker-deck { display: grid; width: var(--card); }
+.picker-back { grid-area: 1 / 1; width: var(--card); transform: translate(calc((var(--layer) - 2) * -4px), calc((var(--layer) - 2) * -2px)) rotate(calc((var(--layer) - 2) * 3deg)); }
+.picker-deck.idle .picker-back:last-child { animation: picker-bob 1600ms ease-in-out infinite; }
+.picker-dealt { container-type: size; align-self: stretch; display: grid; place-items: center; min-width: 0; }
+.picker-slots { --width: min(var(--card), (100cqh - var(--gap) * (var(--rows) - 1)) / var(--rows) * 5 / 7, (100cqw - var(--gap) * (var(--cols) - 1)) / var(--cols)); display: grid; grid-template-columns: repeat(var(--cols), var(--width)); gap: var(--gap); }
+.deal-slot { aspect-ratio: 5 / 7; min-width: 0; }
+.deal-slot:empty { border: 1px dashed var(--border); border-radius: var(--radius-md); }
+.picker-table.single { grid-template-columns: minmax(0, 1fr); place-items: center; }
 .picker-table.single > * { grid-area: 1 / 1; }
-.picker-deck { display: grid; place-items: center; min-width: 0; min-height: 207px; perspective: 650px; }
-.picker-deck .picker-card { grid-area: 1 / 1; width: min(90%, 114px); transform: translate(calc(var(--layer) * -7px), calc(var(--layer) * 4px)) rotate(calc(var(--layer) * 4deg)); }
-.picker-dealt { display: grid; grid-template-columns: repeat(var(--deal-cols), minmax(0, var(--deal-width))); justify-content: center; gap: var(--deal-gap); min-width: 0; pointer-events: none; }
-.picker-table.single .picker-dealt { z-index: 6; }
-.deal-slot { display: grid; align-items: center; aspect-ratio: 5 / 7; min-width: 0; perspective: 650px; }
-.picker-table:not(.single) .deal-slot:empty { border: 1px dashed var(--border); border-radius: var(--radius-md); }
-.picker-result { display: grid; align-content: start; gap: 8px; min-height: 70px; min-width: 0; padding: 12px 16px; border-block-start: 1px solid var(--border); border-radius: 0 0 var(--radius-lg) var(--radius-lg); background: var(--bg); overflow-wrap: anywhere; }
-.picker-result-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.picker-result-values { min-width: 0; }
-.picker-result h4 { margin: 0; color: var(--muted); font-size: .84rem; font-weight: 650; }
-.picker-result ol { display: flex; flex-wrap: wrap; gap: 5px 7px; max-block-size: 116px; padding: 1px 5px 1px 1px; margin: 0; overflow-y: auto; scrollbar-gutter: stable; list-style: none; counter-reset: picker-rank; }
-.picker-result li { counter-increment: picker-rank; display: flex; align-items: baseline; gap: 5px; min-width: 0; padding: 3px 8px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); font-size: .88rem; font-weight: 620; }
-.picker-result li span { min-width: 0; }
-.picker-result li::before { content: counter(picker-rank) "."; flex: none; color: var(--muted); font-size: .78rem; }
-.picker-result :deep(.copy) { flex: none; }
-.picker-result :deep(.copy.idle::after) { content: "Copy"; }
-.picker-result :deep(.copy.failed) { color: var(--danger); }
-@container (min-width: 700px) {
-  .picker-stage { grid-template-columns: minmax(0, 1fr) minmax(220px, 26%); }
-  .picker-result { border-block-start: 0; border-inline-start: 1px solid var(--border); border-radius: 0 0 var(--radius-lg) 0; }
-  .picker-result ol { display: grid; max-block-size: 240px; }
+.picker-table.single .picker-dealt { justify-self: stretch; z-index: 1; }
+.picker-table.single .deal-slot:empty { border: 0; }
+
+/* Race. */
+.picker-race { position: relative; width: 100%; height: 147px; text-align: left; }
+.picker-lane { position: absolute; top: calc((100% - 21px) * var(--row)); right: 0; left: 0; height: 21px; border-bottom: 2px dashed var(--border); }
+.picker-runner { position: absolute; inset: 0 128px 0 0; }
+.picker-animal { display: inline-block; font-size: 16px; line-height: 19px; scale: -1 1; }
+.picker-animal.idle { animation: picker-bob 1600ms ease-in-out infinite; animation-delay: calc(var(--n) * 120ms); }
+.runner-label { position: absolute; top: 0; right: 0; width: 96px; padding: 0 8px; overflow: hidden; border-radius: var(--radius-full); color: var(--picker-ink); font-size: 12px; font-weight: 700; line-height: 19px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.picker-lane.winner { z-index: 1; }
+.picker-lane.winner .runner-label { outline: 2px solid var(--text); }
+/* Crowded race: lanes overlap, so only the winners are named. */
+.dense .picker-lane { border-bottom-width: 0; }
+.dense .picker-lane:not(.winner) .runner-label { display: none; }
+
+/* Entries: one chip per entry, in the color of its slice. */
+.picker-entries small { color: var(--muted); }
+.picker-entries .gen-row > span:first-child, .picker-tools > button { white-space: nowrap; }
+.picker-tools { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.picker-tools > button, .picker-tools > select { min-height: 32px; padding: 0 16px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--surface); color: var(--text); font: 600 12px var(--sans); cursor: pointer; }
+.picker-tools > select { max-width: 128px; }
+.picker-tools > :disabled { opacity: .4; cursor: default; }
+.picker-tools > .picker-remove { color: var(--danger); }
+.picker-weight { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.picker-editing { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.picker-editing i { flex: none; width: 16px; height: 16px; border-radius: var(--radius-full); }
+.picker-chips { display: flex; flex-wrap: wrap; align-content: start; gap: 8px; height: 72px; padding: 2px; overflow-y: auto; scrollbar-width: thin; }
+.picker-chip { max-width: 100%; height: 32px; padding: 0 16px; overflow: hidden; border: 2px solid transparent; border-radius: var(--radius-full); background: var(--chip); color: var(--picker-ink); font: 700 12px var(--sans); text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.picker-chip small { margin-left: 4px; color: inherit; }
+.picker-chip[aria-pressed="true"] { border-color: var(--text); }
+.picker-add { flex: 1 1 128px; min-width: 128px; height: 32px; padding: 0 16px; border: 1px dashed var(--muted); border-radius: var(--radius-full); background: none; color: var(--text); font: 12px var(--sans); }
+.picker-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; align-items: center; }
+.picker .gen-step button { background: var(--surface); }
+
+/* The winner floods the drawer, like a new color does. */
+.picker-flood { position: absolute; z-index: 2; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; width: 100%; height: 100%; margin: 0; padding: 16px; overflow: hidden; border: 0; border-radius: var(--radius-xl); background: var(--chosen); color: var(--picker-ink); font: inherit; cursor: pointer; clip-path: circle(150% at 50% 32%); }
+.celebration-leave-active { pointer-events: none; }
+.celebration-enter-active, .celebration-leave-active { transition: clip-path 420ms cubic-bezier(.4, 0, .2, 1); }
+.celebration-enter-from, .celebration-leave-to { clip-path: circle(0 at 50% 32%); }
+.flood-title { font-size: 16px; font-weight: 700; }
+.flood-name { max-width: 100%; overflow-wrap: anywhere; font: 800 64px/1.1 var(--sans); animation: picker-pop 480ms cubic-bezier(.2, 1.6, .4, 1) 200ms backwards; }
+.flood-list { display: grid; justify-items: center; gap: 4px; max-width: 100%; overflow-wrap: anywhere; font-size: 20px; }
+.flood-note { font-size: 12px; }
+.picker-confetti { position: absolute; inset: 0; pointer-events: none; }
+.picker-confetti i { position: absolute; top: -16px; width: 8px; height: 16px; filter: brightness(.7); animation: picker-fall 2400ms linear infinite; animation-delay: calc(var(--n) * -170ms); }
+
+@keyframes picker-bob { 50% { translate: 0 -8px; } }
+@keyframes picker-blink { 50% { opacity: .2; } }
+@keyframes picker-tick { to { rotate: 12deg; } }
+@keyframes picker-pop { from { opacity: 0; scale: .4; translate: 0 32px; } }
+@keyframes picker-fall { to { top: 100%; rotate: 540deg; } }
+
+@container (max-width: 799px) {
+  .picker .gen-box { padding-block: 8px; }
+  .picker, .picker .gen, .picker .gen-options { gap: 8px; }
 }
-@media (max-width: 640px) {
-  .picker-settings fieldset { grid-template-columns: minmax(0, 1fr); }
-  .picker-visual { min-height: 270px; padding: 18px 8px; }
-  .picker-wheel-box { width: min(100%, 230px); }
-  .runner-label { max-width: 60px; }
+/* Full screen: the stage on the left, entries and settings on the right. */
+@container (min-width: 800px) {
+  .picker-hero, .picker-hero:is(.cards, .race) { height: 100%; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; justify-items: center; row-gap: 16px; }
+  .picker-side { display: contents; }
+  .picker-modes { grid-row: 1; }
+  .picker-visual, :is(.cards, .race) .picker-visual { grid-row: 2; height: max(256px, min(448px, 100dvh - 432px)); }
+  .picker-result, :is(.cards, .race) .picker-result { grid-row: 3; height: 96px; }
+  .picker-wheel-box { --size: max(256px, min(448px, 100dvh - 432px)); }
+  .picker-table { --card: 160px; gap: 64px; }
+  .picker-race { height: 100%; }
+  .picker-lane { height: 32px; top: calc((100% - 32px) * var(--row)); }
+  .picker-animal { font-size: 32px; line-height: 30px; }
+  .runner-label { top: 6px; }
+  .picker .gen-options { grid-template-rows: minmax(0, 1fr) auto; align-content: stretch; }
+  .picker-entries { grid-template-rows: auto minmax(0, 1fr); }
+  .picker-chips { contain: size; height: auto; min-height: 256px; }
+  .picker-settings { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+}
+/* Phone. */
+@container (max-width: 420px) {
+  .picker-hero, .picker-hero:is(.cards, .race) { height: 244px; grid-template-columns: minmax(0, 1fr); row-gap: 8px; padding: 8px; }
+  .picker-side { display: contents; }
+  .picker-modes { grid-row: 1; justify-self: center; padding: 2px; }
+  .picker-modes button { min-height: 44px; }
+  .picker-visual, :is(.cards, .race) .picker-visual { grid-row: 2; height: 118px; }
+  .picker-result, :is(.cards, .race) .picker-result { grid-row: 3; justify-self: center; display: flex; justify-content: center; align-items: center; gap: 8px; height: 44px; }
+  .picker-mystery { display: none; }
+  .picker-wheel-box { --size: 118px; padding: 12px; }
+  .picker-hub { width: 32px; height: 32px; }
+  .picker-hub :deep(svg) { width: 16px; height: 16px; }
+  .picker-pointer { width: 24px; height: 28px; }
+  .picker-table { --card: 72px; gap: 16px; }
+  .picker-race { height: 112px; }
+  .picker-lane { height: 16px; top: calc((100% - 16px) * var(--row)); }
+  .picker-animal, .runner-label { line-height: 14px; }
+  .picker-chips { height: 48px; }
+  .picker-settings { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .picker-entries .gen-row { flex-wrap: wrap; }
+  .picker-tools > button, .picker-tools > select { min-height: 44px; padding: 0 8px; }
 }
 </style>
