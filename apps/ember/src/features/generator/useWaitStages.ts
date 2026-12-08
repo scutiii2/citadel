@@ -1,12 +1,13 @@
 import { computed, onScopeDispose, ref, watch } from "vue";
 
-export type Waiting = "reading" | "writing";
+export type Waiting = "reading" | "writing" | "improving";
 
 /** How long one line of the story stays before the next one. */
 const STAGE_SECONDS = 3;
 const STAGES: Record<Waiting, string[]> = {
   reading: ["Opening the file", "Finding your details", "Sorting work and education", "Picking out skills", "Still working, long resumes take a while"],
   writing: ["Laying out the page", "Setting the headings", "Writing the files", "Still working"],
+  improving: ["Reading your wording", "Rewriting bullet points", "Checking the facts", "Still working"],
 };
 
 /**

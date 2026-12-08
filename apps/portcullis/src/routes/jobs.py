@@ -45,6 +45,12 @@ async def resume_structure(request: Request, account: Account = Depends(require_
     return await pass_on(request, stronghold, account, "/jobs/resume/structure")
 
 
+@router.post("/resume/improve")
+async def resume_improve(request: Request, account: Account = Depends(require_chat),
+                         stronghold: StrongholdForwarder = Depends(get_stronghold)) -> Response:
+    return await pass_on(request, stronghold, account, "/jobs/resume/improve")
+
+
 @router.api_route("/searches", methods=["GET", "POST"])
 async def searches(request: Request, account: Account = Depends(require_chat),
                    stronghold: StrongholdForwarder = Depends(get_stronghold)) -> Response:

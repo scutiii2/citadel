@@ -510,5 +510,44 @@ describe("GeneratorView", () => {
       expect(mocks.runTool.mock.calls.map((call) => call[1].formats)).toEqual([["docx", "pdf"], ["docx"]]);
       expect(w.text()).toContain("DOCX ready to download.");
     });
+
+    it("asks to improve after import, shows the review, applies chosen changes", async () => {
+      mocks.apiRequest.mockResolvedValueOnce({ resume: { name: "Maria Santos", summary: "Software developer" }, truncated: false });
+      mocks.apiRequest.mockResolvedValueOnce({ changes: [] });
+      const w = await openResume();
+      await attach(w, "cv.txt");
+      await vi.waitFor(() => expect(w.find('input[autocomplete="name"]').exists()).toBe(true));
+      expect(w.text()).toContain("Improve your resume?");
+
+      // Click the confirm button in the modal
+      await w.get('dialog[open] button.confirm').trigger("click");
+      await flushPromises();
+
+      expect(mocks.apiRequest).toHaveBeenCalledWith("POST", "/api/jobs/resume/improve", expect.objectContaining({ resume: expect.any(Object) }));
+      expect(w.text()).toContain("Nothing to improve found.");
+    });
+
+    it("applies a reviewed change, undoes it, and shows why an improve failed", async () => {
+      const w = await openResume();
+      await enterDetails(w);
+      await w.get(".resume-form textarea:last-of-type").setValue("Developer");
+      await layer(w, "Contact");
+      const summary = () => w.findAll(".resume-form textarea").at(-1)!.element as HTMLTextAreaElement;
+      await w.findAll(".resume-form textarea").at(-1)!.setValue("I am a developer");
+
+      mocks.apiRequest.mockResolvedValueOnce({ changes: [{ path: "summary", before: "I am a developer", after: "Developer." }] });
+      await button(w, "Improve with AI").trigger("click");
+      await flushPromises();
+      expect(w.text()).toContain("1 of 1 on");
+      await button(w, "Apply 1 change").trigger("click");
+      expect(summary().value).toBe("Developer.");
+      await button(w, "Undo improvements").trigger("click");
+      expect(summary().value).toBe("I am a developer");
+
+      mocks.apiRequest.mockRejectedValueOnce(new Error("The resume improver is not running."));
+      await button(w, "Improve with AI").trigger("click");
+      await flushPromises();
+      expect(w.text()).toContain("The resume improver is not running.");
+    });
   });
 });

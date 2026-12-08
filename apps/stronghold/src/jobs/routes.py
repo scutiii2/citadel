@@ -9,11 +9,12 @@ import binascii
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response, status
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, ValidationError
 
 from src.agents.gateway import Caller
 from src.attachments.extraction import ExtractionError, extract_text_async
 from src.jobs import ats, vocabulary
+from src.jobs.resume_schema import ResumeData
 from src.jobs.rules import Employment, JobsError, State
 from src.requester import Requester, current_requester
 
@@ -71,6 +72,10 @@ class ResumeStructureIn(Body):
     text: str | None = Field(default=None, max_length=30000)
     filename: str | None = Field(default=None, min_length=1, max_length=255)  # a PDF/DOCX/text file as base64 `data`
     data: str | None = Field(default=None, min_length=1, max_length=RESUME_MAX_BYTES * 4 // 3 + 8)
+
+
+class ResumeImproveIn(Body):
+    resume: dict = Field(...)  # ResumeData shape
 
 
 def _state(request: Request) -> Any:
@@ -158,6 +163,19 @@ async def structure_resume(body: ResumeStructureIn, request: Request,
     caller = Caller(who.username, who.email, who.uid)
     structured, truncated = await state.jobs_resume_writer.structure(caller, text)
     return {"resume": structured, "truncated": truncated}
+
+
+@router.post("/resume/improve")
+async def improve_resume(body: ResumeImproveIn, request: Request,
+                         who: Requester = Depends(current_requester)) -> dict:
+    """Improve resume wording via the resume-improver agent."""
+    try:
+        resume = ResumeData.model_validate(body.resume).model_dump(exclude_none=True)
+    except ValidationError as error:
+        raise JobsError(422, "The resume data is not valid.") from error
+    caller = Caller(who.username, who.email, who.uid)
+    changes = await request.app.state.jobs_resume_improver.improve(caller, resume)
+    return {"changes": changes}
 
 
 @router.get("/searches")

@@ -59,6 +59,13 @@ down attached audio for the other agents (see "Attached audio" in the Legion REA
 `context-summarizer.json` is a tool-free, non-delegable light-tier helper for
 Router context briefs and Ember's manual/automatic conversation compaction.
 It is called directly through `interpret`; it does not choose agents or tiers.
+
+`resume-writer.json` is a tool-free, non-delegable specialist on port 29631
+that structures raw resume text into structured data.
+
+`resume-improver.json` is a tool-free, non-delegable specialist on port 29632
+that improves the wording of resume fields.
+
 `.data/agent_definitions.json` is its generated summary of all configured
 agents; `.data/agent_registry.json` records registered running instances.
 Both remain ignored runtime state, along with usage logs. Temporary admin
