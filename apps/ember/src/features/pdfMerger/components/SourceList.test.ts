@@ -40,21 +40,21 @@ describe('SourceList', () => {
     expect(ids(files)).toEqual(['f_a', 'f_b'])
   })
 
-  it('starts drags only from the handle, with drag data set', async () => {
-    const { wrapper } = setup()
-    const li = wrapper.get('li')
-    const dataTransfer = { setData: vi.fn(), effectAllowed: '' }
-
-    expect(li.attributes('draggable')).toBeUndefined()
-    await wrapper.get('.handle').trigger('dragstart', { dataTransfer })
-
-    expect(dataTransfer.setData).toHaveBeenCalledWith('text/plain', '0')
-    expect(dataTransfer.effectAllowed).toBe('move')
+  it('filters pages, showing the range error only after the field is left', async () => {
+    const { files, wrapper } = setup()
+    const input = wrapper.get('input[aria-label="Pages to keep from a.pdf"]')
+    await input.trigger('focus')
+    await input.setValue('1-')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    await input.trigger('blur')
+    expect(input.attributes('aria-describedby')).toBe(wrapper.get('[role="alert"]').attributes('id'))
+    await input.setValue('2')
+    expect(files.sources[0]!.pages).toEqual([1])
   })
   it('requires confirmation before deleting a source', async () => {
     vi.mocked(api.deleteFile).mockResolvedValue(undefined)
     const {files, wrapper} = setup()
-    await wrapper.get('button[aria-label="Remove file"]').trigger('click')
+    await wrapper.get('button[aria-label="Remove a.pdf"]').trigger('click')
     expect(api.deleteFile).not.toHaveBeenCalled()
     await wrapper.get('.confirm-test').trigger('click')
     await flushPromises()

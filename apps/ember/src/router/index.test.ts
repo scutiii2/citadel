@@ -172,7 +172,12 @@ describe("native capability pages", () => {
       { name: "media", label: "Media downloader", enabled: true, tools: [], resources: [] },
     ]);
   });
-  it.each([["pdf_merger", "pdf-merger"], ["media_downloader", "media-downloader"]])("opens %s as a dedicated route", async (path, name) => {
+  it("opens the old PDF merger address in the Generator", async () => {
+    me.mockResolvedValue(ACCOUNT_WITH_TOOLS);
+    await router.push("/capabilities/pdf_merger");
+    expect(router.currentRoute.value.fullPath).toBe("/generator?tool=pdf-merger");
+  });
+  it.each([["media_downloader", "media-downloader"]])("opens %s as a dedicated route", async (path, name) => {
     me.mockResolvedValue(ACCOUNT_WITH_TOOLS);
     await router.push(`/capabilities/${path}`);
     expect(router.currentRoute.value.name).toBe(name);
@@ -193,7 +198,7 @@ describe("native capability pages", () => {
   it("allows execution without requiring the separate discovery permission", async () => {
     me.mockResolvedValue(ACCOUNT);
     await router.push("/capabilities/pdf_merger");
-    expect(router.currentRoute.value.name).toBe("pdf-merger");
+    expect(router.currentRoute.value.name).toBe("generator");
     expect(commandsClient.capabilities).not.toHaveBeenCalled();
   });
   it("ignores capability answers received after the account changes", async () => {

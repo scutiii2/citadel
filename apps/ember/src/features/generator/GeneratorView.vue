@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, reactive, ref, useId, useTemplateRef } from "vue";
-import { onBeforeRouteLeave } from "vue-router";
+import { computed, nextTick, onBeforeUnmount, reactive, ref, useId, useTemplateRef, watch } from "vue";
+import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 import { ConfirmModal, copyText, CopyButton, PageLayout, PanelHelp, RecordDrawer, SelectableCard, ToggleSwitch } from "@citadel/ui";
 import "@citadel/ui/infoPage.css";
 import { McpServerClient } from "../../api/tools/McpServerClient";
@@ -11,6 +11,7 @@ import { readStored, writeStored } from "../../utils/browser/storage";
 import { errorMessage } from "../../utils/errors";
 import { matchesWords } from "../../utils/search";
 import AtsResumeDrawer from "./AtsResumeDrawer.vue";
+import PdfMergerDrawer from "../pdfMerger/PdfMergerDrawer.vue";
 import ColorFlood from "./ColorFlood.vue";
 import PickerDrawer from "./PickerDrawer.vue";
 import SecretOptions from "./SecretOptions.vue";
@@ -35,10 +36,12 @@ const groups = [
   ] },
   { id: "documents", title: "Documents", tools: [
     { id: "ats-resume", label: "ATS resume", description: "A DOCX or PDF that applicant tracking systems read.", icon: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" },
+    { id: "pdf-merger", label: "PDF merger", description: "Combine PDFs and images into one file.", icon: "m8 6 4-4 4 4M12 2v10.3a4 4 0 0 1-1.172 2.872L4 22m16 0-5-5" },
   ] },
 ] as const;
 type Tool = (typeof groups)[number]["tools"][number];
-type Tab = Exclude<Tool["id"], "picker">;
+/** Tools that run one generator call in the shared drawer or the ATS drawer. */
+type Tab = Exclude<Tool["id"], "picker" | "pdf-merger">;
 type Category = (typeof groups)[number]["id"];
 
 const TOOLS: Record<Tab, { tool: string; field: string }> = {
@@ -68,7 +71,10 @@ const shownGroups = computed(() => groups.filter(group => !hasFilters.value || s
 })).filter(group => group.tools.length));
 const selected = ref<Tool>();
 let pickerOpener: HTMLElement | undefined;
-const tab = computed(() => selected.value?.id === "picker" ? undefined : selected.value?.id);
+const tab = computed(() => {
+  const id = selected.value?.id;
+  return id === "picker" || id === "pdf-merger" ? undefined : id;
+});
 const summary = computed(() => ({
   password: `${options.password.length} characters`,
   passphrase: `${options.passphrase.words} words`,
@@ -78,6 +84,7 @@ const summary = computed(() => ({
   color: "Hex color",
   picker: "One or more rounds",
   "ats-resume": "DOCX or PDF",
+  "pdf-merger": "PDFs and images",
 }) as Record<Tool["id"], string>);
 const result = ref<SecretResult>();
 const busy = ref(false);
@@ -122,10 +129,11 @@ function clearSearch(): void {
 }
 
 function openTool(tool: Tool, event: MouseEvent): void {
-  if (tool.id === "picker" && event.currentTarget instanceof HTMLElement) pickerOpener = event.currentTarget;
+  if ((tool.id === "picker" || tool.id === "pdf-merger") && event.currentTarget instanceof HTMLElement) pickerOpener = event.currentTarget;
   selected.value = tool;
 }
 
+/** The picker and the PDF merger close at once, then focus returns to their card. */
 async function closePicker(): Promise<void> {
   const opener = pickerOpener;
   pickerOpener = undefined;
@@ -133,6 +141,15 @@ async function closePicker(): Promise<void> {
   await nextTick();
   if (opener?.isConnected) opener.focus({ preventScroll: true });
 }
+
+// Old PDF merger links arrive as ?tool=pdf-merger.
+const route = useRoute();
+const router = useRouter();
+watch(() => route.query.tool, (id) => {
+  if (id !== "pdf-merger") return;
+  selected.value = groups.flatMap((group): readonly Tool[] => group.tools).find((tool) => tool.id === id);
+  void router.replace({ query: {} });
+}, { immediate: true });
 
 function toggleCategory(category: Category): void {
   const selected = selectedCategories.value;
@@ -437,8 +454,9 @@ onBeforeUnmount(() => {
     </div>
 
     <PickerDrawer v-if="selected?.id === 'picker'" :skip="skipAnimation" @skip="setSkipAnimation" @close="closePicker" />
+    <PdfMergerDrawer v-if="selected?.id === 'pdf-merger'" @close="closePicker" />
     <AtsResumeDrawer v-if="selected?.id === 'ats-resume'" @close="requestClose" :skip="skipAnimation" @skip="setSkipAnimation" />
-    <RecordDrawer v-else-if="!!selected && selected.id !== 'picker'" card :open="true" :title="selected?.label ?? 'Generator'" :note="blocked" @close="requestClose">
+    <RecordDrawer v-else-if="!!tab" card :open="true" :title="selected?.label ?? 'Generator'" :note="blocked" @close="requestClose">
       <div v-if="secretTool" class="gen-wrap">
         <div class="gen">
           <SecretValue

@@ -38,7 +38,7 @@ describe('plan store', () => {
     await nextTick()
     expect(keys(plan.pages)).toEqual(['f_b:0', 'f_a:0'])
 
-    plan.resetOrder()
+    plan.regenerate()
     expect(plan.manualOrder).toBe(false)
     expect(keys(plan.pages)).toEqual(['f_b:0', 'f_a:0'])
   })
@@ -146,4 +146,28 @@ describe('plan store', () => {
     expect(plan.pages).toEqual([])
   })
 
+})
+
+describe('locked pages', () => {
+  it('keep their position when the order is regenerated, and do not follow source moves', async () => {
+    setActivePinia(createPinia())
+    const files = useFilesStore()
+    const plan = usePlanStore()
+    files.add({ file_id: 'a', name: 'a.pdf', kind: 'pdf', pages: 2, size: 1, expires_at: 0 })
+    files.add({ file_id: 'b', name: 'b.pdf', kind: 'pdf', pages: 2, size: 1, expires_at: 0 })
+    await nextTick()
+    const keys = () => plan.pages.map((page) => page.key)
+    expect(plan.canRegenerate).toBe(false)
+    plan.toggleLock('a:1')
+    files.moveSource(1, 0)
+    await nextTick()
+    expect(keys()).toEqual(['a:0', 'a:1', 'b:0', 'b:1'])
+    plan.regenerate()
+    expect(keys()).toEqual(['b:0', 'a:1', 'b:1', 'a:0'])
+    expect(plan.canRegenerate).toBe(false)
+    plan.toggleLock('a:1')
+    plan.regenerate()
+    expect(keys()).toEqual(['b:0', 'b:1', 'a:0', 'a:1'])
+    expect(plan.manualOrder).toBe(false)
+  })
 })

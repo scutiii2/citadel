@@ -98,8 +98,8 @@ const available = (i: Item): boolean => i.enabled && i.online === true && !(i.ke
 const scope = (i: Item): string => i.kind === "private" ? "Private extension" : i.kind === "other" ? "Tools" : "Capability";
 function icon(i: Item): { box: string; paths: string[] } {
   const page = i.kind === "builtin" ? dedicatedCapabilityPage(i.id) : undefined;
-  const native = page && NAV_PAGES.find(p => p.to === page.to);
-  return native ? { box: "0 0 24 24", paths: native.icon } : { box: "0 0 16 16", paths: [CAPABILITY_ICONS[i.kind === "builtin" ? "builtin" : i.kind === "other" ? "other" : "extension"]] };
+  const paths = page && (page.icon ?? NAV_PAGES.find(p => p.to === page.to)?.icon);
+  return paths ? { box: "0 0 24 24", paths } : { box: "0 0 16 16", paths: [CAPABILITY_ICONS[i.kind === "builtin" ? "builtin" : i.kind === "other" ? "other" : "extension"]] };
 }
 async function pickTab(next: Tab, focus = false): Promise<void> {
   if (catalog.value) scrolls[tab.value] = catalog.value.scrollTop;

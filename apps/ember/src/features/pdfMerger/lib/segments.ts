@@ -117,3 +117,14 @@ export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
   if (moved !== undefined) copy.splice(to, 0, moved)
   return copy
 }
+
+/** `fresh` order, except locked pages stay at the position they have in `current`. O(n) plus one insert per lock. */
+export function arrange(current: readonly PageItem[], fresh: readonly PageItem[], locked: ReadonlySet<string>): PageItem[] {
+  const byKey = new Map(fresh.map((item) => [item.key, item]))
+  const held = current.flatMap((item, index) => (locked.has(item.key) && byKey.has(item.key) ? [{ key: item.key, index }] : []))
+  const heldKeys = new Set(held.map((entry) => entry.key))
+  const result = fresh.filter((item) => !heldKeys.has(item.key))
+  // Ascending inserts, so each locked page ends exactly where it was.
+  for (const { key, index } of held) result.splice(Math.min(index, result.length), 0, byKey.get(key)!)
+  return result
+}
