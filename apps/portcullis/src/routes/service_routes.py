@@ -27,6 +27,7 @@ router = APIRouter(prefix="/api/svc", tags=["service-routes"])
 require_manage = require_permission(SETTINGS_MANAGE)
 
 _SLUG = re.compile(r"^[a-z0-9-]{1,32}$")
+_HASHED = re.compile(r"(^|/)assets/[^/]+-[A-Za-z0-9_-]{8}\.(js|mjs|css|woff2?|png|svg)$")
 _REQUEST_HEADERS = ("content-type", "accept", "accept-language", "range", "if-none-match", "last-event-id")
 _RESPONSE_HEADERS = ("content-type", "cache-control", "etag", "content-disposition", "content-range", "accept-ranges")
 
@@ -150,6 +151,9 @@ async def relay(request: Request, slug: str, path: str = "", session=Depends(_se
     except httpx.HTTPError as error:
         raise HTTPException(502, f"{route.name} did not answer ({type(error).__name__}).") from error
     out = {n: upstream.headers[n] for n in _RESPONSE_HEADERS if n in upstream.headers}
+    # A file with a content hash in its name never changes: let the browser keep it instead of asking through the relay.
+    if upstream.status_code == 200 and "cache-control" not in out and _HASHED.search(path):
+        out["cache-control"] = "private, max-age=31536000, immutable"
     if route.rewrite_paths and out.get("content-type", "").startswith("text/html"):
         try:
             page = (await upstream.aread()).decode(upstream.encoding or "utf-8", errors="replace")

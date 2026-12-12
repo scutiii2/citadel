@@ -28,6 +28,9 @@ const contentSecurityPolicy = [
 
 // https://vite.dev/config/
 export default defineConfig({
+  // Lazy chunks and CSS url()s resolve against the file that asks, so the app also works under /s/<name>/.
+  // index.html keeps "/assets/..." (deep links need it); the route's "Fix page paths" rewrites those.
+  experimental: { renderBuiltUrl: (_file, { hostType }) => (hostType === 'html' ? undefined : { relative: true }) },
   plugins: [vue(), VitePWA({
     registerType: 'prompt',
     injectRegister: null,
