@@ -1,3 +1,4 @@
+import { routeBase } from "@citadel/ui";
 import { createRouter, createWebHistory } from "vue-router";
 import { useAuthStore } from "../stores/auth";
 import { resolveGuard } from "./guard";
@@ -12,7 +13,7 @@ declare module "vue-router" {
 }
 
 export const router = createRouter({
-  history: createWebHistory(),
+  history: createWebHistory(routeBase()),
   routes: [
     { path: "/services", name: "services", component: () => import("../views/ServicesView.vue"), meta: { permission: "settings.manage" } },
     { path: "/", redirect: "/overview" },

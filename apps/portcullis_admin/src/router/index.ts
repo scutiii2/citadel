@@ -1,3 +1,4 @@
+import { routeBase } from "@citadel/ui";
 import { createRouter, createWebHistory, type RouteLocationRaw } from "vue-router";
 import { useAuthStore } from "../stores/auth";
 import { useConfigIssuesStore } from "../stores/configIssues";
@@ -17,7 +18,7 @@ function allowed(needed: string | string[], has: (p: string) => boolean): boolea
 }
 
 export const router = createRouter({
-  history: createWebHistory(),
+  history: createWebHistory(routeBase()),
   routes: [
     { path: "/", redirect: "/overview" },
     { path: "/overview", name: "overview", component: () => import("../views/OverviewView.vue"), meta: { permission: ADMIN_PERMISSIONS } },

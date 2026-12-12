@@ -70,3 +70,11 @@ def test_fix_page_paths_rewrites_root_links_only_when_asked(client):
     behind = admin.get("/api/svc/oc/", headers={"x-svc-prefix": "/s/"}).text
     assert behind == page.replace('"/assets', '"/s/oc/assets')
     assert admin.get("/api/svc/oc/").text == page.replace('"/assets', '"/api/svc/oc/assets').replace('"/s/oc/done', '"/api/svc/oc/s/oc/done')
+
+
+def test_hashed_assets_are_cached_and_other_files_are_not(client):
+    admin = as_admin(client)
+    _upstream(client)
+    admin.post("/api/admin/service-routes", json={"slug": "oc", "name": "OC", "target": "http://host:1"})
+    assert "immutable" in admin.get("/api/svc/oc/assets/index-Cnl28a0M.js").headers["cache-control"]
+    assert "cache-control" not in admin.get("/api/svc/oc/assets/logo.png").headers
