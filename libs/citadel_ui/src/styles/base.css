@@ -167,6 +167,12 @@ table.admin-records thead th { overflow-wrap: normal; white-space: nowrap; }
 .admin-records tbody tr:has(.admin-row-button):is(:hover, :focus-within) { background: var(--surface); }
 .admin-row-button { padding: 0; border: 0; font: inherit; font-weight: 650; color: var(--text); background: transparent; cursor: pointer; text-align: start; }
 .admin-row-button::after { content: ""; position: absolute; inset: 0; }
+/* No press scale on the row button: a transform would keep its ::after inside the name, so a press elsewhere in the
+   row would never become a click. The row shows the press instead. */
+button.admin-row-button:not(:disabled):active { transform: none; }
+.admin-records tbody tr:has(.admin-row-button:active) { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+/* Other controls in a row stay clickable above the stretched button. */
+.admin-records td :is(a, button, input, select, label) { position: relative; z-index: 1; }
 .admin-row-button:focus-visible { outline: none; }
 .admin-row-button:focus-visible::after { box-shadow: inset 0 0 0 2px var(--accent); }
 .admin-record-name { display: flex; align-items: center; gap: 10px; }
