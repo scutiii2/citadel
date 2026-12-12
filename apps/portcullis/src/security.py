@@ -143,8 +143,11 @@ class SecurityMiddleware:
             await self.app(scope, receive, send)
             return
 
+        # A relayed web UI needs its own headers, not the API's CSP and frame ban.
+        relayed = scope.get("path", "").startswith("/api/svc/")
+
         async def send_with_headers(message: Message) -> None:
-            if message["type"] == "http.response.start" and self._headers:
+            if message["type"] == "http.response.start" and self._headers and not relayed:
                 names = {name.lower() for name, _ in message.get("headers", [])}
                 extra = [(n, v) for n, v in self._headers if n not in names]
                 message = {**message, "headers": [*message.get("headers", []), *extra]}

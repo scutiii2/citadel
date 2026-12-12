@@ -12,6 +12,7 @@ from src.models.login_attempt import LoginAttempt
 from src.models.otp import EmailVerificationCode, InviteCode
 from src.models.outside_client import OutsideClient, OutsideClientEvent
 from src.models.role import Permission, Role
+from src.models.service_route import ServiceRoute
 from src.models.shared_chat import SharedChat
 from src.models.shared_folder import SharedFolder, SharedFolderFile
 from src.models.traffic_bucket import TrafficBucket
@@ -34,6 +35,7 @@ __all__ = [
     "OutsideClientEvent",
     "Permission",
     "Role",
+    "ServiceRoute",
     "SharedChat",
     "SharedFolder",
     "SharedFolderFile",

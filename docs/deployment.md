@@ -197,6 +197,12 @@ under compose.
 Give the box a fixed IP (a DHCP reservation in the router) so the links keep working. If your version has no external
 link option, use a browser bookmark.
 
+### Service routes: other web UIs under Ember's address
+
+In Portcullis Admin, **Service routes** registers a service's internal address (for example `http://host.docker.internal:29655`) and a path name. It then opens at `https://<box>.<tailnet>.ts.net/s/<path name>/` after the Ember login, limited to the permission you pick. Ember's nginx maps `/s/` to Portcullis's `/api/svc/`. Rebuild `portcullis`, `portcullis_admin` and `ember` to get it.
+
+Only UIs that work under a path prefix load this way (not ones that link to `/assets/...` from the root), and WebSockets are not relayed. The page runs on Ember's origin, so register only services you trust. Others need their own Funnel port.
+
 ### Public access with Tailscale Funnel
 
 Funnel publishes a web app on `https://<box>.<tailnet>.ts.net/` without a Tailscale client on the viewing device. Only Ember (port 26502) is meant to be published; keep the admin apps (26500, 26501, 26503 to 26505) on the LAN. Public signup must stay off, because anyone with
