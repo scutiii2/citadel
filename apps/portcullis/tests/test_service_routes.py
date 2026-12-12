@@ -44,3 +44,15 @@ def test_relay_forwards_path_and_drops_cookies_and_gates_by_permission(client):
     assert admin.get("/api/svc/oc/").status_code == 200
     admin.patch(f"/api/admin/service-routes/{made['id']}", json={"permission": "nope.nope"})
     assert admin.get("/api/svc/missing/").status_code == 404
+
+
+def test_a_service_that_does_not_answer_is_a_502_not_a_crash(client):
+    admin = as_admin(client)
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no route", request=request)
+
+    client.app.state.svc_client = httpx.AsyncClient(transport=httpx.MockTransport(refuse))
+    admin.post("/api/admin/service-routes", json={"slug": "oc", "name": "OC", "target": "http://host:1"})
+    reply = admin.get("/api/svc/oc/")
+    assert reply.status_code == 502 and "OC did not answer" in reply.json()["detail"]

@@ -159,6 +159,8 @@ services:
       CITADEL_ROOT_ENV: /citadel.env
       CITADEL_TRUST_DIR: /trust
       CITADEL_IDENTITY_DIR: /identity
+    # Service routes reach web UIs published on the host.
+    extra_hosts: ["host.docker.internal:host-gateway"]
     volumes:
       - ./docker/configs/portcullis/app.json:/app/configs/config_app.json:ro
       # portcullis reads and writes its secrets (EMBER_SECRETS_KEY) in its own .env file.

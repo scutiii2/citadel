@@ -140,10 +140,13 @@ async def relay(request: Request, slug: str, path: str = "", session=Depends(_se
     client: httpx.AsyncClient = request.app.state.svc_client
     headers = {n: request.headers[n] for n in _REQUEST_HEADERS if n in request.headers}
     url = f"{route.target.rstrip('/')}/{path}"
-    upstream = await client.send(
-        client.build_request(request.method, url, params=request.query_params, headers=headers,
-                             content=request.stream() if request.method in ("POST", "PUT", "PATCH") else None),
-        stream=True)
+    try:
+        upstream = await client.send(
+            client.build_request(request.method, url, params=request.query_params, headers=headers,
+                                 content=request.stream() if request.method in ("POST", "PUT", "PATCH") else None),
+            stream=True)
+    except httpx.HTTPError as error:
+        raise HTTPException(502, f"{route.name} did not answer ({type(error).__name__}).") from error
     out = {n: upstream.headers[n] for n in _RESPONSE_HEADERS if n in upstream.headers}
 
     async def body():
