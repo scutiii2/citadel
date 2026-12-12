@@ -38,6 +38,7 @@ class RouteIn(BaseModel):
     target: str
     permission: str = ""
     enabled: bool = True
+    rewrite_paths: bool = False
 
 
 class RoutePatch(BaseModel):
@@ -47,6 +48,7 @@ class RoutePatch(BaseModel):
     target: str | None = None
     permission: str | None = None
     enabled: bool | None = None
+    rewrite_paths: bool | None = None
 
 
 def _check(fields: dict[str, Any]) -> None:
@@ -64,7 +66,7 @@ def _check(fields: dict[str, Any]) -> None:
 
 def _view(r: ServiceRoute) -> dict[str, Any]:
     return {"id": r.id, "slug": r.slug, "name": r.name, "target": r.target, "permission": r.permission,
-            "enabled": r.enabled, "created_at": r.created_at, "url": f"/api/svc/{r.slug}/"}
+            "enabled": r.enabled, "rewrite_paths": r.rewrite_paths, "created_at": r.created_at, "url": f"/api/svc/{r.slug}/"}
 
 
 async def _session(request: Request):
@@ -148,6 +150,16 @@ async def relay(request: Request, slug: str, path: str = "", session=Depends(_se
     except httpx.HTTPError as error:
         raise HTTPException(502, f"{route.name} did not answer ({type(error).__name__}).") from error
     out = {n: upstream.headers[n] for n in _RESPONSE_HEADERS if n in upstream.headers}
+    if route.rewrite_paths and out.get("content-type", "").startswith("text/html"):
+        try:
+            page = (await upstream.aread()).decode(upstream.encoding or "utf-8", errors="replace")
+        finally:
+            await upstream.aclose()
+        # shortcut: only src/href/action/poster in the HTML; paths built in scripts or CSS stay as they are.
+        # nginx names its /s/ mapping in X-Svc-Prefix; anything else gets the /api/svc/ path.
+        prefix = ("/s/" if request.headers.get("x-svc-prefix") == "/s/" else "/api/svc/") + route.slug
+        pattern = re.compile(rf"""(\b(?:src|href|action|poster)\s*=\s*["'])/(?!/|{re.escape(prefix.lstrip("/"))}/)""", re.I)
+        return Response(pattern.sub(lambda m: f"{m.group(1)}{prefix}/", page), status_code=upstream.status_code, headers=out)
 
     async def body():
         try:

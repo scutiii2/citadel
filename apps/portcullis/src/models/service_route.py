@@ -20,4 +20,6 @@ class ServiceRoute(Base):
     target: Mapped[str] = mapped_column(String(200))
     permission: Mapped[str] = mapped_column(String(60), default="")
     enabled: Mapped[bool] = mapped_column(default=True)
+    # Point the page's root-relative src/href/action/poster at this route's prefix (see routes/service_routes.py).
+    rewrite_paths: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
