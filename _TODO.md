@@ -28,7 +28,7 @@ Deferred items — not scheduled, revisit when the trigger condition below is me
 
 **Number**: random number from a minimum to a maximum.
 
-**Color**: random colors.
+**Color**: show the full color spectrum on a wheel. Animate the picker as it moves randomly across the wheel, then settles on the generated color.
 
 **Palette**: color palettes from a catalog taken from popular color palette websites (check each source's terms before copying).
 
@@ -254,3 +254,15 @@ Optional follow-up features, not implemented:
 - Measure token use and rounds before and after on a few real turns.
 
 **Revisit when**: user wants it built. Design and spec first.
+
+## OmniRoute and FreeLLMAPI search in Armory (added 2026-12-13)
+
+**Context**: Both gateways offer `POST /v1/search`. Armory's `tool_web_search` (`apps/armory/src/capabilities/web_research`) tries only Tavily, then hosted Firecrawl. ClaudeBridge 0.4.0 has this search: see its `src/mcp_servers/search_backends.py`.
+
+**To build**:
+- A search-only engine per gateway (`engines/gateway.py`) in the existing fallback chain; read, map and crawl stay as they are.
+- Settings: an address and API key for each gateway on Armory Admin's Settings page; a blank one is skipped. They are separate from the gateway keys Legion holds for models.
+- Proposed order, not yet agreed: OmniRoute, FreeLLMAPI, Tavily, Firecrawl (gateways first saves paid credits).
+- Request fields differ: OmniRoute selects news with `search_type`, FreeLLMAPI with `topic`; result text is `snippet` from OmniRoute, `content` from FreeLLMAPI.
+
+**Revisit when**: user wants it built.
