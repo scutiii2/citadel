@@ -25,7 +25,7 @@ class JsonOnlyMiddleware:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and scope["method"] in _CHECKED_METHODS:
+        if scope["type"] == "http" and scope["method"] in _CHECKED_METHODS and not scope["path"].startswith("/api/svc/"):
             content_type = dict(scope["headers"]).get(b"content-type", b"").decode("latin-1")
             if content_type.split(";")[0].strip().lower() != "application/json":
                 await _reject(send)

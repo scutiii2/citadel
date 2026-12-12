@@ -59,6 +59,7 @@ from src.routes import (
     stronghold_usage_settings,
     stronghold_watch_settings,
     settings as settings_routes,
+    service_routes,
     shared_folders,
     shares,
     skills,
@@ -174,6 +175,8 @@ def create_app(
         app.state.database = database
         app.state.email_sender = email_sender or McpEmailSender(lambda: catalog.mcp_url(), service_auth.keyring, recorder)
         app.state.upstream = upstream
+        # Plain client for service routes: the target comes from the table, never from the catalog.
+        app.state.svc_client = httpx.AsyncClient(timeout=httpx.Timeout(600, connect=10), follow_redirects=False)
         app.state.keyring = service_auth.keyring
         app.state.settings_db = settings.database_path.parent / "settings.db"
         app.state.secret_box = secret_box
@@ -222,6 +225,7 @@ def create_app(
             # Saves the counters (turns just ended may have added some).
             await recorder.stop()
             await upstream.aclose()
+            await app.state.svc_client.aclose()
             await gateway_client.aclose()
             await database.dispose()
 
@@ -259,6 +263,8 @@ def create_app(
     app.include_router(agent_admin.prompts_router)
     app.include_router(admin_tuning.router)
     app.include_router(admin_treasury.router)
+    app.include_router(service_routes.admin_router)
+    app.include_router(service_routes.router)
     app.include_router(chats.router)
     app.include_router(stack.router)
     app.include_router(brain_files.router)
