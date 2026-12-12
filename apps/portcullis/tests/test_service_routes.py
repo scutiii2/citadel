@@ -56,3 +56,17 @@ def test_a_service_that_does_not_answer_is_a_502_not_a_crash(client):
     admin.post("/api/admin/service-routes", json={"slug": "oc", "name": "OC", "target": "http://host:1"})
     reply = admin.get("/api/svc/oc/")
     assert reply.status_code == 502 and "OC did not answer" in reply.json()["detail"]
+
+
+def test_fix_page_paths_rewrites_root_links_only_when_asked(client):
+    admin = as_admin(client)
+    page = '<script src="/assets/a.js"></script><a href="//cdn/x">c</a><img src="img/b.png"><a href="/s/oc/done">d</a>'
+    client.app.state.svc_client = httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda r: httpx.Response(200, text=page, headers={"content-type": "text/html; charset=utf-8"})))
+    made = admin.post("/api/admin/service-routes", json={"slug": "oc", "name": "OC", "target": "http://host:1"}).json()
+    assert admin.get("/api/svc/oc/").text == page
+    admin.patch(f"/api/admin/service-routes/{made['id']}", json={"rewrite_paths": True})
+    # Behind nginx: the prefix is /s/oc, protocol-relative, relative and already-prefixed links stay as they are.
+    behind = admin.get("/api/svc/oc/", headers={"x-svc-prefix": "/s/"}).text
+    assert behind == page.replace('"/assets', '"/s/oc/assets')
+    assert admin.get("/api/svc/oc/").text == page.replace('"/assets', '"/api/svc/oc/assets').replace('"/s/oc/done', '"/api/svc/oc/s/oc/done')

@@ -12,7 +12,7 @@ const loading = ref(true);
 const listError = ref("");
 const open = ref(false);
 const editingId = ref<number | null>(null);
-const draft = ref<ServiceRouteFields>({ slug: "", name: "", target: "", permission: "", enabled: true });
+const draft = ref<ServiceRouteFields>({ slug: "", name: "", target: "", permission: "", enabled: true, rewrite_paths: false });
 const saving = ref(false);
 const saveError = ref("");
 const pendingDelete = ref<ServiceRoute | null>(null);
@@ -37,8 +37,8 @@ async function load(): Promise<void> {
 function openDrawer(route?: ServiceRoute): void {
   editingId.value = route?.id ?? null;
   draft.value = route
-    ? { slug: route.slug, name: route.name, target: route.target, permission: route.permission, enabled: route.enabled }
-    : { slug: "", name: "", target: "http://host.docker.internal:", permission: "", enabled: true };
+    ? { slug: route.slug, name: route.name, target: route.target, permission: route.permission, enabled: route.enabled, rewrite_paths: route.rewrite_paths }
+    : { slug: "", name: "", target: "http://host.docker.internal:", permission: "", enabled: true, rewrite_paths: false };
   saveError.value = "";
   open.value = true;
 }
@@ -128,6 +128,8 @@ onMounted(load);
           <option v-for="p in permissions" :key="p" :value="p">{{ p }}</option>
         </select>
         <ToggleSwitch :checked="draft.enabled" :disabled="saving" @change="draft.enabled = ($event.target as HTMLInputElement).checked">Enabled</ToggleSwitch>
+        <ToggleSwitch :checked="draft.rewrite_paths" :disabled="saving" @change="draft.rewrite_paths = ($event.target as HTMLInputElement).checked">Fix page paths</ToggleSwitch>
+        <p class="muted">For pages that load scripts and styles from the site root (<code>/assets/...</code>). Rewrites those links in the page's HTML to this route. Links built by scripts, such as API calls, are not changed, so such a page may still not work.</p>
         <ActionMessage v-if="saveError" kind="error" :text="saveError" />
       </form>
       <template #footer>

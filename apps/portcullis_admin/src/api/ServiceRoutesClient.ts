@@ -8,11 +8,13 @@ export interface ServiceRoute {
   /** A permission name; "" lets any verified account open it. */
   permission: string;
   enabled: boolean;
+  /** Rewrite root-relative src/href/action/poster in HTML pages to this route's path. */
+  rewrite_paths: boolean;
   /** Where accounts open it, relative to the site. */
   url: string;
 }
 
-export type ServiceRouteFields = Pick<ServiceRoute, "slug" | "name" | "target" | "permission" | "enabled">;
+export type ServiceRouteFields = Pick<ServiceRoute, "slug" | "name" | "target" | "permission" | "enabled" | "rewrite_paths">;
 
 /** portcullis's /api/admin/service-routes: web UIs of other services opened through `/api/svc/<slug>/`. */
 export const serviceRoutesClient = {
