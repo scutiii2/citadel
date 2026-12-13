@@ -70,8 +70,9 @@ class Settings:
     # Web engines of the web_research capability, tried in this order; a blank one is skipped (Scrapy needs none).
     tavily_api_key: str = _env("TAVILY_API_KEY", "")
     firecrawl_api_key: str = _env("FIRECRAWL_API_KEY", "")
-    firecrawl_local_url: str = _env("FIRECRAWL_LOCAL_URL", "")
-    firecrawl_local_token: str = _env("FIRECRAWL_LOCAL_TOKEN", "")
+    # Ranger, Armory's own web read and crawl service: its address and the file that holds its token.
+    ranger_url: str = _env("RANGER_URL", "")
+    ranger_token_file: str = _env("RANGER_TOKEN_FILE", "")
 
     # Video downloads stay on armory's listener; only the public origin is configurable.
     media_store_dir: Path = Path(_env("MCP_MEDIA_STORE_DIR", str(CACHE / "media_downloader" / "store")))

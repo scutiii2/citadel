@@ -39,10 +39,6 @@ class FirecrawlEngine(Engine):
     def hosted(cls, api_key: str) -> FirecrawlEngine:
         return cls("Firecrawl", HOSTED_URL, api_key, ready=bool(api_key), searches=True)
 
-    @classmethod
-    def local(cls, base_url: str, token: str) -> FirecrawlEngine:
-        return cls("Firecrawl Local", base_url, token, ready=bool(base_url), searches=False)
-
     def configured(self) -> bool:
         return self._ready
 

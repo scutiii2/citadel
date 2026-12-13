@@ -12,6 +12,7 @@ from src.capabilities.web_research import domain
 from src.capabilities.web_research.chain import DEPENDENCY, EngineChain
 from src.capabilities.web_research.contract import CrawlResult, MapResult, PageResult, SearchResult
 from src.capabilities.web_research.engines.firecrawl import FirecrawlEngine
+from src.capabilities.web_research.engines.ranger import RangerEngine
 from src.capabilities.web_research.engines.scrapy import ScrapyEngine
 from src.capabilities.web_research.engines.tavily import TavilyEngine
 from src.commands import command
@@ -24,9 +25,9 @@ from src.server import mcp
 def _desk() -> domain.WebResearchDesk:
     # Built per call so a changed setting is used at once. The order here is the fallback order.
     return domain.WebResearchDesk(EngineChain((
+        RangerEngine(settings.ranger_url, settings.ranger_token_file),
         TavilyEngine(settings.tavily_api_key),
         FirecrawlEngine.hosted(settings.firecrawl_api_key),
-        FirecrawlEngine.local(settings.firecrawl_local_url, settings.firecrawl_local_token),
         ScrapyEngine(),
     )))
 

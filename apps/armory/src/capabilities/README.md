@@ -5,7 +5,7 @@ what it does:
 
 - `server_manager/` - start/stop/restart/list Docker containers and app logs, with owner email notifications from ServerWatcher (`/server ...`).
 - `generator/` - passwords, passphrases, PINs, TOTP (`/gen ...`).
-- `web_research/` - web search, page read, site map and crawl with fallback between Tavily, Firecrawl, Firecrawl Local and Scrapy (`/web ...`).
+- `web_research/` - web search, page read, site map and crawl with fallback between Ranger, Tavily, Firecrawl and Scrapy (`/web ...`).
 - `media_downloader/` - public video/music/photo probes, queued downloads, status and signed file links (`/media ...`); photo carousels become numbered ZIPs.
 - `repo_reader/` - read-only git history and code (`/repo ...`).
 - `files/` - list and inspect every uploaded file (`/files ...`).

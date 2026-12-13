@@ -7,9 +7,9 @@ Search the web, read a page, list a site's pages and crawl a site - four tools. 
 | Tool | Purpose | Connection |
 | --- | --- | --- |
 | `tool_web_search` | Search the web; returns titles, addresses and snippets. | Tavily or Firecrawl |
-| `tool_web_readPage` | Read the text of one web page. | Tavily, Firecrawl, Firecrawl Local or Scrapy |
-| `tool_web_map` | List the pages found on a site. | Tavily, Firecrawl, Firecrawl Local or Scrapy |
-| `tool_web_crawl` | Crawl a site and return the text of its pages. | Tavily, Firecrawl, Firecrawl Local or Scrapy |
+| `tool_web_readPage` | Read the text of one web page. | Ranger, Tavily, Firecrawl or Scrapy |
+| `tool_web_map` | List the pages found on a site. | Tavily, Firecrawl or Scrapy |
+| `tool_web_crawl` | Crawl a site and return the text of its pages. | Ranger, Tavily, Firecrawl or Scrapy |
 
 ## Slash commands
 
@@ -31,19 +31,24 @@ Search the web, read a page, list a site's pages and crawl a site - four tools. 
 
 ## Engines and order
 
-| Order | Engine | Search | Needs |
-| --- | --- | --- | --- |
-| 1 | [Tavily](https://tavily.com) | yes | Tavily API key |
-| 2 | [Firecrawl](https://www.firecrawl.dev) (hosted) | yes | Firecrawl API key |
-| 3 | Firecrawl Local (`AI/ModelEngines/FirecrawlLocalService`) | no | its address and token |
-| 4 | [Scrapy](https://scrapy.org), inside Armory | no | nothing |
+| Order | Engine | Search | Read | Map | Crawl | Needs |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | [Ranger](https://github.com/ScutiToolServices/Ranger), its own container | no | yes | no | yes | nothing in Compose |
+| 2 | [Tavily](https://tavily.com) | yes | yes | yes | yes | Tavily API key |
+| 3 | [Firecrawl](https://www.firecrawl.dev) (hosted) | yes | yes | yes | yes | Firecrawl API key |
+| 4 | [Scrapy](https://scrapy.org), inside Armory | no | yes | yes | yes | nothing |
+
+Ranger tries Firecrawl Local, Scrapy and a stealth browser in turn. It loads pages in a browser, so it runs apart from
+the other services: on the `web` network with Armory only, with no Docker socket and no published port. Armory finds it
+through `RANGER_URL` and reads its token from `RANGER_TOKEN_FILE`, a file Ranger writes to a shared volume. Compose sets
+both; without them (running Armory directly) Ranger is skipped.
 
 An engine that is not configured is skipped. The next engine runs when one is unreachable, times out, rejects the key,
 is out of quota, answers with an error or an unreadable reply, or answers with nothing. The chain stops when the page
 itself answers 404 or 410 (Tavily does not report that status). The result's `message` names the engine that answered;
 why an engine was passed over is in the server log. If none answers, the tool fails with one numbered error for `web`.
 
-Each engine gets 30 seconds (60 for a crawl), no engine starts after 90 seconds, and none runs past 110, inside
+Ranger gets 60 seconds, each other engine 30 (every engine 60 for a crawl), no engine starts after 90 seconds, and none runs past 110, inside
 Legion's 120 second tool limit. A crawl that returns pages ends the chain, finished or not.
 
 ## Safety and cost
@@ -59,8 +64,8 @@ approval and can use Tavily or Firecrawl credits; map and crawl always ask.
 
 ## Configuration
 
-Set on the Settings page of Armory Admin; saved in Armory's database and used at once: the Tavily API key, the
-Firecrawl API key, and the Firecrawl Local address and token. With none of them, read, map and crawl use Scrapy and
-search fails as not configured.
+Set on the Settings page of Armory Admin; saved in Armory's database and used at once: the Tavily API key and the
+Firecrawl API key. Without them, read and crawl use Ranger then Scrapy, map uses Scrapy, and search fails as not
+configured.
 
 Toggle: `"web"` in the Capabilities page (stored in `.data/armory/settings.db`).
