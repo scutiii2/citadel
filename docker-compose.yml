@@ -154,7 +154,7 @@ services:
   # internal "web" network with armory, never on core. Armory reaches it at
   # http://ranger:29406 and reads its token from /ranger/token.
   ranger:
-    build: https://github.com/ScutiToolServices/Ranger.git#2f73f984d2d31a051af78601ee58cdccedf70751
+    build: https://github.com/ScutiToolServices/Ranger.git#release  # latest release, taken at each `up -d --build`
     image: citadel-ranger
     restart: unless-stopped
     stop_grace_period: 40s
