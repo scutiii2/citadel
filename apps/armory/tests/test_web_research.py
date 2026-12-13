@@ -20,6 +20,7 @@ from src.capabilities.web_research.engines.base import (
     Crawl, Engine, EngineError, Hit, Link, Page, PageMissing,
 )
 from src.capabilities.web_research.engines.firecrawl import FirecrawlEngine
+from src.capabilities.web_research.engines.ranger import RangerEngine
 from src.capabilities.web_research.engines.scrapy import ARMORY_ROOT, WORKER
 from src.capabilities.web_research.engines.tavily import TavilyEngine
 from src.citadel_auth.failure import Code, Failure
@@ -207,11 +208,8 @@ def test_request_errors_are_coded_and_never_hold_the_key(error, code):
     assert caught.value.code == code and "secret-key" not in caught.value.reason
 
 
-def test_firecrawl_engines_configure_and_search_differently():
+def test_hosted_firecrawl_needs_a_key():
     assert not FirecrawlEngine.hosted("").configured() and FirecrawlEngine.hosted("k").configured()
-    assert not FirecrawlEngine.local("", "t").configured()
-    local = FirecrawlEngine.local("http://localhost:3002", "")
-    assert local.configured() and "search" not in local.operations
 
 
 def test_firecrawl_reads_maps_and_reports_page_status():
@@ -239,6 +237,49 @@ def test_firecrawl_crawl_polls_until_done_and_cancels_an_empty_job():
     with patch("urllib.request.urlopen", side_effect=replies) as opened:
         assert not FirecrawlEngine.hosted("k").crawl("https://a.test", 3, 1)
     assert opened.call_args.args[0].get_method() == "DELETE"
+
+
+# --- Ranger -----------------------------------------------------------------------------------------------------
+
+
+def ranger(tmp_path):
+    token = tmp_path / "token"
+    token.write_text("secret-key\n")
+    return RangerEngine("http://ranger:29406/", str(token))
+
+
+def test_ranger_is_configured_only_with_an_address_and_a_token(tmp_path):
+    assert ranger(tmp_path).configured()
+    assert not RangerEngine("http://ranger:29406", str(tmp_path / "missing")).configured()
+    assert not RangerEngine("", str(tmp_path / "token")).configured()
+    assert not RangerEngine("http://ranger:29406", "").configured()
+
+
+def test_ranger_reads_with_the_token_and_a_shorter_timeout(tmp_path):
+    with patch("urllib.request.urlopen", return_value=_response({"markdown": "x", "title": "T"})) as opened:
+        page = ranger(tmp_path).read("https://a.test", 60)
+    request = opened.call_args.args[0]
+    assert (page.text, page.title) == ("x", "T") and request.full_url == "http://ranger:29406/api/read"
+    assert request.get_header("Authorization") == "Bearer secret-key"
+    assert json.loads(request.data)["timeout"] == 55
+    for status, error in ((404, PageMissing), (502, EngineError)):
+        reply = urllib.error.HTTPError("u", status, "no", {}, io.BytesIO(b""))
+        with patch("urllib.request.urlopen", side_effect=reply), pytest.raises(error):
+            ranger(tmp_path).read("https://a.test", 60)
+
+
+def test_ranger_crawl_polls_until_done_and_cancels_what_it_gives_up_on(tmp_path):
+    done = {"status": "done", "complete": True, "pages": [{"url": "u", "markdown": "x", "status": 200}]}
+    with patch("urllib.request.urlopen", side_effect=[_response({"id": "j"}), _response({"status": "running"}),
+                                                      _response(done)]), patch("time.sleep"):
+        crawl = ranger(tmp_path).crawl("https://a.test", 3, 60)
+    assert crawl.complete and [page.text for page in crawl.pages] == ["x"]
+    gone = urllib.error.HTTPError("u", 404, "no", {}, io.BytesIO(b""))
+    for reply in (_response({"status": "failed"}), gone):
+        with patch("urllib.request.urlopen", side_effect=[_response({"id": "j"}), reply, _response({})]) as opened:
+            with pytest.raises(EngineError):  # a lost or failed job is not a missing page
+                ranger(tmp_path).crawl("https://a.test", 3, 60)
+        assert opened.call_args.args[0].get_method() == "DELETE"
 
 
 # --- Scrapy worker against a local site ----------------------------------------------------------------------

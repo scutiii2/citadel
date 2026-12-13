@@ -14,7 +14,6 @@ from src.citadel_auth.failure import Code, Failure
 logger = logging.getLogger(__name__)
 
 DEPENDENCY = "web"
-ENGINE_SECONDS = 30.0
 CRAWL_SECONDS = 60.0
 START_BEFORE_SECONDS = 90.0  # no new engine starts after this
 DEADLINE_SECONDS = 110.0  # and none gets time beyond this
@@ -42,7 +41,6 @@ class EngineChain:
         engines = [engine for engine in self._engines if operation in engine.operations and engine.configured()]
         if not engines:
             raise Failure(Code.DEP_NOT_CONFIGURED, DEPENDENCY)
-        seconds = CRAWL_SECONDS if operation == "crawl" else ENGINE_SECONDS
         started = self._clock()
         failed: Code | None = None
         answered = ""
@@ -50,6 +48,9 @@ class EngineChain:
             elapsed = self._clock() - started
             if elapsed >= START_BEFORE_SECONDS:
                 break
+            # Each engine gets its own budget (Ranger 60 s for read/crawl, the rest 30 s),
+            # but none runs past the chain deadline.
+            seconds = CRAWL_SECONDS if operation == "crawl" else engine.timeout
             try:
                 value = call(engine, min(seconds, DEADLINE_SECONDS - elapsed))
             except PageMissing as missing:

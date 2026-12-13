@@ -1,10 +1,10 @@
 {
-  "summary": "Search the web, read pages, list a site's pages and crawl it. Tries Tavily, then Firecrawl, then Firecrawl Local, then Scrapy.",
+  "summary": "Search the web, read pages, list a site's pages and crawl it. Reads and crawls try Ranger, then Tavily, then Firecrawl, then Scrapy.",
   "tools": [
     {"name": "tool_web_search", "purpose": "Search the web; returns titles, addresses and snippets.", "connection": "Tavily or Firecrawl", "commands": ["search"]},
-    {"name": "tool_web_readPage", "purpose": "Read the text of one web page.", "connection": "Tavily, Firecrawl, Firecrawl Local or Scrapy", "commands": ["read"]},
-    {"name": "tool_web_map", "purpose": "List the pages found on a site.", "connection": "Tavily, Firecrawl, Firecrawl Local or Scrapy", "commands": ["map"]},
-    {"name": "tool_web_crawl", "purpose": "Crawl a site and return the text of its pages.", "connection": "Tavily, Firecrawl, Firecrawl Local or Scrapy", "commands": ["crawl"]}
+    {"name": "tool_web_readPage", "purpose": "Read the text of one web page.", "connection": "Ranger, Tavily, Firecrawl or Scrapy", "commands": ["read"]},
+    {"name": "tool_web_map", "purpose": "List the pages found on a site.", "connection": "Tavily, Firecrawl or Scrapy", "commands": ["map"]},
+    {"name": "tool_web_crawl", "purpose": "Crawl a site and return the text of its pages.", "connection": "Ranger, Tavily, Firecrawl or Scrapy", "commands": ["crawl"]}
   ],
   "commands": [
     {"name": "search", "tool": "tool_web_search", "params": [

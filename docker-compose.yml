@@ -31,6 +31,9 @@ services:
       DB_GATEWAY_CONNECTION: stronghold
       # What the read-only repo tools look at.
       MCP_WORKSPACE_DIR: /workspace
+      # Ranger: reached over the web network; token read from the shared volume.
+      RANGER_URL: http://ranger:29406
+      RANGER_TOKEN_FILE: /ranger/token
     volumes:
       - ${CITADEL_DATA_DIR:-./.data}/armory:/app/.data
       - ${CITADEL_CACHE_DIR:-./.cache}/armory:/app/.cache
@@ -43,13 +46,15 @@ services:
       - trust_treasury:/trust/treasury:ro
       - trust_stronghold:/trust/stronghold:ro
       - trust_portcullis:/trust/portcullis:ro
+      # Ranger token: read-only from the volume ranger shares read-write with itself.
+      - ranger_token:/ranger:ro
       # server_manager (Docker apps list/start/stop/logs) talks to the host daemon.
       - /var/run/docker.sock:/var/run/docker.sock
     # Start-order hint only. No service waits for a peer to be healthy.
     depends_on: [treasury]
     # Lets armory reach host-published stacks, such as Firecrawl Local, as host.docker.internal.
     extra_hosts: ["host.docker.internal:host-gateway"]
-    networks: [core]
+    networks: [core, web]
 
   legion:
     build: ./apps/legion
@@ -144,6 +149,34 @@ services:
       - ${CITADEL_DATA_DIR:-./.data}/legion:/agent_data:ro
     depends_on: [treasury, armory]
     networks: [core]
+
+  # Ranger: loads untrusted web pages in a browser, so it runs only on the
+  # internal "web" network with armory, never on core. Armory reaches it at
+  # http://ranger:29406 and reads its token from /ranger/token.
+  ranger:
+    build: https://github.com/ScutiToolServices/Ranger.git#2f73f984d2d31a051af78601ee58cdccedf70751
+    image: citadel-ranger
+    restart: unless-stopped
+    stop_grace_period: 40s
+    init: true  # reaps Chromium child processes
+    shm_size: 1gb  # Chromium crashes with the 64 MB default
+    security_opt:
+      - seccomp:./docker/ranger_seccomp.json
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    environment:
+      SERVICE_HOST: 0.0.0.0
+      SERVICE_DATA_DIR: /data
+      RANGER_INTERNAL_TOKEN_FILE: /internal/token
+    volumes:
+      - ranger_token:/internal:rw
+      - ranger_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:29406/health', timeout=5)"]
+      interval: 30s
+      timeout: 6s
+      retries: 3
+      start_period: 10s
+    networks: [web]
 
   portcullis:
     build: ./apps/portcullis
@@ -264,6 +297,9 @@ networks:
   # Legion only. Not internal: its model gateways must reach their providers.
   llm_net:
     name: citadel_llm
+  # ranger and armory only. ranger loads untrusted web pages in a browser; it
+  # is intentionally not on core. Not internal: pages must reach the internet.
+  web:
 
 volumes:
   trust_armory:
@@ -276,3 +312,5 @@ volumes:
   identity_treasury:
   identity_stronghold:
   identity_portcullis:
+  ranger_token:
+  ranger_data:

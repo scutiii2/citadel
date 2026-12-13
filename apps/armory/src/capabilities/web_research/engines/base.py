@@ -75,6 +75,7 @@ class Engine:
 
     name: str
     operations: ClassVar[frozenset[str]] | frozenset[str] = frozenset()
+    timeout: float = 30.0
 
     def configured(self) -> bool:
         return True
