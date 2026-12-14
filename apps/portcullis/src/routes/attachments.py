@@ -1,7 +1,7 @@
 """/api/attachments: files attached to a chat question (files.upload), and dictation.
 
 Portcullis checks the login and the permission. Stronghold (`apps/stronghold/src/attachments`)
-reads the text, sends PDFs and tables to Armory, audio to Scribe and documents to Reader. What stays
+reads the text, sends PDFs and tables to Armory, audio to Scribe and documents to Lens. What stays
 here is what must be streamed: an attachment's content for the preview and the dictation WebSocket.
 
 The file comes base64-encoded in JSON: every POST to portcullis is JSON

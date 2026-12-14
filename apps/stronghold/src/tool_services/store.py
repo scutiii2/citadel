@@ -1,4 +1,4 @@
-"""The Bard, Scribe and Reader connections Stronghold holds: Treasury origin ids, a parent token and per-origin overrides."""
+"""The Bard, Scribe and Lens connections Stronghold holds: Treasury origin ids, a parent token and per-origin overrides."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 
 from src.citadel_auth import settings_store
 
-REQUIRED = {"bard": "Bard", "scribe": "Scribe", "reader": "Reader"}
+REQUIRED = {"bard": "Bard", "scribe": "Scribe", "reader": "Lens"}
 TABLE = "tool_services"
 
 

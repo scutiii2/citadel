@@ -11,7 +11,7 @@ export interface AttachmentTable {
   notes: string[];
 }
 
-/** How a file was read beyond its text preview: by Reader or Scribe, or left to Legion (`pages`, `listen`). */
+/** How a file was read beyond its text preview: by Lens or Scribe, or left to Legion (`pages`, `listen`). */
 export type ReadPath = "reader" | "pages" | "scribe" | "listen";
 
 /** One uploaded file. `file_id` is null when it could not be stored and only its text is attached. */
@@ -81,7 +81,7 @@ export const attachmentsClient = {
       filename: "dictation.webm", data,
     }, undefined, signal);
   },
-  /** Asks Reader for the text of an image or PDF; `read: "pages"` means it could not. */
+  /** Asks Lens for the text of an image or PDF; `read: "pages"` means it could not. */
   async document(file: File): Promise<AttachmentDocument> {
     if (file.size > MAX_AUDIO_BYTES) throw new Error("Too large - the limit is 20 MB");
     return apiRequest<AttachmentDocument>("POST", "/api/attachments/document", {

@@ -136,7 +136,7 @@ def test_restart_updates_known_permission_descriptions_and_creates_missing_rows(
     assert login(restarted).status_code == 200
     permissions = {p["name"]: p["description"] for p in restarted.get("/api/admin/permissions").json()}
     assert permissions["roles.manage"] == "Create, edit and delete roles and change their permissions"
-    assert permissions["tool_services.manage"] == "Add, test and remove the Bard, Scribe and Reader connections in Stronghold Admin"
+    assert permissions["tool_services.manage"] == "Add, test and remove the Bard, Scribe and Lens connections in Stronghold Admin"
 
     async def retired_description() -> str:
         async with restarted.app.state.database.sessions() as session:

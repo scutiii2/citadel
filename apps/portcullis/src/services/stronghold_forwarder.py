@@ -27,7 +27,7 @@ _TIMEOUT = httpx.Timeout(30.0, connect=10.0)
 _OPENSTREETMAP_PATHS = frozenset({"/places/search", "/places/reverse", "/places/nearby"})
 _STACK_COMPACTION_TIMEOUT = httpx.Timeout(70.0, connect=10.0)
 _STREAM_TIMEOUT = httpx.Timeout(60.0, connect=10.0, read=60.0)
-# One upload is read, stored and perhaps parsed as a table or read by Reader before Stronghold answers.
+# One upload is read, stored and perhaps parsed as a table or read by Lens before Stronghold answers.
 _UPLOAD_TIMEOUT = httpx.Timeout(150.0, connect=10.0)
 _UPLOAD_PATHS = frozenset(("/attachments/file", "/attachments/document"))
 _CONNECTION_FEATURES = frozenset(("/bard/speak", "/bard/voices", "/attachments/audio",

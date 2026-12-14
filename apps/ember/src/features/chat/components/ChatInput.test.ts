@@ -1227,7 +1227,7 @@ describe("reading a stored document", () => {
     await wrapper.find("form").trigger("submit");
     return wrapper.emitted("send")![0]![0] as string;
   }
-  const noReader = () => { useToolConnectionsStore().status = { reader: { ready: false, reason: "Reader is not set up." } }; };
+  const noReader = () => { useToolConnectionsStore().status = { reader: { ready: false, reason: "Lens is not set up." } }; };
 
   it("says a scan's pages are attached and offers no button", async () => {
     const wrapper = await attach({ read: "pages", pages: 12 });
@@ -1245,13 +1245,13 @@ describe("reading a stored document", () => {
     expect(question).toContain("typed");
   });
 
-  it("replaces an image's preview with what Reader read", async () => {
+  it("replaces an image's preview with what Lens read", async () => {
     readDocument.mockResolvedValue({ filename: "photo.png", text: "OCR words", char_count: 9, truncated: false, read: "reader" });
     const wrapper = await attach({ filename: "photo.png", kind: "image", pages: 1, text: "old preview", char_count: 11 });
     expect(wrapper.find("button.ocr").text()).toBe("Read with OCR");
     await wrapper.find("button.ocr").trigger("click");
     await flushPromises();
-    expect(wrapper.find(".attachments li").text()).toContain("read by Reader");
+    expect(wrapper.find(".attachments li").text()).toContain("read by Lens");
     const question = await sent(wrapper);
     expect(question).toContain("preserve this file_id when delegating]\nOCR words");
     expect(question).not.toContain("old preview");
@@ -1262,7 +1262,7 @@ describe("reading a stored document", () => {
     expect(wrapper.find(".attachments li").text()).toContain("(1 page · available for PDF tools)");
   });
 
-  it("offers no button on an image without Reader", async () => {
+  it("offers no button on an image without Lens", async () => {
     noReader();
     const wrapper = await attach({ filename: "photo.png", kind: "image", pages: 1 });
     expect(wrapper.find("button.ocr").exists()).toBe(false);
@@ -1276,7 +1276,7 @@ describe("reading a stored document", () => {
     expect(await sent(wrapper)).toContain("| audio | listen |");
   });
 
-  it("says when Reader cannot read an image", async () => {
+  it("says when Lens cannot read an image", async () => {
     readDocument.mockResolvedValue({ filename: "photo.png", text: "", char_count: 0, truncated: false, read: "pages" });
     const wrapper = await attach({ filename: "photo.png", kind: "image", pages: 1 });
     await wrapper.find("button.ocr").trigger("click");

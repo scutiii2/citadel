@@ -62,11 +62,12 @@ const visible = computed(() => {
     && `${draft.saved.label} ${draft.saved.name} ${draft.saved.origins.map((o) => o.origin ?? "").join(" ")}`.toLowerCase().includes(query));
 });
 
-const PORTS: Record<ToolService["name"], number> = { bard: 29400, scribe: 29401, reader: 29402 };
+const PORTS: Record<ToolService["name"], number> = { bard: 29400, scribe: 29401, reader: 29403 };
 /** Where each tool service usually runs: on the shared Docker network, or on the computer that hosts Docker. */
 function presetGroups(name: ToolService["name"]) {
+  const host = name === "reader" ? "lens" : name;
   return [
-    { title: "Shared Docker network", items: [{ label: `${name}:${PORTS[name]}`, address: `http://${name}:${PORTS[name]}` }] },
+    { title: "Shared Docker network", items: [{ label: `${host}:${PORTS[name]}`, address: `http://${host}:${PORTS[name]}` }] },
     { title: "This computer", items: [{ label: `host.docker.internal:${PORTS[name]}`, address: `http://host.docker.internal:${PORTS[name]}` }] },
   ];
 }
@@ -257,7 +258,7 @@ watch(selectedName, () => { tab.value = "general"; });
         <h2 id="tool-services-title">Tool services</h2>
         <div class="admin-panel-tools">
           <PanelHelp title="Tool services">
-            <p>Citadel services call Bard, Scribe and Reader through these addresses. Treasury stores the addresses. Stronghold keeps the tokens and never displays them again.</p>
+            <p>Citadel services call Bard, Scribe and Lens through these addresses. Treasury stores the addresses. Stronghold keeps the tokens and never displays them again.</p>
             <p>Open a service to change its addresses and tokens. Add a backup address to keep working when the first one is down.</p>
           </PanelHelp>
           <AdminSearch ref="searchField" v-model="search" label="Search tool services" />

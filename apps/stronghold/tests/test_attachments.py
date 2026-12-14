@@ -1,4 +1,4 @@
-"""/attachments: text is read here; PDFs and tables go to Armory, audio to Scribe, documents to Reader."""
+"""/attachments: text is read here; PDFs and tables go to Armory, audio to Scribe, documents to Lens."""
 
 from __future__ import annotations
 
@@ -296,10 +296,10 @@ def test_a_partial_dictation_leaves_no_log_line(client: TestClient, tools, platf
     assert platform.actions == []
 
 
-# --- document (Reader) ----------------------------------------------------------------------
+# --- document (Lens) ----------------------------------------------------------------------
 
 
-def reader_answers(text: str = "Page one<PAGE>Page two"):
+def reader_answers(text: str = "Page one\n\nPage two"):
     def handle(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/api/files":
             return httpx.Response(200, json={"file_id": "b" * 32, "page_count": 2, "size_bytes": 9, "expires_at": 99.0})
@@ -329,6 +329,13 @@ def test_long_reader_text_is_cut(client: TestClient, tools) -> None:
     result = post(client, "document", "a.png").json()
 
     assert (result["char_count"], result["truncated"]) == (MAX_TEXT_CHARS, True)
+
+
+@pytest.mark.parametrize("size, read", [(2 * 1024 * 1024, "reader"), (4 * 1024 * 1024, "pages")])
+def test_a_lens_reply_may_be_up_to_four_mib(client: TestClient, tools, size, read) -> None:
+    tools["reader"].handler = reader_answers("x" * size)
+
+    assert post(client, "document", "a.pdf").json()["read"] == read
 
 
 @pytest.mark.parametrize("handler", [down, lambda r: httpx.Response(401, json={"error": "Invalid or missing token"})])
@@ -390,14 +397,14 @@ def test_a_scan_is_read_by_reader(client: TestClient, armory, tools, platform) -
 
     result = post(client, "file", "scan.pdf", b"%PDF-scan").json()
 
-    assert (result["read"], result["text"], result["file_id"]) == ("reader", "Page one<PAGE>Page two", "f_1")
-    assert [r.url.path for r in tools["reader"].requests] == ["/api/files", "/api/parse"]
+    assert (result["read"], result["text"], result["file_id"]) == ("reader", "Page one\n\nPage two", "f_1")
+    assert [r.url.path for r in tools["reader"].requests] == ["/api/files", "/api/read"]
     message = logged(platform)["attachments.file"]
-    assert "read by Reader" in message and "Page one" not in message
+    assert "read by Lens" in message and "Page one" not in message
 
 
 @pytest.mark.parametrize("handler", [down, lambda r: httpx.Response(422, json={"message": "Too many pages."}),
-                                     reader_answers("<PAGE> ")])
+                                     reader_answers("  ")])
 def test_a_scan_reader_cannot_read_is_marked_for_the_model(client: TestClient, armory, tools, handler) -> None:
     armory.handler = armory_files
     tools["reader"].handler = handler

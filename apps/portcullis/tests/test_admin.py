@@ -425,7 +425,7 @@ def test_extensions_permission_bootstrap_and_descriptions(client: TestClient) ->
     assert "tool_services.manage" in role_by_name(client, "Administrator")["permissions"]
     assert role_by_name(client, "Member")["permissions"] == sorted(DEFAULT_ROLE_PERMISSIONS)
     permissions = {p["name"]: p["description"] for p in client.get("/api/admin/permissions").json()}
-    assert permissions["tool_services.manage"] == "Add, test and remove the Bard, Scribe and Reader connections in Stronghold Admin"
+    assert permissions["tool_services.manage"] == "Add, test and remove the Bard, Scribe and Lens connections in Stronghold Admin"
     assert permissions["roles.manage"] == "Create, edit and delete roles and change their permissions"
 
 

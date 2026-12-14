@@ -1,7 +1,7 @@
 """/attachments: files attached to a chat question, and dictation (files.upload at Portcullis).
 
 The file comes base64-encoded in JSON. Text is read here and sent back; the files themselves go to
-Armory. Stronghold sends audio and documents to the configured Scribe and Reader origins.
+Armory. Stronghold sends audio and documents to the configured Scribe and Lens origins.
 Portcullis checks the login and permissions and relays browser streams.
 """
 
@@ -36,7 +36,7 @@ _MAX_AUDIO_BYTES = 20 * 1024 * 1024
 _MAX_DOCUMENT_BYTES = 20 * 1024 * 1024
 # Files whose text Stronghold can read as a preview.
 _PREVIEW_SUFFIXES = PLAIN_TEXT_SUFFIXES | {".pdf", ".docx", ".xlsx", ".xlsm"}
-_READ_NOTES = {None: "", "reader": "; read by Reader", "pages": "; its pages are shown to the model",
+_READ_NOTES = {None: "", "reader": "; read by Lens", "pages": "; its pages are shown to the model",
                "scribe": "; transcribed by Scribe", "listen": "; to be transcribed by Legion"}
 
 
@@ -107,7 +107,7 @@ class AudioOut(BaseModel):
 
 
 class DocumentOut(TextOut):
-    """What Reader read; `pages` (with no text) means the caller should show the model the pages instead."""
+    """What Lens read; `pages` (with no text) means the caller should show the model the pages instead."""
 
     read: Literal["reader", "pages"]
 
@@ -283,7 +283,7 @@ async def attachment_audio(body: AudioIn, who: Requester = Depends(current_reque
 async def attachment_document(body: DocumentIn, who: Requester = Depends(current_requester),
                               connections: ToolServices = Depends(get_connections),
                               platform: PortcullisClient = Depends(get_platform)) -> DocumentOut:
-    """Read an image or PDF with Reader because the user asked."""
+    """Read an image or PDF with Lens because the user asked."""
     filename = _name(body.filename)
     suffix = PurePosixPath(filename.lower()).suffix
     if suffix not in _DOCUMENT_SUFFIXES:
@@ -293,7 +293,7 @@ async def attachment_document(body: DocumentIn, who: Requester = Depends(current
     text, truncated = found or ("", False)
     outcome = "Read" if found else "Could not read"
     await platform.log_action(who.uid, "attachments.document",
-                              f"{outcome} '{filename}' ({len(content):,} bytes) with Reader")
+                              f"{outcome} '{filename}' ({len(content):,} bytes) with Lens")
     return DocumentOut(filename=filename, text=text, char_count=len(text), truncated=truncated,
                        read="reader" if found else "pages")
 
