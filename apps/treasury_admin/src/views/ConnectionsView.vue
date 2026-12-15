@@ -60,6 +60,8 @@ const rows = computed(() => view.value?.connections ?? []);
 const selected = computed(() => rows.value.find((r) => r.name === selectedName.value) ?? null);
 const drawerOpen = computed(() => selected.value !== null || creating.value);
 const sources = { "built-in": "Built-in", saved: "Saved", changed: "Changed" } as const;
+// vue-tsc mistypes `sources[...]` written straight in the template, so it goes through here.
+const sourceLabel = (source: ConnectionRow["source"]) => sources[source];
 const options = computed(() => [
   { id: "all", label: "All", count: rows.value.length, tone: "accent" },
   ...(["built-in", "saved", "changed"] as const).map((id) => ({ id, label: sources[id], count: rows.value.filter((r) => r.source === id).length, tone: (id === "changed" ? "warning" : "muted") as "warning" | "muted", disabled: !rows.value.some((r) => r.source === id) })),
@@ -248,7 +250,7 @@ watch([editing, creating], () => { tab.value = "general"; });
           <AdminSearch ref="searchField" v-model="search" label="Search connections" />
         </div>
       </header>
-      <p v-if="loading" class="admin-panel-text muted" role="status">Loadingâ€¦</p>
+      <p v-if="loading" class="admin-panel-text muted" role="status">Loading…</p>
       <p v-else-if="view && !visible.length" class="admin-panel-text muted">No connections match. <button v-if="search || filter !== 'all'" type="button" class="chip" @click="search = ''; filter = 'all'; searchField?.focus()">Clear filters</button></p>
       <div v-else-if="view" class="admin-table-scroll" tabindex="0" role="region" aria-labelledby="connection-roster">
         <table class="admin-records">
@@ -256,9 +258,9 @@ watch([editing, creating], () => { tab.value = "general"; });
           <tbody>
             <tr v-for="row in visible" :key="row.name" :data-test="`row-${row.name}`">
               <th scope="row"><button type="button" class="admin-row-button" data-test="open" aria-haspopup="dialog" @click="openRow(row)">{{ row.name }}</button> <span class="tag">{{ row.source === "saved" ? "saved" : row.source }}</span></th>
-              <td>{{ row.spec.type }}<span v-if="row.spec.allow_raw_sql" class="muted"> Â· raw SQL</span></td>
+              <td>{{ row.spec.type }}<span v-if="row.spec.allow_raw_sql" class="muted"> · raw SQL</span></td>
               <td>{{ where(row) }}</td>
-              <td>{{ row.used_by.length ? row.used_by.join(", ") : "â€”" }}</td>
+              <td>{{ row.used_by.length ? row.used_by.join(", ") : "—" }}</td>
             </tr>
           </tbody>
         </table>
@@ -340,10 +342,10 @@ watch([editing, creating], () => { tab.value = "general"; });
           <dt>Name</dt><dd>{{ selected.name }}</dd>
           <dt>Type</dt><dd>{{ selected.spec.type }}</dd>
           <dt>Where</dt><dd>{{ where(selected) }}</dd>
-          <dt>Source</dt><dd>{{ sources[selected.source] }}</dd>
+          <dt>Source</dt><dd>{{ sourceLabel(selected.source) }}</dd>
           <dt>Raw SQL</dt><dd>{{ selected.spec.allow_raw_sql ? "Allowed" : "Not allowed" }}</dd>
           <dt>Cache</dt><dd>{{ selected.spec.cache?.ttl_seconds !== undefined ? `${selected.spec.cache.ttl_seconds} seconds` : "Cache defaults" }}</dd>
-          <dt>Used by</dt><dd>{{ selected.used_by.length ? selected.used_by.join(", ") : "â€”" }}</dd>
+          <dt>Used by</dt><dd>{{ selected.used_by.length ? selected.used_by.join(", ") : "—" }}</dd>
         </dl>
         <section v-if="selected.source !== 'built-in'" class="danger-zone">
           <h4>Danger zone</h4>
