@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from src.citadel_auth import settings_store
+from src.citadel_auth import secret_storage, settings_store
 
 logger = logging.getLogger(__name__)
 
@@ -38,11 +38,11 @@ SPECS: tuple[Spec, ...] = (
     Spec("pdf_merger_public_base_url", "Public address of PDF links", "PDF and video links", "url",
          "Blank: http://127.0.0.1 and Armory's port."),
     Spec("pdf_merger_signing_key", "PDF link signing key", "PDF and video links", "text",
-         "Signs the links. Blank: PDF links stop working after a restart.", secret=True, restart=True),
+         "Signs the links. Blank: use the persistent generated key.", secret=True, restart=True),
     Spec("media_public_base_url", "Public address of video links", "PDF and video links", "url",
          "Blank: http://127.0.0.1 and Armory's port."),
     Spec("media_signing_key", "Video link signing key", "PDF and video links", "text",
-         "Signs the links. Blank: video links stop working after a restart.", secret=True, restart=True),
+         "Signs the links. Blank: use the persistent generated key.", secret=True, restart=True),
     Spec("tavily_api_key", "Tavily API key", "Web research and scraping", "text",
          "Tried second by the web tools. Get one at app.tavily.com.", secret=True, api_key=True),
     Spec("firecrawl_api_key", "Firecrawl API key", "Web research and scraping", "text",
@@ -90,6 +90,14 @@ def stored(path: Path) -> dict[str, Any]:
         if name in values:
             settings_store.delete(path, TABLE, name)
             del values[name]
+    key_path = path.with_name("settings.key")
+    for name, raw in values.items():
+        spec = BY_FIELD.get(name)
+        if spec and spec.secret and isinstance(raw, str) and raw:
+            if raw.startswith(secret_storage.PREFIX):
+                values[name] = secret_storage.unseal(key_path, raw)
+            else:
+                settings_store.put(path, TABLE, name, secret_storage.seal(key_path, raw))
     return values
 
 
@@ -147,6 +155,9 @@ def update(current: Any, defaults: Any, path: Path, changes: dict[str, Any]) -> 
             value = getattr(defaults, field)
         else:
             raw = changes[field]
-            settings_store.put(path, TABLE, field, raw.strip() if isinstance(raw, str) else raw)
+            raw = raw.strip() if isinstance(raw, str) else raw
+            if BY_FIELD[field].secret:
+                raw = secret_storage.seal(path.with_name("settings.key"), raw)
+            settings_store.put(path, TABLE, field, raw)
         object.__setattr__(current, field, value)  # Settings is frozen; every module shares this one object.
     return [field for field in checked if BY_FIELD[field].restart]

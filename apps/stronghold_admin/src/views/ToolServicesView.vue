@@ -88,12 +88,22 @@ function addressRow(): AddressRow {
     token: "", lookup: 0, checking: false, error: "" };
 }
 
+/** Addresses Stronghold saved for the service; a built-in service has none (it uses Citadel's built-in server). */
+function savedAddresses(saved: ToolService) {
+  return saved.builtin ? [] : saved.origins;
+}
+
+function builtinAddress(saved: ToolService): string {
+  return saved.builtin ? saved.origins[0]?.origin ?? "" : "";
+}
+
 function apply(draft: Draft, saved: ToolService) {
   draft.saved = saved;
   draft.enabled = saved.enabled;
   draft.token = "";
-  draft.addresses = saved.origins.length
-    ? saved.origins.map((origin) => ({
+  const origins = savedAddresses(saved);
+  draft.addresses = origins.length
+    ? origins.map((origin) => ({
         ...addressRow(), address: origin.origin ?? "", found: origin.origin ? true : null,
         hasOverride: origin.has_override, error: origin.origin ? "" : "This address left Treasury’s catalog.",
       }))
@@ -148,7 +158,12 @@ async function check(draft: Draft, row: AddressRow) {
 }
 
 function hasAddresses(draft: Draft): boolean {
-  return draft.saved.origins.length > 0 || draft.addresses.length > 1 || draft.addresses.some((row) => !!row.address.trim());
+  return savedAddresses(draft.saved).length > 0 || draft.addresses.length > 1 || draft.addresses.some((row) => !!row.address.trim());
+}
+
+/** A built-in connection's token applies only once the admin types another server's address. */
+function showsToken(draft: Draft): boolean {
+  return !draft.saved.builtin || draft.addresses.some((row) => !!row.address.trim());
 }
 
 /** What stops Save, in words for the drawer footer; empty when it can be saved (or nothing changed). */
@@ -165,14 +180,14 @@ function saveBlocker(draft: Draft): string {
 }
 
 function canSave(draft: Draft): boolean {
-  if (!hasAddresses(draft)) return draft.enabled !== draft.saved.enabled || !!draft.token;
+  if (!hasAddresses(draft)) return draft.enabled !== draft.saved.enabled || (showsToken(draft) && !!draft.token);
   return saveBlocker(draft) === "";
 }
 
 async function save(draft: Draft) {
   if (draft.pending || !canSave(draft)) return;
   const body: ToolSaveBody = { enabled: draft.enabled };
-  if (draft.token) body.token = draft.token;
+  if (draft.token && showsToken(draft)) body.token = draft.token;
   if (hasAddresses(draft)) {
     body.addresses = draft.addresses.map((row) => ({
       address: row.address.trim(),
@@ -216,10 +231,12 @@ async function clear() {
 
 /** Whether the draft differs from what Stronghold saved: the drawer then asks before it closes. */
 function isDirty(draft: Draft): boolean {
-  if (draft.enabled !== draft.saved.enabled || draft.token) return true;
-  if (draft.addresses.length !== Math.max(1, draft.saved.origins.length)) return true;
-  return draft.addresses.some((row, index) => row.address.trim() !== (draft.saved.origins[index]?.origin ?? "")
-    || !!row.token || (row.found === false && !!row.name.trim()));
+  const origins = savedAddresses(draft.saved);
+  if (draft.enabled !== draft.saved.enabled || (draft.token && showsToken(draft))) return true;
+  if (draft.addresses.length !== Math.max(1, origins.length)) return true;
+  return draft.addresses.some((row, index) => row.address.trim() !== (origins[index]?.origin ?? "")
+    || (!!row.token && (!draft.saved.builtin || !!row.address.trim()))
+    || (row.found === false && !!row.name.trim()));
 }
 
 function discard(draft: Draft) {
@@ -233,8 +250,9 @@ function closeDrawer() {
 }
 
 /** What a status means and what to do about it; the table and the drawer show it in a helper popover. */
-function statusHelp(saved: { ready: boolean; reason?: string | null; name: string }): string {
+function statusHelp(saved: { ready: boolean; reason?: string | null; name: string; builtin: boolean }): string {
   if (saved.ready) return "Stronghold can reach this service. Nothing to do. Use Test to check the connection again.";
+  if (saved.builtin) return saved.reason ?? "This service is not ready. Run Test to check the connection.";
   return `${saved.reason ?? "This service is not ready."} Open the service, turn it on, set its address and token, then save and run Test.`;
 }
 
@@ -284,7 +302,7 @@ watch(selectedName, () => { tab.value = "general"; });
               </td>
               <td><div class="status-cell"><span class="pill" :class="{ on: draft.saved.enabled }">{{ draft.saved.enabled ? "On" : "Off" }}</span>
                 <PanelHelp v-if="!draft.saved.enabled" title="Off"><p>{{ enabledHelp(draft.saved.enabled) }}</p></PanelHelp></div></td>
-              <td class="count">{{ draft.saved.origins.length }}</td>
+              <td class="count">{{ draft.saved.builtin ? "Built-in" : savedAddresses(draft.saved).length }}</td>
               <TestResultCells :id="draft.saved.name" :label="draft.saved.label" :testing="draft.pending === 'test'" :busy="!!draft.pending"
                 :result="draft.result" @test="test(draft)" />
             </tr>
@@ -313,20 +331,24 @@ watch(selectedName, () => { tab.value = "general"; });
           @change="selected.enabled = ($event.target as HTMLInputElement).checked"
         >Enabled</ToggleSwitch>
 
-        <PasswordInput
-          v-model="selected.token"
-          label="Connection token"
-          autocomplete="new-password"
-          :placeholder="selected.saved.has_token ? 'Leave empty to keep the saved token' : undefined"
-          :disabled="!!selected.pending"
-        />
-        <p class="help">The token is saved in Stronghold and never shown again.</p>
+        <p v-if="selected.saved.builtin" class="help">Using Citadel’s built-in service at <code>{{ builtinAddress(selected.saved) }}</code>. An address is needed only to use another server.</p>
+        <template v-if="showsToken(selected)">
+          <PasswordInput
+            v-model="selected.token"
+            label="Connection token"
+            autocomplete="new-password"
+            :placeholder="!selected.saved.builtin && selected.saved.has_token ? 'Leave empty to keep the saved token' : undefined"
+            :disabled="!!selected.pending"
+          />
+          <p class="help">The token is saved in Stronghold and never shown again.</p>
+        </template>
         </section>
 
         </section>
         <section v-show="tab === 'addresses'" id="tool-panel-addresses" class="pane" role="tabpanel" aria-labelledby="tool-tab-addresses">
         <section class="group">
         <h4>Addresses</h4>
+        <p v-if="selected.saved.builtin" class="help">Using Citadel’s built-in service at <code>{{ builtinAddress(selected.saved) }}</code>. An address is needed only to use another server.</p>
         <p class="help">Tried in order. The first is primary; the rest are used when the one before it is down.</p>
         <div class="field">
           <label for="tool-preset">Preset</label>
@@ -371,6 +393,7 @@ watch(selectedName, () => { tab.value = "general"; });
             />
           </div>
           <PasswordInput
+            v-if="!selected.saved.builtin || !!row.address.trim()"
             v-model="row.token"
             label="Address token (optional)"
             autocomplete="new-password"
@@ -402,7 +425,7 @@ watch(selectedName, () => { tab.value = "general"; });
             </li>
           </ul>
         </div>
-        <section v-if="selected.saved.origins.length || selected.saved.has_token || !selected.saved.enabled" class="danger-zone">
+        <section v-if="!selected.saved.builtin && (selected.saved.origins.length || selected.saved.has_token || !selected.saved.enabled)" class="danger-zone">
           <h4>Danger zone</h4>
           <p class="help">Clears the saved addresses and tokens from Stronghold. The addresses stay in Treasury.</p>
           <button class="danger" type="button" data-test="clear" :disabled="!!selected.pending" @click="removing = selected">Remove connection</button>

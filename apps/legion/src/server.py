@@ -515,7 +515,7 @@ async def servers_test(request: Request) -> JSONResponse:
     entry = (await asyncio.to_thread(settings_store.read_all, config_files.SETTINGS_DB, "servers")).get(request.path_params["server_id"])
     if entry is None:
         return JSONResponse({"error": "unknown server"}, status_code=404)
-    return JSONResponse(await connection_probe.probe_server(entry))
+    return JSONResponse(await connection_probe.probe_server(mcp_config.server_credentials(entry)))
 
 
 @mcp.custom_route("/agents/servers", methods=["GET"])
@@ -550,6 +550,8 @@ async def servers_put(request: Request) -> JSONResponse:
     previous = None
     if "addresses" in entry or keep_parent:
         previous = (await asyncio.to_thread(settings_store.read_all, config_files.SETTINGS_DB, "servers")).get(server_id)
+    if previous:
+        previous = mcp_config.server_credentials(previous)
     if keep_parent and previous:
         old = previous.get("auth")
         if isinstance(old, dict) and old.get("type") == "header" and old.get("header_value"):
@@ -567,7 +569,8 @@ async def servers_put(request: Request) -> JSONResponse:
         return JSONResponse({"error": str(error)}, status_code=error.status)
     except mcp_config.ConfigError as error:
         return JSONResponse({"error": str(error)}, status_code=400)
-    await asyncio.to_thread(settings_store.put, config_files.SETTINGS_DB, "servers", server_id, entry)
+    await asyncio.to_thread(settings_store.put, config_files.SETTINGS_DB, "servers", server_id,
+                            mcp_config.server_credentials(entry, encrypt=True))
     if any(outside_origins.origin_address(ref["origin_id"]) is None for ref in entry.get("origins", [])):
         with suppress(TimeoutError):
             async with asyncio.timeout(20):

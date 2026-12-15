@@ -46,6 +46,9 @@ export interface KnownDevice {
 
 /** portcullis's /api/auth and /api/account routes. Stateless; the auth store holds the account. */
 export const authClient = {
+  setupStatus: () => apiRequest<{ required: boolean }>("GET", "/api/auth/setup"),
+  setup: (username: string, email: string, password: string, code: string) =>
+    apiRequest<void>("POST", "/api/auth/setup", { username, email, password, code }),
   me: () => apiRequest<Account>("GET", "/api/auth/me"),
   login: (username: string, password: string) =>
     apiRequest<Account>("POST", "/api/auth/login", { username, password }),

@@ -5,9 +5,7 @@ change) with three fixes: a taken email is a clean error instead of a
 database crash, a new email must be verified again before permissions come
 back, and a new password logs out every other session.
 
-The protected bootstrap admin is refused: its email and password come from
-BOOTSTRAP_ADMIN_* in .env and are reset from it on every start, so a change
-here would silently undo itself.
+The protected administrator keeps a verified email so it cannot lose staff access.
 """
 
 from __future__ import annotations
@@ -34,6 +32,8 @@ class AccountService:
     async def change_email(self, account: Account, current_password: str, new_email: str) -> bool:
         """Sets the new email as unverified. Returns False when it equals the
         current one (nothing changed, nothing to verify)."""
+        if account.is_protected:
+            raise AccountChangeError("The protected administrator's verified email cannot be changed here")
         await self._check(account, current_password)
         if new_email.lower() == account.email.lower():
             return False
@@ -54,9 +54,5 @@ class AccountService:
         await self._session.commit()
 
     async def _check(self, account: Account, current_password: str) -> None:
-        if account.is_protected:
-            raise AccountChangeError(
-                "This account's email and password come from .env (BOOTSTRAP_ADMIN_*) - change them there"
-            )
         if not await password_matches(account.password_hash, current_password):
             raise WrongPasswordError("Current password is incorrect")

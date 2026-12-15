@@ -1,10 +1,7 @@
-"""Loads gateways/<provider>/<gateway>.json base_url/model presets.
+"""Loads model and label presets from gateways/<provider>/<gateway>.json.
 
-Real secrets never live in that file: any "{ENV_VAR_NAME}" string value is
-a pointer, resolved here against the process environment (populated from
-.env by agent_config.py's _load_secrets_into_environ) - never
-taken literally. A gateway block with an unresolved placeholder just
-yields None for that key, same as the var being blank in .env.
+Only non-secret preset fields may refer to startup environment variables.
+Provider credentials are entered on the Model gateways page.
 """
 
 from __future__ import annotations
@@ -115,7 +112,7 @@ def gateway(provider: str, gateway_name: str) -> dict[str, Any]:
     that var is unset). Raises KeyError if provider/gateway_name isn't in
     gateways/."""
     block = load_gateways()[provider][gateway_name]
-    return {key: _resolve(value) for key, value in block.items()}
+    return {key: _resolve(block[key]) for key in ("model", "label", "prompt_cache") if key in block}
 
 
 @dataclass(frozen=True)

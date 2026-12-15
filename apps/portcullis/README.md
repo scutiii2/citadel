@@ -252,11 +252,7 @@ uv sync
 uv run python -m src.run
 ```
 
-On first start a missing `.env` is built from an old
-`secrets/secret_*.env` set if there is one, else from `.env.example`,
-`.data/portcullis/ember_api.db` is created, and the bootstrap admin account is made. If
-`BOOTSTRAP_ADMIN_PASSWORD` is empty, a random password is printed to the
-console once - save it.
+On an empty database, Portcullis prints a one-time setup code. Open Portcullis Admin to choose the first administrator's password. Existing databases retain their accounts and hashes. For offline `reset-password` and upgrade steps, see [deployment](../../docs/deployment.md#first-run-setup-and-password-recovery).
 
 Tests:
 
@@ -303,7 +299,7 @@ never grants; the MCP client's session `DELETE` has no body at all.)
 | `POST` | `/api/auth/verify-email` | cookie | `{code}` -> the account, now verified. `400` wrong/expired code. |
 | `POST` | `/api/auth/verify-email/resend` | cookie | `{sent: true}`; `503` if SMTP failed, `409` if already verified. |
 | `POST` | `/api/account/email` | cookie | `{current_password, email}` -> `{account, verification_email_sent, email_error}`. The new email is unverified (permissions off) until its emailed code is entered. `400` wrong password, `409` email taken or bootstrap admin. |
-| `POST` | `/api/account/password` | cookie | `{current_password, new_password}` (8+ chars) -> the account. Logs out every other session. `400` wrong password, `409` bootstrap admin (change it in `.env`). |
+| `POST` | `/api/account/password` | cookie | `{current_password, new_password}` (8+ chars) -> the account. Logs out every other session. `400` wrong password. |
 | `PATCH` | `/api/account/preferences` | logged in | `{prompt_suggestions: bool}`: whether chat suggests the next prompt. Returns the account. |
 | `GET` | `/api/account/devices` | cookie | Devices this account logged in from, most recent first: `[{id, label, user_agent, ip_subnet, first_seen_at, last_seen_at, current}]`. |
 | `DELETE` | `/api/account/devices/{id}` | cookie | `204`; its next login counts as a new device again. `404` unknown or another account's. |
@@ -435,9 +431,10 @@ makes every connection (it holds the address guard: public and private-LAN
 addresses only, never loopback, link-local or cloud-metadata ones).
 
 - **Headers are secrets.** They are stored as one Fernet token per extension,
-  made with `EMBER_SECRETS_KEY` in `.env`. The key is generated and appended to
-  `.env` on first start (a warning line, without the key, is logged once).
-  Keep it with any backup of `.env`. If it is lost or replaced, the affected
+  made with `ember-secrets.key` next to the Portcullis database. The key is generated
+  on first start and is never logged. On upgrade, copy the exact existing
+  `EMBER_SECRETS_KEY` value into this file before starting the new version.
+  Keep the file with database backups. If it is lost or replaced, the affected
   extensions show "Its headers can't be read" and are left out of turns until
   their headers are entered again; the others keep working. A value that is
   not a valid key stops startup with a one-line message. Needs the
@@ -794,7 +791,7 @@ migrations build, so a model edit without its migration is caught.
 
 ```
 configs/   config_app.json                    host, port, cookie, URLs, trusted proxies (the rest is in Admin)
-.env       BOOTSTRAP_ADMIN_* (+ .env.example); secrets/ is the old layout, read once to build it
+.env       optional startup overrides (see .env.example)
            (runtime data - ember_api.db, backups - is in .data/portcullis/ of the Citadel folder)
 src/
   run.py, app.py, config.py, db.py, deps.py, json_only.py, security.py, body_limit.py

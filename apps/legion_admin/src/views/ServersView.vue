@@ -86,6 +86,8 @@ const overrideNeedsConnectionToken = computed(() =>
 const invalidReason = computed(() => {
   if (!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(id.value)) return "Give the server an id: lowercase letters, digits, - or _.";
   if (label.value.trim() === "") return "Enter a name for the server.";
+  if (editing.value && servers.value[editing.value]?.auth?.type === "bearer_env"
+      && (!headerName.value.trim() || !headerValue.value.trim())) return "Replace the environment token with an Authorization header.";
   if (overrideNeedsConnectionToken.value) return "Add a connection token for the override.";
   if (transport.value === "stdio") return command.value.trim() === "" ? "Enter the command to run." : "";
   if (mode.value === "direct") return url.value.trim() === "" ? "Enter the server address." : "";
@@ -128,7 +130,7 @@ function open(serverId: string) {
   }
   command.value = server?.command ?? "";
   args.value = (server?.args ?? []).join(" ");
-  headerName.value = server?.auth?.type === "header" ? (server.auth.header_name ?? "") : "";
+  headerName.value = server?.auth?.type === "header" ? (server.auth.header_name ?? "") : server?.auth?.type === "bearer_env" ? "Authorization" : "";
   hadHeader.value = server?.auth?.type === "header" && !!server.auth.has_value;
   headerValue.value = "";
   error.value = notice.value = "";
@@ -214,12 +216,9 @@ function entry(): McpServer {
     body.command = command.value.trim();
     body.args = args.value.split(/\s+/).filter(Boolean);
   }
-  const old = editing.value ? servers.value[editing.value]?.auth : undefined;
   if (headerName.value.trim()) {
     body.auth = { type: "header", header_name: headerName.value.trim() };
     if (headerValue.value) body.auth.header_value = headerValue.value;
-  } else if (old && old.type !== "header") {
-    body.auth = { type: old.type, env_var: old.env_var };
   }
   return body;
 }
@@ -409,7 +408,7 @@ watch(editing, () => { tab.value = "general"; });
         <dt>Authentication</dt>
         <dd>{{ selectedServer.auth?.type === "header"
           ? `Header ${selectedServer.auth.header_name ?? ""}, token ${selectedServer.auth.has_value ? "saved" : "not saved"}`
-          : selectedServer.auth?.type === "env" ? `Environment variable ${selectedServer.auth.env_var ?? ""}`
+          : selectedServer.auth?.type === "bearer_env" ? "Environment token needs replacement"
           : "None" }}</dd>
       </dl>
       <p class="muted">{{ notice || "Changes take effect at Legion’s next start." }}</p>

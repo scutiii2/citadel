@@ -10,16 +10,14 @@ import asyncio
 import secrets
 from dataclasses import dataclass
 from datetime import timedelta
-from pathlib import Path
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from src.db import utcnow
-from src.models import Account, LoginAttempt, Permission, Role
+from src.models import Account, AuthSession, LoginAttempt, Permission, Role
 from src.services.permissions import ADMIN_ROLE, ALL_PERMISSIONS, is_known_permission, DEFAULT_ROLE_PERMISSIONS
-from src.utils.config_loader import load_env_secrets
 
 LOGIN_ATTEMPT_RETENTION = timedelta(days=30)
 
@@ -88,41 +86,31 @@ class AuthService:
         await self._session.commit()
         return result.rowcount or 0
 
-    async def ensure_bootstrap_admin(self, env_path: Path) -> str | None:
-        """Makes sure the Administrator role holds every permission and that
-        the protected admin account exists and matches
-        the BOOTSTRAP_ADMIN_* values in .env. Returns a generated password when one had
-        to be made up (the caller prints it once), else None."""
-        role = await self._ensure_admin_role()
+    async def setup_pending(self) -> bool:
+        return await self._session.scalar(select(Account.id).limit(1)) is None
 
-        env = load_env_secrets(env_path)
-        username = env.get("BOOTSTRAP_ADMIN_USERNAME") or "admin"
-        email = env.get("BOOTSTRAP_ADMIN_EMAIL") or "admin@example.com"
-        password = env.get("BOOTSTRAP_ADMIN_PASSWORD") or ""
-
-        existing = await self._session.scalar(select(Account).where(Account.is_protected.is_(True)))
-        if existing is not None:
-            await self._sync_admin(existing, username, email, password)
-            return None
-
-        if await self._session.scalar(select(func.count()).select_from(Account)):
-            return None  # other accounts exist; never invent an admin next to them
-
-        generated = None
-        if not password:
-            password = generated = secrets.token_urlsafe(16)
-        admin = Account(
-            username=username,
-            email=email,
-            password_hash=await hash_password(password),
-            is_protected=True,
-            # The operator configured this address; there's no one to send a code to yet.
-            email_verified=True,
-        )
-        admin.roles.append(role)
-        self._session.add(admin)
+    async def create_first_admin(self, username: str, email: str, password: str) -> bool:
+        password_hash = await hash_password(password)
+        # Only one request can check and claim an empty database, even across workers.
+        await self._session.execute(text("BEGIN IMMEDIATE"))
+        if not await self.setup_pending():
+            await self._session.rollback()
+            return False
+        role = await self._session.scalar(select(Role).where(Role.name == ADMIN_ROLE))
+        self._session.add(Account(username=username, email=email, password_hash=password_hash,
+                                  is_protected=True, email_verified=True, roles=[role]))
         await self._session.commit()
-        return generated
+        return True
+
+    async def reset_admin_password(self, password: str) -> str | None:
+        admin = (await self._session.scalars(select(Account).where(Account.is_protected.is_(True)))).one_or_none()
+        if admin is None:
+            return None
+        admin.password_hash = await hash_password(password)
+        await self._session.execute(delete(AuthSession).where(AuthSession.account_id == admin.id))
+        await self._session.execute(delete(LoginAttempt).where(LoginAttempt.account_id == admin.id))
+        await self._session.commit()
+        return admin.username
 
     async def ensure_default_role(self, name: str) -> None:
         """Creates the role new registrations get, if missing, with
@@ -149,7 +137,7 @@ class AuthService:
                 existing[name].description = description
         return existing
 
-    async def _ensure_admin_role(self) -> Role:
+    async def ensure_admin_role(self) -> None:
         existing = await self._ensure_permissions()
 
         role = await self._session.scalar(select(Role).where(Role.name == ADMIN_ROLE))
@@ -157,13 +145,4 @@ class AuthService:
             role = Role(name=ADMIN_ROLE, description="Full-access bootstrap role")
             self._session.add(role)
         role.permissions = [p for name, p in existing.items() if is_known_permission(name)]
-        await self._session.commit()
-        return role
-
-    async def _sync_admin(self, admin: Account, username: str, email: str, password: str) -> None:
-        admin.username = username
-        admin.email = email
-        # No configured password: keep the current one rather than rotating it.
-        if password and not await password_matches(admin.password_hash, password):
-            admin.password_hash = await hash_password(password)
         await self._session.commit()

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from src.citadel_auth import settings_store, resolved
+from src.gateway import sealing
 
 
 class ConfigError(ValueError):
@@ -36,6 +37,7 @@ class OriginRef:
 
     origin_id: str
     header_value: str | None = field(default=None, repr=False)
+    credential_unavailable: bool = False
 
 
 @dataclass(frozen=True)
@@ -144,8 +146,21 @@ def _build_server(server_id: str, raw: dict[str, Any]) -> ServerConfig:
     )
 
 
+def server_credentials(entry: dict[str, Any], *, encrypt: bool = False) -> dict[str, Any]:
+    """Seal or open only the parent and per-origin HTTP credential fields."""
+    transform = sealing.seal_fields if encrypt else sealing.unseal_fields
+    out = dict(entry)
+    if isinstance(auth := entry.get("auth"), dict):
+        out["auth"] = transform(auth, ("header_value",))
+    if isinstance(origins := entry.get("origins"), list):
+        out["origins"] = [transform(item, ("header_value",)) for item in origins]
+    return out
+
+
 def validate_server(server_id: str, raw: dict[str, Any]) -> ServerConfig:
     """One entry checked as a server; raises ConfigError."""
+    if isinstance(auth := raw.get("auth"), dict) and auth.get("type") == "bearer_env":
+        raise ConfigError("Replace the legacy environment token with an Authorization header.")
     return _build_server(server_id, raw)
 
 
@@ -176,6 +191,14 @@ def load_servers_config(
         if main.get("transport") == "http" and not main.get("url") and "origins" not in main:
             raw_data["main"] = {**main, "url": resolved(url_overrides["main"])}
     servers = {server_id: _build_server(server_id, raw) for server_id, raw in raw_data.items()}
+    for server_id, server in servers.items():
+        opened = server_credentials(raw_data[server_id])
+        if server.auth and server.auth.type == "header":
+            auth = replace(server.auth, header_value=opened["auth"]["header_value"])
+            origins = tuple(replace(ref, header_value=item.get("header_value"),
+                                    credential_unavailable=bool(ref.header_value and not item.get("header_value")))
+                            for ref, item in zip(server.origins, opened.get("origins", [])))
+            servers[server_id] = replace(server, auth=auth, origins=origins)
     for server_id, url in (url_overrides or {}).items():
         config = servers.get(server_id)
         if config is not None and config.transport == "http" and not config.origins:

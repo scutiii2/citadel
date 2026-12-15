@@ -33,6 +33,8 @@ async def probe_server(entry: dict[str, Any]) -> dict[str, Any]:
     if entry.get("transport") != "http":
         return {"ok": False, "code": "STDIO", "message": "Only http connections can be tested from here.", "origins": []}
     auth = entry.get("auth") if isinstance(entry.get("auth"), dict) else {}
+    if auth.get("type") == "bearer_env" or (auth.get("type") == "header" and not auth.get("header_value")):
+        return {"ok": False, "code": "AUTH", "message": "Replace the unavailable credential in Legion Admin.", "origins": []}
     path = entry.get("path") or "/mcp"
     targets: list[tuple[str, str | None]] = []
     if isinstance(entry.get("url"), str):
@@ -44,6 +46,9 @@ async def probe_server(entry: dict[str, Any]) -> dict[str, Any]:
     for address, own_token in targets:
         if not address:
             results.append({"ok": False, "code": "GONE", "message": "This address left Treasury's catalog."})
+            continue
+        if own_token == "":
+            results.append({"ok": False, "code": "AUTH", "message": "Replace this address's unavailable credential."})
             continue
         token = own_token or auth.get("header_value")
         headers = {auth["header_name"]: token} if auth.get("type") == "header" and auth.get("header_name") and token else {}

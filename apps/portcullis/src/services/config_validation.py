@@ -25,7 +25,6 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
-from dotenv import dotenv_values
 
 from src.config import Settings
 from src.citadel_auth import service_client
@@ -162,19 +161,6 @@ def _check_agents(data: Any) -> list[Problem]:
     return problems
 
 
-def _check_bootstrap_admin(env: dict[str, str]) -> list[Problem]:
-    email = env.get("BOOTSTRAP_ADMIN_EMAIL", "")
-    if email and "@" not in email:
-        return [("BOOTSTRAP_ADMIN_EMAIL", "must be an email address")]
-    return []
-
-
-_ENV_CHECKS: tuple[Callable[[dict[str, str]], list[Problem]], ...] = (_check_bootstrap_admin,)
-
-# What in .env only warrants a warning.
-_ENV_WARNINGS: tuple[Callable[[dict[str, str]], list[Problem]], ...] = ()
-
-
 def _read_json(path: Path, name: str, issues: list[ConfigIssue]) -> Any:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -205,20 +191,6 @@ def collect_issues(settings: Settings) -> list[ConfigIssue]:
         if agents is not None:
             issues.extend(ConfigIssue(f"agents registry ({registry.name})", k, m) for k, m in _check_agents(agents))
 
-    env_name = settings.env_path.name
-    if not settings.env_path.exists():
-        issues.append(ConfigIssue(env_name, "-", "file is missing (copy it from .env.example)"))
-        return issues
-    env = {k: (v or "").strip() for k, v in dotenv_values(settings.env_path).items()}
-    for check in _ENV_CHECKS:
-        issues.extend(ConfigIssue(env_name, k, m) for k, m in check(env))
-    for check in _ENV_WARNINGS:
-        issues.extend(ConfigIssue(env_name, k, m, WARNING) for k, m in check(env))
-    issues.extend(
-        ConfigIssue(env_name, key, "is still a placeholder value", WARNING)
-        for key, value in env.items()
-        if value and _PLACEHOLDER.search(value) and not key.startswith("SMTP_") and key != "MAIL_FROM_ADDRESS"
-    )
     return issues
 
 

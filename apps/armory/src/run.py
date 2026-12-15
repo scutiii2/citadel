@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 # Must run before any src.* import: Settings' defaults read os.getenv() at import time.
-# A missing .env is built from the legacy .secrets/*.env files, else .env.example.
-from src.utils.env_file import load_env_file
+# Only optional startup settings are supported here. Do not import old secret files.
+from dotenv import load_dotenv
 
-load_env_file()
+load_dotenv(".env")
 
 from src.capabilities.email.health_tool import register_health_tool  # noqa: E402
 from src.config import settings  # noqa: E402

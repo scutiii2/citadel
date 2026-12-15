@@ -252,7 +252,7 @@ class McpClientRegistry:
 
     def _eligible_origins(self, config: ServerConfig) -> list[OriginRef]:
         now = self._clock()
-        return [ref for ref in config.origins if self._down.get((config.id, ref.origin_id), 0.0) <= now]
+        return [ref for ref in config.origins if not ref.credential_unavailable and self._down.get((config.id, ref.origin_id), 0.0) <= now]
 
     async def _drop_origin(self, server_id: str) -> None:
         session = self._sessions.pop(server_id, None)

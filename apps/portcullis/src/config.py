@@ -8,14 +8,11 @@ from pathlib import Path
 
 from src.citadel_auth import apply_root_env, data_dir
 from src.utils.config_loader import load_json_config
-from src.utils.env_file import ensure_env_file
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 apply_root_env(PROJECT_DIR)  # the Citadel root .env overrides this service's .env
 CONFIGS_DIR = PROJECT_DIR / "configs"
 ENV_PATH = PROJECT_DIR / ".env"
-# Pre-.env layout: one secret_*.env file per concern. Read once to build .env.
-LEGACY_SECRETS_DIR = PROJECT_DIR / "secrets"
 
 
 
@@ -156,12 +153,10 @@ class Settings:
 
 
 def load_settings() -> Settings:
-    """Reads config_app.json and makes
-    sure .env exists (built from the old secrets/ files, else .env.example).
+    """Reads config_app.json and the saved policy settings.
     EMBER_API_HOST / EMBER_API_PORT win over the file, so a launcher or
     container can pick the port."""
     raw = load_json_config(CONFIGS_DIR / "config_app.json")
-    ensure_env_file(ENV_PATH, ENV_PATH.with_name(".env.example"), LEGACY_SECRETS_DIR)
     database_path = _project_path(raw["database_path"]) if raw.get("database_path") else data_dir(PROJECT_DIR) / "ember_api.db"
     # The policy settings an administrator edits (session length, rate limit, backups...) are not in the file.
     from src.services import app_policy  # here, not at the top: app_policy imports this module

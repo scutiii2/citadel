@@ -8,6 +8,7 @@ export interface ToolService {
   enabled: boolean;
   service_id: string | null;
   has_token: boolean;
+  builtin: boolean;
   origins: ToolOrigin[];
   ready: boolean;
   reason: string | null;
