@@ -206,7 +206,7 @@ async def admin_test(name: str, request: Request, store: ToolStore = Depends(_st
     headers = {"X-Requester-Username": who.username, "X-Requester-Email": who.email, "X-Requester-Uid": who.uid}
     http: httpx.AsyncClient = request.app.state.tool_http
     check = {"bard": ("GET", "/api/voices", 200, None), "scribe": ("POST", "/api/transcribe?voice_gate=invalid", 422, "bad_voice_gate"),
-             "reader": ("POST", "/api/parse", 422, "invalid_request")}[name]
+             "reader": ("POST", "/api/read", 422, "invalid_request")}[name]
     results = []
     for origin in record["origins"]:
         address = outside.origin_address(origin["origin_id"])

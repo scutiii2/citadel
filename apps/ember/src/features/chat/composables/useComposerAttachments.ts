@@ -29,7 +29,7 @@ export function useComposerAttachments() {
     error: string;
     pages?: number;
     kind?: string;
-    /** The original file, kept only while Reader can still be asked to read it. */
+    /** The original file, kept only while Lens can still be asked to read it. */
     source?: File;
     ocr?: "reading" | "error";
     /** How the file was read beyond its text preview. */
@@ -89,7 +89,7 @@ export function useComposerAttachments() {
     return a.state === "ready" && !!a.source && !a.read && !connections.reason("reader");
   }
 
-  /** Only on the user's request: Reader's text replaces the preview. */
+  /** Only on the user's request: Lens's text replaces the preview. */
   async function readWithOcr(id: number): Promise<void> {
     const live = attachments.value.find((a) => a.id === id);
     if (!live || !canRead(live) || live.ocr === "reading") return;
@@ -97,7 +97,7 @@ export function useComposerAttachments() {
     try {
       const result = await attachmentsClient.document(live.source!);
       if (result.read !== "reader") {
-        throw new Error(live.kind === "image" ? "Reader could not read it. The model still sees the image." : "Reader could not read it.");
+        throw new Error(live.kind === "image" ? "Lens could not read it. The model still sees the image." : "Lens could not read it.");
       }
       Object.assign(live, {
         text: withReadText(live.text, result.text), chars: result.char_count, truncated: result.truncated,

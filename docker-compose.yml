@@ -178,6 +178,70 @@ services:
       start_period: 10s
     networks: [web]
 
+  # Tool services, built from their own repos at each `up -d --build` and reached by name on core.
+  # Each one refuses to start while TOOL_SERVICES_ADMIN_PASSWORD (root .env) is empty; the rest of the stack runs.
+  bard:
+    build: https://github.com/ScutiToolServices/Bard.git#release
+    image: citadel-bard
+    restart: unless-stopped
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    environment:
+      SERVICE_ADMIN_PASSWORD: ${TOOL_SERVICES_ADMIN_PASSWORD:-}
+      SERVICE_DATA_DIR: /data
+      SERVICE_PORT: "29400"
+    ports:
+      - "${TOOL_SERVICES_BIND:-0.0.0.0}:29400:29400"
+    volumes:
+      - bard_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:29400/health', timeout=5)"]
+      interval: 15s
+      timeout: 6s
+      start_period: 30s
+    networks: [core]
+
+  scribe:
+    build: https://github.com/ScutiToolServices/Scribe.git#release
+    image: citadel-scribe
+    restart: unless-stopped
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    environment:
+      SERVICE_ADMIN_PASSWORD: ${TOOL_SERVICES_ADMIN_PASSWORD:-}
+      SERVICE_DATA_DIR: /data
+      SERVICE_PORT: "29401"
+      SERVICE_OLLAMA_URL: ${SERVICE_OLLAMA_URL:-http://host.docker.internal:11434}
+    ports:
+      - "${TOOL_SERVICES_BIND:-0.0.0.0}:29401:29401"
+    volumes:
+      - scribe_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:29401/health', timeout=5)"]
+      interval: 15s
+      timeout: 6s
+      start_period: 30s
+    networks: [core]
+
+  # Lens: replaces Reader.
+  lens:
+    build: https://github.com/ScutiToolServices/Lens.git#release
+    image: citadel-lens
+    restart: unless-stopped
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    environment:
+      SERVICE_ADMIN_PASSWORD: ${TOOL_SERVICES_ADMIN_PASSWORD:-}
+      SERVICE_DATA_DIR: /data
+      SERVICE_PORT: "29403"
+    ports:
+      - "${TOOL_SERVICES_BIND:-0.0.0.0}:29403:29403"
+    volumes:
+      - lens_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:29403/health', timeout=5)"]
+      interval: 15s
+      timeout: 6s
+      start_period: 30s
+    networks: [core]
+
   portcullis:
     build: ./apps/portcullis
     restart: unless-stopped
@@ -314,3 +378,10 @@ volumes:
   identity_portcullis:
   ranger_token:
   ranger_data:
+  # Same names as the standalone stacks used, so their tokens, settings and models carry over.
+  bard_data:
+    name: bard_bard_data
+  scribe_data:
+    name: scribe_scribe_data
+  lens_data:
+    name: lens_lens_data

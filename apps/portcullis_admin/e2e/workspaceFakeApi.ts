@@ -45,7 +45,7 @@ const ADMIN_PERMISSIONS = [
   { name: "chat.use", description: "Chat with the agent" },
   { name: "tools.view", description: "Run mcp_server tools" },
   { name: "roles.manage", description: "Manage accounts" },
-  { name: "tool_services.manage", description: "Add, test and remove the Bard, Scribe and Reader connections in Stronghold Admin" },
+  { name: "tool_services.manage", description: "Add, test and remove the Bard, Scribe and Lens connections in Stronghold Admin" },
 ];
 
 const json = (route: Route, body: unknown, status = 200) =>

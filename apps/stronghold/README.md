@@ -42,7 +42,7 @@ In Docker: `dev_deploy.bat` rebuilds and restarts the `stronghold` container fro
 | `/stack/...` | Short-term memory for a single chat. Portcullis exposes this under `/api/chats/{id}/stack`. |
 | `/tickets/...`, `/ticket-admin/...` | Support tickets, staff triage and the account's read receipts. Portcullis exposes them as `/api/tickets/...` (`tickets.create`) and `/api/admin/tickets...`, `/api/admin/ticket-groups...` (`tickets.manage`) |
 | `/triage/titles`, `/triage/ask` | Option titles from the `title-writer` agent and typed questions to the Triage Assistant (agent `triage-assistant`, which asks its own model list); both count toward the token limits. Portcullis exposes them as `/api/triage/...` after checking `chat.use` |
-| `/attachments/...` | Text extraction (`text`), PDFs and tables stored by Armory (`pdf`, `table`), plus Stronghold calls for Scribe audio (`audio`, `dictate`, `dictate/partial`) or Reader documents (`document`). Portcullis forwards the JSON endpoints and dictation to Stronghold. Attachment previews retain the Armory content stream |
+| `/attachments/...` | Text extraction (`text`), PDFs and tables stored by Armory (`pdf`, `table`), plus Stronghold calls for Scribe audio (`audio`, `dictate`, `dictate/partial`) or Lens documents (`document`). Portcullis forwards the JSON endpoints and dictation to Stronghold. Attachment previews retain the Armory content stream |
 | `/chats...`, `/chat-folders...` | Chat history (details and transcript in separate documents), folders and search. Portcullis exposes them as `/api/chats` and `/api/chat-folders` and Stronghold runs the answers (`/turns`). Deleting chats revokes their share links first, inside the same call |
 | `/account-agents...` | The specialist agents an account switched off (Treasury, collection `account_agents`). Portcullis exposes it as `/api/account-agents` and reads the list when a chat turn starts |
 | `/user-extensions...` | An account's own MCP servers: stored with encrypted headers (collection `user_extensions`), probed through Legion for status and tools. Portcullis exposes them as `/api/user-extensions` (`chat.use` to read, `extensions.personal.manage` to change) and reads `GET /user-extensions/for-turn` when a chat turn starts |
@@ -165,21 +165,21 @@ The personal and global BM25 scores come from separate corpora. Personal files c
 
 ## Tool services
 
-Stronghold calls Bard for speech, Scribe for dictation and audio attachments, and Reader for document attachments. Configure these three services in **Stronghold Admin → Tool services**. Stronghold stores one record per service in its `settings.db` table `tool_services`. A record holds `enabled`, a Treasury `service_id`, an ordered list of `{origin_id, header_value?}` references, and a parent `token`. Treasury stores the addresses and lists Stronghold in `used_by`. Admin responses expose token-presence flags. Each request sends `X-Internal-Token` only to its selected origin, using that origin's override when present.
+Stronghold calls Bard for speech, Scribe for dictation and audio attachments, and Lens for document attachments (its internal id is still `reader`). Configure these three services in **Stronghold Admin → Tool services**. Stronghold stores one record per service in its `settings.db` table `tool_services`. A record holds `enabled`, a Treasury `service_id`, an ordered list of `{origin_id, header_value?}` references, and a parent `token`. Treasury stores the addresses and lists Stronghold in `used_by`. Admin responses expose token-presence flags. Each request sends `X-Internal-Token` only to its selected origin, using that origin's override when present.
 
 REST calls try the next origin on a connection refusal or connect timeout. A transport failure after a connection may have been made fails the call and puts that origin on a 30-second cooldown. An HTTP reply ends the attempt. File requests use the origin recorded when Stronghold received the file ID. The newest 2,000 mappings live in memory and include the account and service. A missing mapping returns 404, including pre-cutover clips, clips made through a Legion MCP connection straight to Bard, and mappings lost to eviction or restart. Stronghold's own speech tools record the mapping. Legion selects its MCP origin separately. If the backing stores are separate, an MCP tool can miss an attachment that Stronghold uploaded to a backup. If a Scribe connection cannot open, a new dictation stream can use the backup. The current stream is never replayed.
 
-A PDF with no readable text is sent to Reader at upload (110 seconds for upload and parse). The reply's `read` field is
-`reader` with the text, or `pages` when Reader is not configured or cannot read it; the model is then shown the pages.
+A PDF with no readable text is sent to Lens at upload (110 seconds for upload and read). The reply's `read` field is
+`reader` with the text, or `pages` when Lens is not configured or cannot read it; the model is then shown the pages.
 `/attachments/document` does the same when the user asks, and replies `{filename, text, char_count, truncated, read}`.
 Stored audio is sent to Scribe the same way: `read` is `scribe` with the transcript, or `listen` when Legion has to
 transcribe it. `/attachments/audio` remains for older clients.
 
-Uploads are capped at 20 MB, JSON at 1 MB (4 KB for Reader parse), and REST requests at 120 seconds. Bard audio supports Range and streams up to 64 MB within 120 seconds. Scribe allows one live stream per account with 150 seconds of PCM audio, frames up to 64,000 bytes, a 15-second idle limit, and a 120-second final-result limit.
+Uploads are capped at 20 MB, JSON at 1 MB (4 KB for a Lens read request; a Lens read reply may be 4 MB), and REST requests at 120 seconds. Bard audio supports Range and streams up to 64 MB within 120 seconds. Scribe allows one live stream per account with 150 seconds of PCM audio, frames up to 64,000 bytes, a 15-second idle limit, and a 120-second final-result limit.
 
 | Route | Purpose |
 |---|---|
-| `GET /tool-services/status` | Configuration readiness for Bard, Scribe, and Reader |
+| `GET /tool-services/status` | Configuration readiness for Bard, Scribe, and Lens |
 | `GET /speech/audio/{file_id}` | Stream Bard audio from its origin with Range support |
 | `WS /speech/dictate` | Relay PCM and stop frames to Scribe and return partial and final transcripts |
 | `GET /admin/tool-services` | List saved connection metadata and token-presence flags |

@@ -54,7 +54,7 @@ ALL_PERMISSIONS = MappingProxyType({
     SETTINGS_MANAGE: "Change workspace settings",
     CAPABILITIES_MANAGE: "Enable, disable and discover shared capabilities",
     USAGE_ALL_VIEW: "View usage across all accounts",
-    TOOL_SERVICES_MANAGE: "Add, test and remove the Bard, Scribe and Reader connections in Stronghold Admin",
+    TOOL_SERVICES_MANAGE: "Add, test and remove the Bard, Scribe and Lens connections in Stronghold Admin",
     LOGS_VIEW: "Read the activity log (logins, account and admin changes)",
     LOGS_ERRORS_VIEW: "Read the error log",
     LOGS_CHAT_VIEW: "Read the chat-turn log (every account's questions and answers)",

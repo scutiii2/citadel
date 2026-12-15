@@ -125,7 +125,7 @@ describe("scanned and read documents", () => {
     text: "", char_count: 0, truncated: false, table: null, read: "pages" as const,
   };
 
-  it("matches only the formats Reader reads", () => {
+  it("matches only the formats Lens reads", () => {
     expect(DOCUMENT_FILE.test("scan.PDF")).toBe(true);
     expect(DOCUMENT_FILE.test("photo.jpeg")).toBe(true);
     expect(DOCUMENT_FILE.test("photo.heic")).toBe(false);
@@ -145,7 +145,7 @@ describe("scanned and read documents", () => {
     expect(markScan(marked)).toBe(marked);
   });
 
-  it("puts what Reader read under the id line", () => {
+  it("puts what Lens read under the id line", () => {
     expect(withReadText(fileText({ ...scan, read: null, text: "old" }), "new").split("\n")).toEqual([
       fileHeader({ ...scan, read: null }), "new",
     ]);

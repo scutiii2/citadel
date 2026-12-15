@@ -284,10 +284,14 @@ Include `<brain root>/_global/` in the same backups as `<brain root>/accounts/`.
 
 ## Tool services
 
-Before using read aloud, dictation, audio attachments, or document attachments, configure Bard, Scribe, and Reader in **Stronghold Admin → Tool services**. Deploy compatible builds of Stronghold, Portcullis, and Stronghold Admin together.
+Before using read aloud, dictation, audio attachments, or document attachments, configure Bard, Scribe, and Lens in **Stronghold Admin → Tool services**. Deploy compatible builds of Stronghold, Portcullis, and Stronghold Admin together.
 
-1. Enter each REST address. On the shared Docker network, use `http://bard:29400`, `http://scribe:29401`, and `http://reader:29402`. Treasury must be reachable to register addresses. Enter a service name when Treasury does not recognize an address.
-2. Enter the same per-caller tool tokens used before the move. Add backups in order and supply per-address tokens where needed. Save and use **Test** to check the saved addresses and credentials.
+Set `TOOL_SERVICES_ADMIN_PASSWORD` in the root `.env` first; without it the three tool services do not start. If Bard, Scribe or Lens ran as their own stacks on this machine, stop those first (same ports); the stack reuses their data volumes, so their tokens and settings remain. Stop an old Reader stack too: Lens replaces it and does not take over its data.
+
+Lens reads with its built-in OCR model after you press **Download** once on its admin page (`http://<host>:29403/admin/`), or with an OCR connection saved there. Coming from Reader, make a new token on that page, then in Stronghold Admin replace the old address with `http://lens:29403` and save the new token.
+
+1. Enter each REST address. Citadel's `docker-compose.yml` builds Bard, Scribe and Lens, so use `http://bard:29400`, `http://scribe:29401`, and `http://lens:29403`. Treasury must be reachable to register addresses. Enter a service name when Treasury does not recognize an address.
+2. For Bard and Scribe, enter the same per-caller tool tokens used before the move. Add backups in order and supply per-address tokens where needed. Save and use **Test** to check the saved addresses and credentials.
 3. Confirm read aloud, live dictation, and attachments. The Portcullis reverse proxy must pass WebSocket upgrades and allow connections to stay open for at least 270 seconds. The Config issues page identifies missing configurations.
 
 Armory's REST façade and dictation relay are gone (Plan 22). Its Connections page remains because extensions are still stored as connection records there. Citadel's speech, dictation, and attachment features use the new Stronghold configuration. Stronghold only streams Bard files whose origin it recorded, so clips created before cutover or through Bard's MCP tool return 404. Legion chooses MCP origins independently. Separate Scribe or Reader backing stores can make files uploaded to a REST backup unavailable to an agent using a different origin.

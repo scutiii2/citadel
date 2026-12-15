@@ -29,7 +29,7 @@ export const TABLE_FILE = /\.(csv|xlsx)$/i;
 /** Audio files, which may be larger than other attachments. */
 export const AUDIO_FILE = /\.(mp3|wav|m4a|ogg|flac|webm)$/i;
 
-/** Images and PDFs Reader can read (it reads fewer formats than the file store keeps). */
+/** Images and PDFs Lens can read (it reads fewer formats than the file store keeps). */
 export const DOCUMENT_FILE = /\.(pdf|png|jpe?g|webp)$/i;
 
 /** How many PDF pages Legion shows the model per turn (its `images.MAX_PAGES`). */
@@ -99,7 +99,7 @@ export function markScan(text: string): string {
   return text.replace(/^(\[File file_id: [^|\]]+ \| pdf \| \d+ pages) \| (?!scan)/, "$1 | scan | ");
 }
 
-/** Attachment text with everything under the id line replaced by what Reader read. */
+/** Attachment text with everything under the id line replaced by what Lens read. */
 export function withReadText(text: string, read: string): string {
   return text.startsWith("[File file_id: ") ? `${text.slice(0, text.indexOf("\n"))}\n${read}` : read;
 }

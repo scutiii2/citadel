@@ -1,4 +1,4 @@
-"""Bard, Scribe and Reader over REST, from the connections Stronghold holds. Armory no longer serves these routes."""
+"""Bard, Scribe and Lens over REST, from the connections Stronghold holds. Armory no longer serves these routes."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from src.tool_services.store import REQUIRED, ToolStore, ready_status, token_for
 
 MAX_FILE = 20 * 1024 * 1024
 MAX_JSON = 1024 * 1024
+MAX_READ_JSON = 4 * 1024 * 1024
 READ_SECONDS = 15
 REQUEST_SECONDS = 120
 COOLDOWN_SECONDS = 30.0
@@ -40,7 +41,7 @@ FEATURES = {
     "/connections/scribe/transcribe-partial": Feature("scribe", "/api/transcribe-partial", "POST", "file"),
     "/connections/scribe/files": Feature("scribe", "/api/files", "POST", "file"),
     "/connections/reader/files": Feature("reader", "/api/files", "POST", "file"),
-    "/connections/reader/parse": Feature("reader", "/api/parse", "POST", "json"),
+    "/connections/reader/read": Feature("reader", "/api/read", "POST", "json"),
 }
 AUDIO = Feature("bard", "/api/files/{file_id}", "GET")
 
@@ -157,7 +158,7 @@ class ToolServices:
             async with asyncio.timeout_at(deadline):
                 if response.status_code != 200:
                     raise await self._refusal(name, response, token)
-                result = await _read_json(response)
+                result = await _read_json(response, MAX_READ_JSON if feature.upstream == "/api/read" else MAX_JSON)
             file_id = result.get("file_id")
             if valid_id(file_id):
                 self._remember(name, uid, file_id, origin_id)
@@ -232,10 +233,10 @@ class ToolServices:
         return response
 
 
-async def _read_json(response: httpx.Response) -> dict:
+async def _read_json(response: httpx.Response, limit: int = MAX_JSON) -> dict:
     data = bytearray()
     async for chunk in response.aiter_bytes(chunk_size=65536):
-        if len(data) + len(chunk) > MAX_JSON:
+        if len(data) + len(chunk) > limit:
             raise ValueError("Response is too large.")
         data.extend(chunk)
     value = json.loads(data)

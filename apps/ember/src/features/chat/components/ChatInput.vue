@@ -593,7 +593,7 @@ function onKeydown(event: KeyboardEvent): void {
             <small v-if="a.state === 'ready' && a.truncated">(cut to {{ a.chars.toLocaleString() }} characters)</small>
             <small v-if="a.state === 'ready' && a.pages">({{ pagesNote(a.pages, a.read === "pages") }})</small>
             <small v-if="a.state === 'ready' && a.rows">({{ a.rows.toLocaleString() }} rows, {{ a.columns }} columns)</small>
-            <small v-if="a.state === 'ready' && a.read === 'reader'">(read by Reader)</small>
+            <small v-if="a.state === 'ready' && a.read === 'reader'">(read by Lens)</small>
             <small v-if="a.state === 'ready' && a.read === 'scribe'">(read by Scribe)</small>
             <small v-if="a.state === 'ready' && a.read === 'listen'">(will be transcribed)</small>
             <small v-if="a.ocr === 'error'">(OCR failed: {{ a.error }})</small>

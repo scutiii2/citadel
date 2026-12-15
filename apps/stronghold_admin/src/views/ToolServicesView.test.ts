@@ -17,8 +17,8 @@ const services: ToolService[] = [
   bard,
   { name: "scribe", label: "Scribe", enabled: true, service_id: null, has_token: false,
     origins: [], ready: false, reason: "Configure Scribe in Stronghold Admin." },
-  { name: "reader", label: "Reader", enabled: false, service_id: null, has_token: false,
-    origins: [], ready: false, reason: "Reader is disabled in Stronghold Admin." },
+  { name: "reader", label: "Lens", enabled: false, service_id: null, has_token: false,
+    origins: [], ready: false, reason: "Lens is disabled in Stronghold Admin." },
 ];
 
 beforeAll(() => {
@@ -58,6 +58,13 @@ describe("ToolServicesView", () => {
     await wrapper.get('button[aria-label="Open Bard"]').trigger("click");
     const card = wrapper.get('[data-test="service-bard"]');
     expect(card.findAll("input[type=password]").map(({ element }) => (element as HTMLInputElement).value)).toEqual(["", ""]);
+  });
+
+  it("offers Lens by its own name and port for the reader service", async () => {
+    const { wrapper } = await mounted(false);
+    await wrapper.get('button[aria-label="Open Lens"]').trigger("click");
+    const offered = wrapper.get('[data-test="service-reader"] [data-test="preset"]').findAll("option").map((option) => option.element.value);
+    expect(offered).toEqual(expect.arrayContaining(["http://lens:29403", "http://host.docker.internal:29403"]));
   });
 
   it("fills the primary address from a grouped preset and looks it up", async () => {
