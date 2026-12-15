@@ -1,27 +1,20 @@
-"""The connections and cache defaults an administrator edits on the Connections page of Treasury Admin.
-
-A saved connection replaces the built-in one of its name (or adds one); removing it brings the built-in back. A secret
-never lives here: a Postgres `dsn` must be a `${NAME}` placeholder whose value is in Treasury's `.env`. A new
-connection is offered to the instances at once; changing or removing one that may be open is used from the next start.
-"""
+"""Treasury's Connections page; a Postgres address is encrypted and write-only."""
 
 from __future__ import annotations
 
-import os
 import re
 from pathlib import Path
 from typing import Any
 
-from dotenv import dotenv_values
+from urllib.parse import urlsplit
 
 from src import config
 from src.backends.factory import BACKEND_TYPES
 from src.cache import CacheSettings
-from src.citadel_auth import settings_store
+from src.citadel_auth import secret_storage, settings_store
 from src.registry import InstanceManager
 
 NAME = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
-_PLACEHOLDER_ONLY = re.compile(r"^\$\{[A-Za-z_][A-Za-z0-9_]*\}$")
 # The options each type reads (factory.py); anything else is refused so a typo is not saved silently.
 OPTIONS = {
     "sqlite": {"path"},
@@ -33,10 +26,6 @@ COMMON = {"type", "allow_raw_sql", "cache"}
 
 class ConnectionAdminError(ValueError):
     """A change is refused; the message is safe to show."""
-
-
-def _env() -> dict[str, str]:
-    return {k: v for k, v in {**dotenv_values(config.ENV_PATH), **os.environ}.items() if v is not None}
 
 
 def default_cache(settings_db: Path) -> CacheSettings:
@@ -56,10 +45,23 @@ def check(name: str, spec: Any, settings_db: Path) -> dict[str, Any]:
     unknown = set(spec) - COMMON - OPTIONS[kind]
     if unknown:
         raise ConnectionAdminError(f"A {kind} connection takes no {', '.join(sorted(unknown))}.")
-    if kind == "postgres" and not (isinstance(spec.get("dsn"), str) and _PLACEHOLDER_ONLY.match(spec["dsn"])):
-        raise ConnectionAdminError('The dsn must be a placeholder like "${POSTGRES_DSN}"; keep the value in Treasury\'s .env.')
+    spec = dict(spec)
+    if any(isinstance(value, str) and config._PLACEHOLDER.search(value)
+           for key, value in spec.items() if key != "dsn"):
+        raise ConnectionAdminError("Replace the legacy environment references with their values.")
+    if kind == "postgres":
+        if "dsn" not in spec:
+            old = config.stored_connections(settings_db).get(name, {})
+            spec["dsn"] = config.connection_for_runtime(old, settings_db).get("dsn", "") if old.get("type") == kind else ""
+        value = spec["dsn"]
+        try:
+            parts = urlsplit(value) if isinstance(value, str) else None
+        except ValueError:
+            parts = None
+        if not parts or parts.scheme not in {"postgres", "postgresql"}:
+            raise ConnectionAdminError("Enter a Postgres connection address starting with postgresql://.")
     try:
-        parsed = config.parse_connections({"connections": {name: spec}}, default_cache(settings_db), _env(), config.data_dir(config.ROOT))
+        parsed = config.parse_connections({"connections": {name: spec}}, default_cache(settings_db), data_root=config.data_dir(config.ROOT))
         BACKEND_TYPES[kind](parsed.connections[name].options)  # builds the adapter without connecting
     except config.ConfigError as error:
         raise ConnectionAdminError(str(error)) from error
@@ -75,8 +77,10 @@ def view(settings_db: Path, manager: InstanceManager) -> dict[str, Any]:
     for name in sorted({**config.DEFAULT_CONNECTIONS, **saved}):
         spec = saved.get(name) or config.DEFAULT_CONNECTIONS[name]
         builtin = name in config.DEFAULT_CONNECTIONS
+        runtime = config.connection_for_runtime(spec, settings_db)
         rows.append({
-            "name": name, "spec": spec,
+            "name": name, "spec": {k: v for k, v in spec.items() if k != "dsn"},
+            "has_dsn": bool(runtime.get("dsn")),
             "source": ("changed" if name in saved else "built-in") if builtin else "saved",
             "used_by": sorted(instance for instance, members in used.items() if name in members),
         })
@@ -90,8 +94,9 @@ def view(settings_db: Path, manager: InstanceManager) -> dict[str, Any]:
 def save_connection(settings_db: Path, manager: InstanceManager, name: str, spec: Any) -> str:
     """Save one connection. Returns "now" when a new connection is already offered to the instances, else "next start"."""
     spec = check(name, spec, settings_db)
-    settings_store.put(settings_db, config.CONNECTIONS_TABLE, name, spec)
-    parsed = config.parse_connections({"connections": {name: spec}}, default_cache(settings_db), _env(), config.data_dir(config.ROOT))
+    stored = {**spec, "dsn": secret_storage.seal(settings_db.with_name("settings.key"), spec["dsn"])} if spec["type"] == "postgres" else spec
+    settings_store.put(settings_db, config.CONNECTIONS_TABLE, name, stored)
+    parsed = config.parse_connections({"connections": {name: spec}}, default_cache(settings_db), data_root=config.data_dir(config.ROOT))
     return "now" if manager.add_connection(parsed.connections[name]) else "next start"
 
 

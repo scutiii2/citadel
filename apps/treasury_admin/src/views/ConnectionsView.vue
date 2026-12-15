@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FieldLabel } from "@citadel/ui";
+import { FieldLabel, PasswordInput } from "@citadel/ui";
 import { ActionMessage } from "@citadel/ui";
 import { computed, onMounted, ref, watch } from "vue";
 import { treasuryAdminClient, type CacheDefaults, type ConnectionRow, type ConnectionSpec, type ConnectionsView } from "../api/TreasuryAdminClient";
@@ -18,8 +18,7 @@ import "@citadel/ui/admin.css";
 
 /** The databases Treasury keeps data in. Four local SQLite files are built in so the stack works on a new install;
  * what is saved here replaces or adds to them. A new connection is offered to the instances at once, a changed or
- * removed one is used from Treasury's next start. A Postgres address is a ${NAME} placeholder: its value stays in
- * Treasury's .env, so no secret is saved here. */
+ * removed one is used from Treasury's next start. Postgres addresses are write-only. */
 const view = ref<ConnectionsView | null>(null);
 const loading = ref(true);
 const error = ref("");
@@ -100,7 +99,7 @@ function fill(row: ConnectionRow | null) {
   name.value = row?.name ?? "";
   type.value = spec?.type ?? "sqlite";
   path.value = spec?.path ?? "";
-  dsn.value = spec?.dsn ?? "";
+  dsn.value = "";
   poolSize.value = spec?.max_pool_size ? String(spec.max_pool_size) : "";
   project.value = spec?.project ?? "";
   credentials.value = spec?.credentials_file ?? "";
@@ -141,7 +140,7 @@ function spec(): ConnectionSpec {
   const out: ConnectionSpec = { type: type.value };
   if (type.value === "sqlite") out.path = path.value.trim();
   if (type.value === "postgres") {
-    out.dsn = dsn.value.trim();
+    if (dsn.value.trim()) out.dsn = dsn.value.trim();
     if (String(poolSize.value).trim()) out.max_pool_size = Number(poolSize.value);
   }
   if (type.value === "firestore") {
@@ -224,7 +223,7 @@ function submitCache() {
 function where(row: ConnectionRow): string {
   const s = row.spec;
   if (s.type === "sqlite") return s.path ?? "";
-  if (s.type === "postgres") return s.dsn ?? "";
+  if (s.type === "postgres") return row.has_dsn ? "Address saved" : "Address needed";
   return [s.project, s.database].filter(Boolean).join(" / ") || "default project";
 }
 watch([editing, creating], () => { tab.value = "general"; });
@@ -243,13 +242,13 @@ watch([editing, creating], () => { tab.value = "general"; });
           <PanelHelp title="Connections">
             <p>The databases Treasury keeps data in. Four local ones are built in. What you save here replaces or adds to them.</p>
             <p>A new connection is offered to the instances at once. A changed or removed one is used from Treasury's next start.</p>
-            <p>A Postgres address is a <code>${NAME}</code> placeholder: put the real address in Treasury's .env under that name. No secret is saved here.</p>
+            <p>Treasury encrypts Postgres addresses and does not display them after saving.</p>
           </PanelHelp>
           <button type="button" class="admin-icon accent" data-test="add" aria-label="Add connection" title="Add connection" :disabled="loading || !view" @click="openCreate"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
           <AdminSearch ref="searchField" v-model="search" label="Search connections" />
         </div>
       </header>
-      <p v-if="loading" class="admin-panel-text muted" role="status">Loading…</p>
+      <p v-if="loading" class="admin-panel-text muted" role="status">Loadingâ€¦</p>
       <p v-else-if="view && !visible.length" class="admin-panel-text muted">No connections match. <button v-if="search || filter !== 'all'" type="button" class="chip" @click="search = ''; filter = 'all'; searchField?.focus()">Clear filters</button></p>
       <div v-else-if="view" class="admin-table-scroll" tabindex="0" role="region" aria-labelledby="connection-roster">
         <table class="admin-records">
@@ -257,9 +256,9 @@ watch([editing, creating], () => { tab.value = "general"; });
           <tbody>
             <tr v-for="row in visible" :key="row.name" :data-test="`row-${row.name}`">
               <th scope="row"><button type="button" class="admin-row-button" data-test="open" aria-haspopup="dialog" @click="openRow(row)">{{ row.name }}</button> <span class="tag">{{ row.source === "saved" ? "saved" : row.source }}</span></th>
-              <td>{{ row.spec.type }}<span v-if="row.spec.allow_raw_sql" class="muted"> · raw SQL</span></td>
+              <td>{{ row.spec.type }}<span v-if="row.spec.allow_raw_sql" class="muted"> Â· raw SQL</span></td>
               <td>{{ where(row) }}</td>
-              <td>{{ row.used_by.length ? row.used_by.join(", ") : "—" }}</td>
+              <td>{{ row.used_by.length ? row.used_by.join(", ") : "â€”" }}</td>
             </tr>
           </tbody>
         </table>
@@ -310,8 +309,12 @@ watch([editing, creating], () => { tab.value = "general"; });
         </div>
         <template v-if="type === 'postgres'">
           <div class="field">
-            <FieldLabel title="Address" for="c-dsn">A placeholder such as ${POSTGRES_DSN}. Put the real address in Treasury's .env under that name.</FieldLabel>
-            <input id="c-dsn" v-model="dsn" :disabled="busy" autocomplete="off" spellcheck="false" placeholder="${POSTGRES_DSN}" data-test="dsn" />
+            <PasswordInput id="c-dsn" v-model="dsn" label="Connection address" :disabled="busy"
+                           :required="!selected?.has_dsn" autocomplete="off" spellcheck="false"
+                           :placeholder="selected?.has_dsn ? 'Leave blank to keep the saved address' : 'postgresql://…'"
+                           data-test="dsn">
+              <template #help><PanelHelp title="Connection address">Paste the full address, including credentials. It is encrypted and cannot be read back.</PanelHelp></template>
+            </PasswordInput>
           </div>
           <div class="field">
             <FieldLabel title="Pool size (optional)" for="c-pool">The most connections Treasury keeps open to this database. At least 1.</FieldLabel>
@@ -340,7 +343,7 @@ watch([editing, creating], () => { tab.value = "general"; });
           <dt>Source</dt><dd>{{ sources[selected.source] }}</dd>
           <dt>Raw SQL</dt><dd>{{ selected.spec.allow_raw_sql ? "Allowed" : "Not allowed" }}</dd>
           <dt>Cache</dt><dd>{{ selected.spec.cache?.ttl_seconds !== undefined ? `${selected.spec.cache.ttl_seconds} seconds` : "Cache defaults" }}</dd>
-          <dt>Used by</dt><dd>{{ selected.used_by.length ? selected.used_by.join(", ") : "—" }}</dd>
+          <dt>Used by</dt><dd>{{ selected.used_by.length ? selected.used_by.join(", ") : "â€”" }}</dd>
         </dl>
         <section v-if="selected.source !== 'built-in'" class="danger-zone">
           <h4>Danger zone</h4>

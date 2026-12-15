@@ -1,9 +1,6 @@
-"""Gateways, saved in gateways.json in the state folder. Secrets are write-only: they are read for calls and never
-returned. shortcut: secrets are stored in clear text because they must be sent as they are; the file is private to
-the data folder. Upgrade to a secret store if the host is shared."""
+"""SQLite gateway settings; credentials are encrypted and write-only."""
 from __future__ import annotations
 
-import os
 import re
 import threading
 from pathlib import Path
@@ -30,11 +27,11 @@ _FIELDS = {
 
 
 def resolve(entry: dict[str, Any]) -> dict[str, Any]:
-    """Copy of entry with each secret field of the form env:NAME replaced by that environment variable ("" when unset)."""
+    """Copy of entry with each secret field of the form env:NAME treated as missing until replaced in Legion Admin."""
     out = sealing.unseal_fields(entry, _SECRETS)
     for field in _SECRETS:
-        if isinstance(value := out.get(field), str) and (ref := ENV_REF.fullmatch(value)):
-            out[field] = os.environ.get(ref.group(1), "")
+        if isinstance(value := out.get(field), str) and ENV_REF.fullmatch(value):
+            out[field] = ""
     return out
 
 
@@ -97,6 +94,8 @@ class GatewayStore:
     def _clean(kind: str, data: dict[str, Any], old: dict[str, Any]) -> dict[str, Any]:
         def text(key: str, label: str, required: bool, limit: int = 300) -> str | None:
             value = data.get(key, old.get(key))
+            if key in _SECRETS and isinstance(value, str) and ENV_REF.fullmatch(value.strip()):
+                raise ValueError("Replace the legacy environment reference with the credential itself.")
             if value is None or value == "":
                 if required:
                     raise ValueError(f"{label} is required.")

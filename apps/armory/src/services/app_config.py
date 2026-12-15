@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from src.citadel_auth import settings_store
+from src.citadel_auth import secret_storage, settings_store
 
 
 
@@ -127,7 +127,16 @@ EMAIL_FIELDS = ("smtp_server", "smtp_port", "security", "from", "password", "to"
 def email_document(config_path: Path) -> dict[str, Any] | None:
     """The stored SMTP document, or None when the administrator has not set email up."""
     document = settings_store.read_all(config_path, EMAIL_TABLE).get(EMAIL_KEY)
-    return document if isinstance(document, dict) else None
+    if not isinstance(document, dict):
+        return None
+    if isinstance(password := document.get("password"), str) and password:
+        key_path = config_path.with_name("settings.key")
+        if password.startswith(secret_storage.PREFIX):
+            document["password"] = secret_storage.unseal(key_path, password)
+        else:
+            settings_store.put(config_path, EMAIL_TABLE, EMAIL_KEY,
+                               {**document, "password": secret_storage.seal(key_path, password)})
+    return document
 
 
 def load_email_config(config_path: Path) -> EmailConfig:
@@ -152,7 +161,12 @@ def save_email_settings(config_path: Path, changes: dict[str, Any]) -> dict[str,
         else:
             document[key] = value
     _email_config(document, config_path)
-    settings_store.put(config_path, EMAIL_TABLE, EMAIL_KEY, document)
+    saved = dict(document)
+    if password := saved.get("password"):
+        if not isinstance(password, str):
+            raise ValueError("Email password must be text.")
+        saved["password"] = secret_storage.seal(config_path.with_name("settings.key"), password)
+    settings_store.put(config_path, EMAIL_TABLE, EMAIL_KEY, saved)
     return document
 
 

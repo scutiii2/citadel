@@ -46,7 +46,6 @@ def test_registered_instances_come_from_the_settings_database(tmp_path, monkeypa
     from src.citadel_auth import settings_store
 
     monkeypatch.setattr(config, "SETTINGS_DB", tmp_path / "settings.db")
-    monkeypatch.setattr(config, "ENV_PATH", tmp_path / ".env")
     settings_store.put(tmp_path / "settings.db", "connections", "other", {"type": "sqlite", "path": "o.db"})
 
     assert config.load_connections(CacheSettings()).instances == {}
@@ -60,7 +59,6 @@ def test_saved_connections_and_cache_defaults_win_over_the_builtin_ones(tmp_path
 
     db = tmp_path / "settings.db"
     monkeypatch.setattr(config, "SETTINGS_DB", db)
-    monkeypatch.setattr(config, "ENV_PATH", tmp_path / ".env")
     settings_store.put(db, "connections", "data", {"type": "sqlite", "path": "mine.db"})
     settings_store.put(db, "connections", "extra", {"type": "sqlite", "path": "x.db", "allow_raw_sql": True})
     settings_store.put(db, "settings", "default_cache", {"ttl_seconds": 7, "max_entries": 10, "negative_ttl_seconds": 1})

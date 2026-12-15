@@ -96,20 +96,6 @@ def test_non_json_post_is_rejected(client: TestClient) -> None:
     assert "set-cookie" not in response.headers
 
 
-def test_missing_admin_password_is_generated(client_factory, capsys) -> None:
-    client_factory(admin_password="")
-
-    assert "Bootstrap admin created with password:" in capsys.readouterr().out
-
-
-def test_restart_syncs_admin_password_from_secrets(client_factory) -> None:
-    client_factory()
-    restarted = client_factory(admin_password="a brand new password")
-
-    assert login(restarted).status_code == 401
-    assert login(restarted, password="a brand new password").status_code == 200
-
-
 def test_async_hashing_helpers_round_trip() -> None:
     from src.services.auth_service import hash_password, password_matches
 

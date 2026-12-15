@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import secrets
 import logging
 import traceback
 from datetime import timedelta
@@ -116,6 +118,33 @@ _UPSTREAM_TIMEOUT = httpx.Timeout(connect=10.0, read=None, write=30.0, pool=10.0
 _DB_GATEWAY_TIMEOUT = httpx.Timeout(5.0)
 
 
+class FirstRunGate:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        kind = scope["type"]
+        if kind == "websocket" or (kind == "http" and (scope["method"], scope["path"]) not in {
+            ("GET", "/health"), ("GET", "/api/health"),
+            ("GET", "/api/auth/setup"), ("POST", "/api/auth/setup"),
+        }):
+            state = scope["app"].state
+            pending = not hasattr(state, "setup_digest")
+            if not pending and state.setup_digest is not None:
+                async with state.database.sessions() as session:
+                    pending = await AuthService(session).setup_pending()
+                if not pending:
+                    state.setup_digest = None
+            if pending:
+                if kind == "websocket":
+                    await send({"type": "websocket.close", "code": 1008})
+                else:
+                    await JSONResponse({"detail": "Complete first-run setup in Portcullis Admin"},
+                                       status_code=503)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
 def create_app(
     settings: Settings,
     email_sender: EmailSender | None = None,
@@ -140,7 +169,8 @@ def create_app(
         await MigrationRunner(database.engine, before_upgrade=pre_migration.run).run()
         async with database.sessions() as session:
             auth_service = AuthService(session)
-            generated = await auth_service.ensure_bootstrap_admin(settings.env_path)
+            await auth_service.ensure_admin_role()
+            pending = await auth_service.setup_pending()
             await auth_service.ensure_default_role(settings.default_role)
             await SessionService(session, settings.session_hours).purge_expired()
             await OtpService(session).purge_stale()
@@ -149,18 +179,14 @@ def create_app(
         await log_writer.purge_old()
         recorder = traffic or TrafficRecorder(database)
         await recorder.purge_old()
-        if generated:
-            # Printed once, like chat_app; never logged to a file.
-            print(f"Bootstrap admin created with password: {generated} (save it now, it won't be shown again)")
-
         await service_auth.keyring.ensure_identity()
         catalog = ServiceCatalog(service_auth.keyring, settings.treasury_url, cache_path=settings.database_path.parent / "catalog_cache.json")
         app.state.catalog = catalog
         app.state.readiness = Probe("portcullis")
         if db_gateway is None:
             catalog.start("portcullis", advertised_url(settings.host, settings.port, settings.advertise_url))
-        # Raises SecretBoxError (a clear one-line message) when .env holds a key that is not valid.
-        secret_box = SecretBox(ensure_secrets_key(settings.env_path))
+        key_path = settings.database_path.parent / "ember-secrets.key"
+        secret_box = SecretBox(await asyncio.to_thread(ensure_secrets_key, key_path))
         upstream = httpx.AsyncClient(transport=CatalogTransport(catalog, upstream_transport), timeout=_UPSTREAM_TIMEOUT)
 
         gateway_client = httpx.AsyncClient(base_url=settings.treasury_url, timeout=_DB_GATEWAY_TIMEOUT)
@@ -213,6 +239,12 @@ def create_app(
             )
             backups.start()
             app.state.backups = backups
+        if pending:
+            code = secrets.token_urlsafe(32)
+            app.state.setup_digest = hashlib.sha256(code.encode()).digest()
+            print(f"Portcullis first-run setup code: {code}", flush=True)
+        else:
+            app.state.setup_digest = None
         try:
             yield
         finally:
@@ -230,6 +262,7 @@ def create_app(
             await database.dispose()
 
     app = FastAPI(title="portcullis", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(FirstRunGate)
     app.add_middleware(service_auth.InternalServiceAuthMiddleware, identity=service_auth.keyring)
     app.add_middleware(JsonOnlyMiddleware)
     # The Windows app calls from its own origin with a bearer token. No credentials (cookies) are allowed.
@@ -317,8 +350,8 @@ def create_app(
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, error: RequestValidationError):
         path = request.url.path
-        if (path.startswith(("/api/outside/", "/api/admin/servers/", "/api/admin/model-gateways/"))
-                or path == "/api/auth/register"):
+        if (path.startswith(("/api/outside/", "/api/admin/servers/", "/api/admin/model-gateways/", "/api/admin/treasury/connections/"))
+                or path in {"/api/auth/register", "/api/auth/setup", "/api/auth/login"}):
             # Validation details can echo invite codes or write-only connection credentials.
             return JSONResponse(status_code=422, content={"detail": [
                 {"loc": e["loc"], "msg": e["msg"], "type": e["type"]} for e in error.errors()]})

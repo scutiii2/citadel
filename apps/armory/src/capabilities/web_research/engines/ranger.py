@@ -1,8 +1,10 @@
-"""Ranger, Armory's own web read and crawl service (runs in its own container).
+"""Ranger, Armory's own web search, read and crawl service (runs in its own container).
 
 Ranger HTTP API, every call sends ``Authorization: Bearer <token>`` where the
 token is read from a file when it is used - never logged, never in an error.
 
+  POST /api/search {query, limit, topic, timeout} -> {query, results: [{title, url, snippet}]}
+      502 search failed, 503 search not set up
   POST /api/read  {url, timeout} -> {url, title, status, markdown, engine, tried}
       400 refused, 404 page missing, 502 every engine failed
   POST /api/crawl {url, limit, timeout} -> 202 {id}; 429 queue full
@@ -19,7 +21,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from src.capabilities.web_research.engines.base import (
-    Crawl, Engine, EngineError, Page, PageMissing, json_request,
+    Crawl, Engine, EngineError, Hit, Page, PageMissing, json_request,
 )
 from src.citadel_auth.failure import Code
 
@@ -32,10 +34,10 @@ MIN_REQUEST_SECONDS = 5.0
 
 
 class RangerEngine(Engine):
-    """Armory's own Ranger service: read and crawl only."""
+    """Armory's own Ranger service: search, read and crawl."""
 
     name = "Ranger"
-    operations = frozenset({"read", "crawl"})
+    operations = frozenset({"read", "crawl", "search"})
     timeout = 60.0
 
     def __init__(self, base_url: str, token_file: str) -> None:
@@ -51,6 +53,12 @@ class RangerEngine(Engine):
             return self._token_file.read_text(encoding="utf-8").strip()
         except OSError:
             return None
+
+    def search(self, query: str, max_results: int, topic: str, timeout: float) -> list[Hit]:
+        body = {"query": query, "limit": max_results, "topic": topic, "timeout": _send_timeout(timeout)}
+        # Any error status, a 404 from an older Ranger included, moves on to the next engine.
+        data = self._request("POST", "/api/search", body, timeout)
+        return [Hit(r.get("title") or "", r.get("url") or "", r.get("snippet") or "", 0) for r in data.get("results", [])]
 
     def read(self, url: str, timeout: float) -> Page:
         try:

@@ -13,6 +13,7 @@ from typing import Any
 
 import httpx
 import pytest
+from src.services.auth_service import AuthService
 from src.citadel_auth.testing import make_stack
 from src.services import service_auth
 from tests.auth_helpers import requester
@@ -349,6 +350,12 @@ def traffic() -> TrafficRecorder:
     return TrafficRecorder()
 
 
+async def first_admin(app, password: str) -> None:
+    """What first-run setup does; a database that already has accounts is left alone."""
+    async with app.state.database.sessions() as session:
+        await AuthService(session).create_first_admin(ADMIN_USERNAME, "root@example.com", password)
+
+
 @pytest.fixture
 def client_factory(
     tmp_path: Path,
@@ -361,7 +368,7 @@ def client_factory(
     """Builds a started app (lifespan run) per call; all are closed at the end."""
     opened: list[TestClient] = []
 
-    def factory(address: str = "testclient", **kwargs) -> TestClient:
+    def factory(address: str = "testclient", setup: bool = True, **kwargs) -> TestClient:
         """address: the socket peer the app sees (default: Starlette's
         "testclient"), for tests that depend on the client IP."""
         client = TestClient(
@@ -377,6 +384,8 @@ def client_factory(
         )
         client.__enter__()
         client.app.state.catalog._known["armory"] = "http://mcp-server.internal"
+        if setup:
+            client.portal.call(first_admin, client.app, kwargs.get("admin_password", ADMIN_PASSWORD))
         opened.append(client)
         return client
 

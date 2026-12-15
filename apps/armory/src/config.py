@@ -9,6 +9,7 @@ from pathlib import Path
 
 from src.citadel_auth import apply_root_env, cache_dir, data_dir
 from src.environment_settings import overlay
+from src.services.app_config import email_document
 
 _PROJECT = Path(__file__).resolve().parent.parent
 apply_root_env(_PROJECT)  # the Citadel root .env overrides this service's .env
@@ -55,7 +56,7 @@ class Settings:
     # Every uploaded or generated file (services/user_files). Relative to CWD like the paths above.
     files_store_dir: Path = Path(_env("MCP_FILES_STORE_DIR", str(DATA / "files" / "store")))
     pdf_merger_public_base_url: str = _env("MCP_PDF_MERGER_PUBLIC_BASE_URL", "")
-    pdf_merger_signing_key: str = _env("PDF_MERGER_SIGNING_KEY", "")
+    pdf_merger_signing_key: str = ""
     # Where capability-owned job watchers keep their state
     # records. Relative to CWD, like uploads_dir.
     watchers_dir: Path = Path(_env("MCP_WATCHERS_DIR", str(DATA / "watchers")))
@@ -68,8 +69,8 @@ class Settings:
     db_gateway_instance: str = _env("DB_GATEWAY_INSTANCE", "mcp_server")
     db_gateway_connection: str = _env("DB_GATEWAY_CONNECTION", "data")
     # Web engines of the web_research capability, tried in this order; a blank one is skipped (Scrapy needs none).
-    tavily_api_key: str = _env("TAVILY_API_KEY", "")
-    firecrawl_api_key: str = _env("FIRECRAWL_API_KEY", "")
+    tavily_api_key: str = ""
+    firecrawl_api_key: str = ""
     # Ranger, Armory's own web read and crawl service: its address and the file that holds its token.
     ranger_url: str = _env("RANGER_URL", "")
     ranger_token_file: str = _env("RANGER_TOKEN_FILE", "")
@@ -78,7 +79,7 @@ class Settings:
     media_store_dir: Path = Path(_env("MCP_MEDIA_STORE_DIR", str(CACHE / "media_downloader" / "store")))
     media_log_dir: Path = Path(_env("MCP_MEDIA_LOG_DIR", str(DATA / "media_downloader" / "logs")))
     media_public_base_url: str = _env("MCP_MEDIA_PUBLIC_BASE_URL", "")
-    media_signing_key: str = _env("MCP_MEDIA_SIGNING_KEY", "")
+    media_signing_key: str = ""
 
     # Folders the read-only capabilities look at, relative to apps/armory/.
     # repo_reader: the folder holding project repos.
@@ -86,5 +87,6 @@ class Settings:
 
 
 
-# .env and the defaults give the first value; what an administrator saved (environment_settings.py) wins.
+# Saved settings override startup defaults. Opening the existing SMTP row also seals a legacy password.
 settings = overlay(Settings(), Settings().settings_db_path)
+email_document(settings.settings_db_path)

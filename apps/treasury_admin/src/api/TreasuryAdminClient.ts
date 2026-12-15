@@ -14,7 +14,7 @@ export interface TreasuryView {
   portcullis: { instance: string; connection: string };
 }
 
-/** What a connection holds. A Postgres `dsn` is a ${NAME} placeholder: its value is in Treasury's .env, never here. */
+/** Connection settings. A Postgres `dsn` is write-only. */
 export interface ConnectionSpec {
   type: "sqlite" | "postgres" | "firestore";
   path?: string;
@@ -30,6 +30,7 @@ export interface ConnectionSpec {
 export interface ConnectionRow {
   name: string;
   spec: ConnectionSpec;
+  has_dsn?: boolean;
   /** `built-in`, `changed` (a saved one replaces the built-in) or `saved` (added here). */
   source: "built-in" | "changed" | "saved";
   /** The instances that use it. */

@@ -130,7 +130,7 @@ def test_change_password_refuses_wrong_or_short_password(client: TestClient, ema
 # --- protected admin ------------------------------------------------------------
 
 
-def test_protected_admin_is_refused(client: TestClient) -> None:
+def test_protected_admin_keeps_its_email_but_can_change_its_password(client: TestClient) -> None:
     as_admin(client)
 
     email_change = client.post(
@@ -140,8 +140,8 @@ def test_protected_admin_is_refused(client: TestClient) -> None:
         "/api/account/password", json={"current_password": ADMIN_PASSWORD, "new_password": NEW_PASSWORD}
     )
 
-    assert (email_change.status_code, password_change.status_code) == (409, 409)
-    assert ".env" in email_change.json()["detail"]
+    assert email_change.status_code == 409
+    assert password_change.status_code < 300, password_change.text
 
 
 # --- preferences ----------------------------------------------------------------

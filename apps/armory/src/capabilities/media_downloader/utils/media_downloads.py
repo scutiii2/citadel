@@ -3,20 +3,18 @@ All mutable state belongs to one background event loop."""
 from __future__ import annotations
 
 import asyncio
-import logging
 import math
-import secrets
 import threading
 from collections.abc import Awaitable, Callable
 from dataclasses import fields
 from typing import TypeVar
 from urllib.parse import urlsplit
 
+from src.citadel_auth.secret_storage import ensure_key
 from src.config import settings
 from src.services import capability_tuning
 
 T = TypeVar("T")
-logger = logging.getLogger(__name__)
 
 
 def validate_tuning(raw):
@@ -49,9 +47,7 @@ def load_media_settings():
     parsed = urlsplit(base_url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
         raise ValueError("MCP_MEDIA_PUBLIC_BASE_URL must be an http(s) base URL without credentials, query or fragment")
-    key = settings.media_signing_key.encode() or secrets.token_bytes(32)
-    if not settings.media_signing_key:
-        logger.warning("MCP_MEDIA_SIGNING_KEY unset: video links stop working after restart")
+    key = settings.media_signing_key.encode() or ensure_key(settings.settings_db_path.with_name("video-links.key"))
     config = Settings(store_dir=settings.media_store_dir, log_dir=settings.media_log_dir,
                       public_base_url=base_url, signing_key=key, limits=limits,
                       file_ttl_seconds=int(ttl), sweep_interval_seconds=int(sweep), download_link_seconds=int(link))

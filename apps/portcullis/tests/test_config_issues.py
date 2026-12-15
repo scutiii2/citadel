@@ -25,15 +25,12 @@ def test_reports_config_and_secret_problems(client: TestClient, tmp_path: Path) 
     found = issues(client)
     # Local SMTP is no longer required; delivery is owned by MCP.
     assert ("config_app.json", "-", f"file not found ({tmp_path / 'config_app.json'})") in found
-    assert (".env", "BOOTSTRAP_ADMIN_EMAIL", "is still a placeholder value") in found
     assert not any("email is not configured" in message for _, _, message in found)
 
     (tmp_path / "config_app.json").write_text(
         json.dumps({**GOOD_CONFIG, "port": 99999, "treasury_url": "ftp://x"}),
         encoding="utf-8",
     )
-    with (tmp_path / ".env").open("a", encoding="utf-8") as env_file:
-        env_file.write("SMTP_PASSWORD=hunter2\nSMTP_PORT=abc\n")
     (tmp_path / "config_agents.json").write_text(
         json.dumps({"agents": [{"id": "a", "label": "A", "url": "http://a/mcp"}, {"id": "a", "label": "", "url": "nope"}]}),
         encoding="utf-8",
@@ -51,10 +48,6 @@ def test_reports_config_and_secret_problems(client: TestClient, tmp_path: Path) 
         ("agents[1].url", "must be an http(s) URL"),
         ("agents[1].id", "duplicate agent id"),
     }
-    smtp = {i[1:] for i in found if i[0] == ".env"}
-    assert not any(key.startswith("SMTP_") or key == "MAIL_FROM_ADDRESS" for key, _ in smtp)
-    # A secret's value never appears in a message.
-    assert not any("hunter2" in part for issue in found for part in issue)
 
 
 def test_issues_carry_a_severity(client: TestClient, tmp_path: Path) -> None:
@@ -65,8 +58,6 @@ def test_issues_carry_a_severity(client: TestClient, tmp_path: Path) -> None:
 
     assert levels[("config_app.json", "port")] == "error"
     assert levels[("config_app.json", "backup.enabled")] == "warning"
-    assert levels[(".env", "BOOTSTRAP_ADMIN_EMAIL")] == "warning"
-    assert (".env", "-") not in levels  # No local SMTP setup warning.
 
 
 def test_config_issues_need_permission(client: TestClient, email: FakeEmailSender) -> None:
@@ -90,15 +81,6 @@ def test_missing_required_connection_is_reported(client: TestClient, upstream) -
     assert ("Stronghold Tool services", "bard", "Set the Bard token in Stronghold Admin.") in issues(client)
     assert client.get("/api/connection-status").json()["scribe"]["ready"] is True
 
-
-
-def test_a_missing_env_file_is_an_error(client: TestClient, tmp_path: Path) -> None:
-    as_admin(client)
-    (tmp_path / ".env").unlink()
-
-    found = {(i["file"], i["key"], i["severity"]) for i in client.get("/api/config-issues").json()}
-
-    assert (".env", "-", "error") in found
 
 
 def test_a_registry_url_replaces_the_file_check(tmp_path: Path, monkeypatch) -> None:

@@ -5,19 +5,16 @@ from __future__ import annotations
 
 import asyncio
 import atexit
-import logging
 import math
-import secrets
 import threading
 from urllib.parse import urlsplit
+
+from src.citadel_auth.secret_storage import ensure_key
 
 from src.services import capability_tuning
 from src.services.file_sweeper import run_sweeper
 from src.services.user_files.service import Settings, build_user_files
 from src.services.user_files.store import MB
-
-logger = logging.getLogger(__name__)
-
 
 class LoopThread:
     """A dedicated event loop on its own thread; `call` runs a coroutine there and waits for it."""
@@ -99,11 +96,8 @@ def _config(settings) -> Settings:
     parsed = urlsplit(url)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.query or parsed.fragment or parsed.username:
         raise ValueError("MCP_PDF_MERGER_PUBLIC_BASE_URL must be an HTTP(S) base URL")
-    key = settings.pdf_merger_signing_key
-    if not key:
-        logger.warning("PDF_MERGER_SIGNING_KEY is unset; file links expire on process restart")
-        key = secrets.token_hex(32)
-    return Settings(store_dir=settings.files_store_dir, public_base_url=url.rstrip("/"), signing_key=key.encode(),
+    key = settings.pdf_merger_signing_key.encode() or ensure_key(settings.settings_db_path.with_name("pdf-links.key"))
+    return Settings(store_dir=settings.files_store_dir, public_base_url=url.rstrip("/"), signing_key=key,
                     **validate_tuning(raw))
 
 

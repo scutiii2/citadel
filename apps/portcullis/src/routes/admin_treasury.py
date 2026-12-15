@@ -2,7 +2,7 @@
 
 Needs settings.manage. GET shows the instances (each service registers its own), whether Treasury answers, and which
 one Portcullis itself uses. /connections and /default-cache pass the Connections page on to Treasury, which checks and
-keeps them in its settings database. Never a credential: a Postgres dsn is a ${NAME} placeholder, its value is in Treasury's .env.
+keeps them in its settings database. A Postgres address is write-only; list responses do not contain it.
 """
 
 from __future__ import annotations

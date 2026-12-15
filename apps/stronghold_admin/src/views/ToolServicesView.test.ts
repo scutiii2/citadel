@@ -11,14 +11,14 @@ const unavailable = "[1002] Treasury is unavailable. Nothing was saved.";
 const bard: ToolService = {
   name: "bard", label: "Bard", enabled: true, service_id: "s", has_token: true,
   origins: [{ origin_id: "o1", origin: address, has_override: true }],
-  ready: true, reason: null,
+  ready: true, reason: null, builtin: false,
 };
 const services: ToolService[] = [
   bard,
   { name: "scribe", label: "Scribe", enabled: true, service_id: null, has_token: false,
-    origins: [], ready: false, reason: "Configure Scribe in Stronghold Admin." },
+    origins: [], builtin: false, ready: false, reason: "Configure Scribe in Stronghold Admin." },
   { name: "reader", label: "Lens", enabled: false, service_id: null, has_token: false,
-    origins: [], ready: false, reason: "Lens is disabled in Stronghold Admin." },
+    origins: [], builtin: false, ready: false, reason: "Lens is disabled in Stronghold Admin." },
 ];
 
 beforeAll(() => {
@@ -192,4 +192,19 @@ describe("ToolServicesView row test result", () => {
     expect(wrapper.get('[data-test="row-result-bard"]').attributes("aria-label")).toBe("Failed, code 401");
     expect(wrapper.get('[data-test="row-popover"]').text()).toContain("Some addresses are not ready.");
   });
+});
+
+it("shows a built-in service without a token field and never saves its address", async () => {
+  const builtin: ToolService = { ...bard, builtin: true, service_id: null,
+    origins: [{ origin_id: "builtin:bard", origin: address, has_override: false }] };
+  vi.mocked(toolServicesClient.list).mockResolvedValue([builtin, ...services.slice(1)]);
+  const save = vi.spyOn(toolServicesClient, "save").mockResolvedValue(builtin);
+  const { wrapper, card } = await mounted();
+  expect(card.text()).toContain("built-in service");
+  expect(card.findAllComponents(PasswordInput)).toHaveLength(0);
+  expect(card.find('[data-test="clear"]').exists()).toBe(false);
+  await card.get('input[role="switch"]').setValue(false);
+  await card.trigger("submit");
+  await confirmDrawer(wrapper);
+  expect(save).toHaveBeenCalledWith("bard", { enabled: false });
 });

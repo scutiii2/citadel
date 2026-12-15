@@ -13,7 +13,6 @@ never be allowed to reach it in the first place.
 from __future__ import annotations
 
 import asyncio
-import os
 from contextlib import AsyncExitStack, asynccontextmanager
 from functools import partial
 from urllib.parse import urlsplit
@@ -44,7 +43,7 @@ def session_lost(error: MCPError) -> bool:
 
 class AuthResolutionError(RuntimeError):
     """Raised when a server's auth block names something not actually
-    available at connect time - e.g. an unset environment variable."""
+    available at connect time."""
 
 
 def resolve_headers(config: ServerConfig) -> dict[str, str]:
@@ -55,12 +54,11 @@ def resolve_headers(config: ServerConfig) -> dict[str, str]:
     if auth is None or auth.type == "none":
         return {}
     if auth.type == "header":
-        return {auth.header_name: auth.header_value}  # type: ignore[dict-item]
+        if not auth.header_name or not auth.header_value:
+            raise AuthResolutionError(f"{config.id!r}: the saved credential is unavailable")
+        return {auth.header_name: auth.header_value}
     if auth.type == "bearer_env":
-        value = os.environ.get(auth.env_var or "")
-        if not value:
-            raise AuthResolutionError(f"{config.id!r}: environment variable {auth.env_var!r} is not set")
-        return {"Authorization": f"Bearer {value}"}
+        raise AuthResolutionError(f"{config.id!r}: replace the legacy environment token in Legion Admin")
     raise AuthResolutionError(f"{config.id!r}: unknown auth type {auth.type!r}")
 
 

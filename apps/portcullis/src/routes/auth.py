@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -45,6 +47,30 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=1024)
     invite_code: str = Field(min_length=1, max_length=64)
+
+
+class SetupRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=80, pattern=r"^[A-Za-z0-9_.-]+$")
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=1024)
+    code: str = Field(min_length=1, max_length=128)
+
+
+@router.get("/setup")
+async def setup_status(db: AsyncSession = Depends(get_db_session)) -> dict[str, bool]:
+    return {"required": await AuthService(db).setup_pending()}
+
+
+@router.post("/setup", status_code=status.HTTP_204_NO_CONTENT)
+async def setup(body: SetupRequest, request: Request, db: AsyncSession = Depends(get_db_session)) -> None:
+    expected = getattr(request.app.state, "setup_digest", None)
+    if expected is None:
+        raise HTTPException(409, "First-run setup is not available")
+    if not hmac.compare_digest(expected, hashlib.sha256(body.code.encode()).digest()):
+        raise HTTPException(403, "The setup code does not match the Portcullis logs")
+    if not await AuthService(db).create_first_admin(body.username, str(body.email), body.password):
+        raise HTTPException(409, "First-run setup is already complete")
+    request.app.state.setup_digest = None
 
 
 class VerifyEmailRequest(BaseModel):

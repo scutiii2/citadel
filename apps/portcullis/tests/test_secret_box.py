@@ -1,4 +1,4 @@
-"""secret_box.py: the key in .env and the encryption of header maps."""
+"""secret_box.py: the key file and the encryption of header maps."""
 
 from __future__ import annotations
 
@@ -8,8 +8,7 @@ import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
-from src.services.secret_box import KEY_NAME, SecretBox, SecretBoxError, ensure_secrets_key
-from src.utils.config_loader import load_env_secrets
+from src.services.secret_box import SecretBox, SecretBoxError, ensure_secrets_key
 from tests.conftest import make_settings
 
 
@@ -39,59 +38,38 @@ def test_garbage_cannot_be_read():
 
 
 def test_an_invalid_key_is_refused_with_a_clear_message():
-    with pytest.raises(SecretBoxError, match=KEY_NAME):
+    with pytest.raises(SecretBoxError, match="ember-secrets.key"):
         SecretBox("short")
 
 
-def test_a_missing_key_is_generated_once_and_appended(tmp_path: Path):
-    env = tmp_path / ".env"
-    env.write_text("TEST_CREDENTIAL=abc", encoding="utf-8")  # no trailing newline
+def test_a_missing_key_is_generated_once(tmp_path: Path):
+    path = tmp_path / "data" / "ember-secrets.key"
 
-    first = ensure_secrets_key(env)
-    second = ensure_secrets_key(env)
+    first = ensure_secrets_key(path)
 
-    assert first == second
-    text = env.read_text(encoding="utf-8")
-    assert text.startswith("TEST_CREDENTIAL=abc\n")
-    assert text.count(KEY_NAME) == 1
-    assert load_env_secrets(env)[KEY_NAME] == first
+    assert ensure_secrets_key(path) == first
+    assert not list(path.parent.glob(".key-tmp-*"))  # no temporary file left behind
     SecretBox(first)  # a usable key
 
 
 def test_an_existing_key_is_kept(tmp_path: Path):
-    env = tmp_path / ".env"
+    path = tmp_path / "ember-secrets.key"
     mine = key()
-    env.write_text(f"{KEY_NAME}={mine}\nOTHER=1\n", encoding="utf-8")
+    path.write_text(mine + "\n", encoding="ascii")
 
-    assert ensure_secrets_key(env) == mine
-    assert env.read_text(encoding="utf-8") == f"{KEY_NAME}={mine}\nOTHER=1\n"
-
-
-def test_an_empty_key_line_is_filled_in_place(tmp_path: Path):
-    env = tmp_path / ".env"
-    env.write_text(f"A=1\n{KEY_NAME}=\nB=2\n", encoding="utf-8")
-
-    generated = ensure_secrets_key(env)
-
-    text = env.read_text(encoding="utf-8")
-    assert text == f"A=1\n{KEY_NAME}={generated}\nB=2\n"
+    assert ensure_secrets_key(path) == mine
+    assert path.read_text(encoding="ascii") == mine + "\n"
 
 
 def test_starting_the_app_creates_the_key_and_a_box(tmp_path: Path, client: TestClient):
-    env = tmp_path / ".env"
-
-    assert KEY_NAME in load_env_secrets(env)
+    assert list(tmp_path.rglob("ember-secrets.key"))
     assert isinstance(client.app.state.secret_box, SecretBox)
 
 
-def test_an_invalid_key_in_env_stops_startup(tmp_path: Path):
-    from src.app import create_app
-
-    settings = make_settings(tmp_path)
-    settings.env_path.write_text(
-        settings.env_path.read_text(encoding="utf-8") + f"{KEY_NAME}=not-a-key\n", encoding="utf-8"
-    )
+def test_an_invalid_key_file_stops_startup(tmp_path: Path, client_factory):
+    directory = make_settings(tmp_path).database_path.parent
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "ember-secrets.key").write_text("not-a-key", encoding="ascii")
 
     with pytest.raises(SecretBoxError):
-        with TestClient(create_app(settings)):
-            pass
+        client_factory()

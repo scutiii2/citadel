@@ -16,21 +16,20 @@ Citadel runs as containers from one `docker-compose.yml`:
 | `treasury` | database gateway | internal 29602 |
 | `stronghold` | product logic, called only by portcullis | internal 29650 |
 
-`ember` publishes 26502 on all interfaces (`EMBER_BIND` changes that). The five admin web apps publish on `127.0.0.1`; the ZimaOS overlay opens them to the LAN and publishes `portcullis` on 29601 for the Windows app. The rest talk over the internal `core` network; Legion also joins `llm_net` to reach model providers. Laya is not in this stack: it runs
+`ember` publishes 26502 on all interfaces (`EMBER_BIND` changes that). Portcullis, Legion and Treasury Admin default to all interfaces; Armory and Stronghold Admin default to loopback. The ZimaOS overlay opens all five to the LAN and publishes `portcullis` on 29601 for the Windows app. The rest talk over the internal `core` network; Legion also joins `llm_net` to reach model providers. Laya is not in this stack: it runs
 from the separate `LayaModel` project (see "Laya" below) and legion reaches it through the host's published port, `http://host.docker.internal:29220`.
 
 ## 1. Local (Windows, macOS, Linux with Docker Desktop or Engine)
 
 1. **The model gateways are built into Legion.** There are no gateway containers, ports, tokens or admin passwords. Gateway entries, with their keys, are added on the Legion admin app, **Connections**, **Model gateways**, and kept in Legion's database. See "Model gateways" below.
-2. **Create the `.env` files.** Run `python tools/setup_env.py` (the `live` branch carries it too). It makes the root `.env`, an empty `.env.gateways` and each `apps/<app>/.env` from its `.env.example`, fills `BOOTSTRAP_ADMIN_PASSWORD` and the two gateway admin passwords with random values, and never overwrites a file that exists or prints a secret. Open the files to read the passwords. The root `.env` is required: every service bind-mounts it.
-   Service identity keys are made on first start; no shared token or auth setting is needed. Each service writes only its own public trust folder and private `identity_*` volume; peers mount that public folder read-only. Backing up private identity volumes is optional: a lost key is remade and peers reload its new public key.
+2. **Optional startup overrides.** Citadel does not need an `.env` file. `python tools/setup_env.py` copies the tracked examples if you want to edit startup overrides. It does not create passwords or replace existing files. Service identities are generated in the persistent `identity_*` volumes; the `trust_*` volumes hold public keys.
 3. Start the stack:
 
    ```bash
    docker compose up -d --build
    ```
 
-4. Open http://localhost:26502 for Ember, the browser app (the Windows app is another way in to the same server). Open http://localhost:26501 for portcullis_admin; the other admin apps are on 26500 and 26503 to 26505. The admin apps bind to `127.0.0.1`; Ember binds to `0.0.0.0` so ServiceHub and other devices on your network reach it (set `EMBER_BIND=127.0.0.1` in `.env` to keep it local, which hides it from ServiceHub).
+4. Open http://localhost:26502 for Ember, the browser app (the Windows app is another way in to the same server). Open http://localhost:26501 for portcullis_admin; the other admin apps are on 26500 and 26503 to 26505. On a fresh database, complete [first-run setup](#first-run-setup-and-password-recovery) in Portcullis Admin. Restrict access to trusted networks. A loopback-only bind hides a service from ServiceHub.
 
 To rebuild one service, run `docker compose up -d --build <service>`, or double-click the `dev_deploy.bat` in that
 service's folder (`apps/armory`, `apps/legion`, `apps/treasury`, `apps/stronghold`, `apps/portcullis`, `portcullis_admin`, `legion_admin`, `armory_admin`, `stronghold_admin`, `treasury_admin`).
@@ -48,7 +47,7 @@ Anything you edit inside a running container is lost on rebuild. Keep changes in
 ZimaOS is Linux with Docker and Compose, so the same compose file works. The overlay `docker-compose.zima.yml` does
 one thing for the box: it publishes the five admin web ports (26500, 26501, 26503 to 26505) on all interfaces so the LAN can reach them; each login page is the only protection, so keep the box off the public internet. It needs Compose 2.24 or newer (`docker compose version`).
 
-Without the overlay the UIs stay on `127.0.0.1` and are not reachable from the LAN. Deployment sets
+Without the overlay the base bindings from the table above apply. Deployment sets
 `COMPOSE_FILE=docker-compose.yml:docker-compose.zima.yml` in the server's root `.env`, so a plain
 `docker compose up -d --build` uses both files.
 
@@ -68,7 +67,7 @@ The target is `lex@scutiserver1.local:/media/ZimaOS-HD/Apps/Applications/Citadel
 in as `lex`; the web terminal is at `http://scutiserver1.local:7681/`. If option 2 fails with `Permission denied`, run
 option 6 once (it also offers itself after a failed push). Set `DEPLOY_HOST`, `DEPLOY_DIR` and `DEPLOY_WEB_PORT` before
 running to change them. After each action the script prints the commands to run on the server. Option 2 overwrites the
-server's copies, including `EMBER_SECRETS_KEY`, so do not push over secrets the server generated itself.
+server's legacy environment files. Do not push over environment files on an existing deployment.
 
 ### First-time setup on the box
 
@@ -91,49 +90,8 @@ server's copies, including `EMBER_SECRETS_KEY`, so do not push over secrets the 
    change the port there to match. A container cannot resolve the server's own hostname (`scutiserver1`). See
    `LayaModel/deployment.md` for replicas, port and weights.
 
-3. **Create the `.env` files.** They are gitignored, so `live` does not hold them and `git pull` never touches them.
-   The simplest way is deploy option 2, which copies yours from the PC. To create them by hand, run from the Citadel
-   folder (names that start with a dot are hidden: use `ls -la`).
-
-   The root `.env` is required (see "Local" step 2). Run `python tools/setup_env.py` to make it and every per-app file from the committed `.env.example` files with random passwords; or copy them by hand:
-
-   ```bash
-   cp .env.example .env
-   for app in armory legion treasury stronghold portcullis; do cp apps/$app/.env.example apps/$app/.env; done
-   chmod 600 .env apps/*/.env
-   ```
-
-   Then set `BOOTSTRAP_ADMIN_PASSWORD` yourself if you copied by hand.
-
-   | File | Keys to fill in |
-   |---|---|
-   | `apps/armory/.env` | Nothing is needed. Set the capability keys you use (Tavily, Firecrawl), `LAYA_URL` (`http://legion:29611/mcp` to group tickets with the triage agent) and the email account in Armory Admin (Settings and Email pages). Web reading and crawling need no key: the stack runs its own Ranger container |
-   | `apps/legion/.env` | `HF_TOKEN` if used. Model provider keys are saved with the gateway entries in Legion's database, not here |
-   | `apps/treasury/.env` | Connection secrets such as Postgres DSNs, if a connection saved in Treasury Admin references any |
-   | `apps/portcullis/.env` | `BOOTSTRAP_ADMIN_*` (first admin account) |
-   | `apps/stronghold/.env` | Nothing is needed |
-   | `.env` (root) | `BOOTSTRAP_ADMIN_PASSWORD` and the optional settings in `.env.example` |
-
-   - Compose supplies `CITADEL_SERVICE`, `CITADEL_TRUST_DIR` and `CITADEL_IDENTITY_DIR`. Keep the trust and identity mounts; authentication is mandatory.
-   - Compose sets `TREASURY_URL` and `CITADEL_ADVERTISE_URL` for each service; every service registers its own address with Treasury at start, and finds the others in Treasury's catalog (Treasury Admin, Services). A gateway entry that points at a service
-     published on the host uses `http://host.docker.internal:<port>` (Legion has that name, so a chat gateway entry can reach OmniRoute at `http://host.docker.internal:20128`). Do not use `localhost` or
-     the server's hostname for another service.
-   - **Laya settings** (`LAYA_TOKEN`, `LAYA_REPLICAS`, `LAYA_PORT`) belong in `LayaModel`'s own `.env`, not here. Each
-     replica loads its own copy of the models in RAM, so keep `LAYA_REPLICAS` low on a small box.
-   - `apps/portcullis/.env` must exist before the first start. Compose bind-mounts it, and if it is missing Docker
-     creates a directory in its place and portcullis fails. portcullis writes `EMBER_SECRETS_KEY` into it, so keep it
-     when you rebuild.
-
-4. **Configs are tracked.** Every `configs/*.json` is in git and none has an `.example` twin; each `configs/` folder has a
-   `README.md` describing its keys (Armory’s listener and Treasury bootstrap are in `configs/config_app.json`; other settings are in Armory Admin). Secrets are `${NAME}` placeholders filled from the `.env` files (see the
-   `.env.example` beside each). Compose mounts the tracked files under `docker/configs/` read-only for container values (Portcullis's, Stronghold's
-   and Treasury's `config_app.json`). Everything an
-   admin changes at run time is saved in `.data/<service>/`, so it survives rebuilds and never shows in git: Armory's
-   connections, capability toggles and ticket settings and Legion's servers (each in `settings.db`), Legion's tuning and
-   prompts, and the instances Treasury's callers register. A new install starts with every Armory capability off, no
-   Armory extension; Legion defaults its main server to Armory’s catalog address. An administrator turns on and adds what the machine needs. Stronghold alone
-   owns the usage limits and the price table; Portcullis reads the prices from it.
-   Set up email on the Email page of Armory Admin before using it.
+3. **Optional startup overrides.** Create a root `.env` only if you need an override or want to select the ZimaOS overlay without passing `-f`. Do not copy credentials or legacy environment files to the server. See [migration](#migrating-existing-deployments) before updating an existing stack.
+4. **Keep the data and identity mounts.** Compose supplies the service addresses and trust and identity paths. Runtime settings are saved in each service's data directory. Armory capabilities are off on a fresh install. Set up email on the Email page of Armory Admin before using it.
 
 5. **Start:**
 
@@ -141,11 +99,11 @@ server's copies, including `EMBER_SECRETS_KEY`, so do not push over secrets the 
    docker compose up -d --build
    ```
 
-6. Open `http://<zima-ip>:26502` (Ember) and `http://<zima-ip>:26501` (and the other admin apps, 26500 and 26503 to 26505) from any device on your network.
+6. Open `http://<zima-ip>:26501` and finish [first-run setup](#first-run-setup-and-password-recovery) if prompted. Ember is on port 26502.
 
 ### Updating
 
-Publish and push from the PC (`tools\deploy.bat`, option 3), then on the box:
+Publish from the PC (`tools\deploy.bat`, option 1). Do not push legacy environment files. Then, on the box:
 
 ```bash
 cd /media/ZimaOS-HD/Apps/Applications/Citadel
@@ -236,16 +194,16 @@ The five admin apps refuse to be framed (`frame-ancestors 'none'`). To let Servi
 
 Legion's agents call their models through two gateways that run inside Legion: a chat gateway (Anthropic, OpenAI-compatible and model-service providers) and a decision gateway (Laya, Jev, Ollama). They have no container, host port, access token or admin password, and they are not registered in ServiceHub.
 
-- **Keys and tokens**: paste them into the entry's key or token field on the page. They are saved in Legion's settings database (`.data/legion/settings.db`), write-only (the page shows only that one is saved), and no `.env` file is needed. Optionally a field can hold `env:NAME` to read a variable from `.env.gateways` instead.
+- **Keys and tokens**: paste them into the entry's key or token field on the page. They are saved in Legion's settings database (`.data/legion/settings.db`), write-only (the page shows only that one is saved), and no `.env` file is needed.
 - **Entries**: open the Legion admin app (`http://<host>:26500`), **Connections**, **Model gateways**. Add a gateway under *Chat models* or *Decision models*, start from a preset if one fits, then press its Test icon. Entries need no restart; agents pick them up within a minute.
 - **Model schemas**: the chat gateway removes `input` UI annotations from tool parameter and structured-output schema nodes before sending them to providers. Property names and example values remain unchanged.
 - **Tiers**: a chat entry can set a model and a "when to use" description for each tier (light, standard, heavy, extreme). Agents that delegate read the descriptions to pick the lightest tier that fits a task, and the page's values override the template file in `apps/legion/gateways/`. Agents read them when they start, so restart Legion after changing one.
-- **Decision entries**: save two with exactly these ids. `laya`: kind `scuti`, URL of the Laya model service (`http://host.docker.internal:29220`), its token if it has one, strategy `english-then-typed`, window `4096`. `jev`: kind `typesafe`, model `jev-latest`, API key `env:TYPESAFE_API_KEY`. Legion treats `laya` as the local gateway and `jev` as the cloud one.
+- **Decision entries**: save two with exactly these ids. `laya`: kind `scuti`, URL of the Laya model service (`http://host.docker.internal:29220`), its token if it has one, strategy `english-then-typed`, window `4096`. `jev`: kind `typesafe`, model `jev-latest`, the actual Typesafe API key. Legion treats `laya` as the local gateway and `jev` as the cloud one.
 - **Reaching the host**: an entry for a service published on the host (OmniRoute, Ollama, vLLM, Laya) uses `host.docker.internal`, never `127.0.0.1`. Legion's container maps that name to the host.
 - **Data**: entries are rows in the `conversation_gateways` and `decision_gateways` tables of `.data/legion/settings.db`. Entries of the older gateway containers are not imported: add them again on the page (the old `gateways.json` files list what they were). The old access tokens are no longer used.
 - **Trusted**: each entry has a *Trusted for confidential data* switch. A request that holds confidential data goes only to trusted gateways, and every enabled agent must keep one (`claude`, `gpt`, `gemini`, `nvidia`, `jev`, Ollama, the Scuti model services and Laya are trusted until you say otherwise; OmniRoute, OpenRouter, FreeLLMAPI, Bedrock and Vertex are not). See Legion's README, "Trusted gateways and confidential data".
 - **Audio**: attached audio that Scribe cannot transcribe goes to the `transcriber` agent, which ships pointing at a gateway named `gemini`. Save that entry (preset *Google Gemini*, with its key), or point the agent at another OpenAI-compatible **chat** gateway, then switch **Hears audio** on and keep the entry trusted. Only a model that accepts audio input works, and no provider has been tried with audio yet. Up to 20 MB per file, WAV or MP3.
-- **Secret key**: keys and tokens are encrypted in `settings.db`. The key is `LEGION_SECRET_KEY` if set, otherwise the file `.data/legion/secret.key` that Legion creates on first start. Back that file up separately from `settings.db`: with it, a restored database opens; without it, every key reads as unset and must be entered again.
+- **Secret key**: keys and tokens are encrypted in `settings.db`. The key is the file `.data/legion/secret.key` that Legion creates on first use. Back that file up separately from `settings.db`: with it, a restored database opens; without it, every key reads as unset and must be entered again.
 - **Standalone copies**: `AI/ModelProviders/ConversationGateway` and `DecisionGateway` stay as separate projects for other callers. Legion's copy is part of `apps/legion/src/gateway` and is not kept in sync.
 - `LAYA_SERVICE_URL`, `LAYA_TOKEN` and `TYPESAFE_API_KEY` in `apps/legion/.env` are not read.
 
@@ -284,14 +242,14 @@ Include `<brain root>/_global/` in the same backups as `<brain root>/accounts/`.
 
 ## Tool services
 
-Before using read aloud, dictation, audio attachments, or document attachments, configure Bard, Scribe, and Lens in **Stronghold Admin → Tool services**. Deploy compatible builds of Stronghold, Portcullis, and Stronghold Admin together.
+Citadel's `docker-compose.yml` builds Bard, Scribe and Lens and connects Stronghold to them by itself. Each tool writes a token file to its own volume, which Stronghold reads (`STRONGHOLD_*_URL`, `STRONGHOLD_*_TOKEN_FILE`). No address or token is typed. Before using read aloud, dictation or attachments, set each tool's admin password and download its model. Deploy compatible builds of Stronghold, Stronghold Admin and the three tools together: a tool release older than the shared token file leaves its built-in connection not ready.
 
-Set `TOOL_SERVICES_ADMIN_PASSWORD` in the root `.env` first; without it the three tool services do not start. If Bard, Scribe or Lens ran as their own stacks on this machine, stop those first (same ports); the stack reuses their data volumes, so their tokens and settings remain. Stop an old Reader stack too: Lens replaces it and does not take over its data.
+Use the tools’ own first-run setup on compatible releases; see the [external release prerequisite](#migrating-existing-deployments). If Bard, Scribe or Lens ran as their own stacks on this machine, stop those first (same ports); the stack reuses their data volumes, so their tokens and settings remain. Stop an old Reader stack too: Lens replaces it and does not take over its data.
 
-Lens reads with its built-in OCR model after you press **Download** once on its admin page (`http://<host>:29403/admin/`), or with an OCR connection saved there. Coming from Reader, make a new token on that page, then in Stronghold Admin replace the old address with `http://lens:29403` and save the new token.
+Press **Download** once on each tool's admin page (`http://<host>:29400/admin/`, `:29401`, `:29403`), or save a model connection there. An old Reader stack's data is not taken over.
 
-1. Enter each REST address. Citadel's `docker-compose.yml` builds Bard, Scribe and Lens, so use `http://bard:29400`, `http://scribe:29401`, and `http://lens:29403`. Treasury must be reachable to register addresses. Enter a service name when Treasury does not recognize an address.
-2. For Bard and Scribe, enter the same per-caller tool tokens used before the move. Add backups in order and supply per-address tokens where needed. Save and use **Test** to check the saved addresses and credentials.
+1. To use another server, or a backup, save addresses and tokens in **Stronghold Admin → Tool services**. Saved addresses replace the built-in one completely. Treasury must be reachable to register them.
+2. Connections saved before this change keep working. Use **Clear** on one to return to the built-in service. Use **Test** to check.
 3. Confirm read aloud, live dictation, and attachments. The Portcullis reverse proxy must pass WebSocket upgrades and allow connections to stay open for at least 270 seconds. The Config issues page identifies missing configurations.
 
 Armory's REST façade and dictation relay are gone (Plan 22). Its Connections page remains because extensions are still stored as connection records there. Citadel's speech, dictation, and attachment features use the new Stronghold configuration. Stronghold only streams Bard files whose origin it recorded, so clips created before cutover or through Bard's MCP tool return 404. Legion chooses MCP origins independently. Separate Scribe or Reader backing stores can make files uploaded to a REST backup unavailable to an agent using a different origin.
@@ -339,8 +297,7 @@ A service reports 'connection refused' to a peer: open Treasury Admin, Services;
 | `.env` files seem to be missing | They are hidden dotfiles. Run `ls -la apps/armory`. |
 | `scp` will not log in | Check `DEPLOY_HOST` and that the folder exists. Run `ssh <host>` by hand to test. |
 | Legion: `no gateway is saved` or a gateway named in an agent is missing | Add it under Connections, Model gateways, with the same name the agent uses, and press Test. |
-| A model gateway Test says the key was refused | The key is wrong (or an `env:NAME` is not set in `.env.gateways`). Paste it again on the entry and test. |
-| A service fails and its `.env` (or the root `.env`) is a directory | Compose created it because the file was missing. Remove the directory, run `python tools/setup_env.py`, then start again. |
+| A model gateway Test says the key was refused | The key is wrong or the entry still has a legacy environment reference. Paste it again on the entry and test. |
 | UI loads on the box but not on another device | Overlay not used. Check `COMPOSE_FILE` in the root `.env`, or add `-f docker-compose.zima.yml`. |
 | Overlay still binds `127.0.0.1` | Compose older than 2.24 ignores `!override`. Update Compose, or edit the `ports` lines in the main file. |
 | Port already in use | Another app uses 26502 or 26501. Change the left side of the port mapping. |
@@ -368,17 +325,46 @@ Choose what the folder holds:
 - The tools never fetch.
 - A workspace folder saved on Armory's Settings page wins over the mount; keep it unset or `/workspace`.
 
-## Overriding a service's `.env` from the root `.env`
+## First-run setup and password recovery
 
-A value in the root `.env` wins over the same name in `apps/<service>/.env`. Empty values are ignored.
-- `BOOTSTRAP_ADMIN_PASSWORD=...` applies to every service that lists that name in its `.env.example` or `.env`.
-- `PORTCULLIS__BOOTSTRAP_ADMIN_PASSWORD=...` applies to Portcullis only (prefixes `ARMORY__`, `LEGION__`, `PORTCULLIS__`, `STRONGHOLD__`, `TREASURY__`; two underscores). It wins over the plain form.
+On an empty Portcullis database, open Portcullis Admin. It shows the setup form instead of login. Obtain the latest code on the host:
 
-Other root variables, such as `CITADEL_DATA_DIR`, never reach a service's settings. Compose mounts the whole root `.env` read-only at `/citadel.env` in each service, so a process that can read files there can read those passwords too.
+```bash
+docker compose logs portcullis
+```
 
-## Security
+Paste the code into the form, then choose the administrator's username, email and password. Use a trusted connection to the admin site and keep the logs private. Restarting Portcullis before setup replaces the code; after setup no code is accepted. Health remains public, but login, registration, protected API routes and WebSockets stay closed until setup completes.
 
-The model gateways run inside Legion and publish no port. Their keys are rows in Legion's database; the optional `.env.gateways` is loaded by Legion only. The root `.env` is mounted into every service, which is why keys are not kept there. Run `uv run --project libs/citadel_auth python scripts/check_compose.py` from the Citadel root to check these rules.
+To recover the protected administrator, stop Portcullis, run the interactive reset against the same data volume, and start it again:
+
+```bash
+docker compose stop portcullis
+docker compose run --rm --no-deps portcullis python -m src.run reset-password
+docker compose start portcullis
+```
+
+Native: stop Portcullis and run `uv run python -m src.run reset-password` from `apps/portcullis`, with the same data configuration. The reset replaces the password hash, revokes that account's sessions, and does not create or delete accounts. If the database is empty, use first-run setup instead.
+
+## Migrating existing deployments
+
+1. **Back up before upgrading.** Stop writers and back up databases, data and named tool-service volumes. Keep protected copies of the current configuration and encryption keys separately. Do not run `docker compose down -v`. Keep the data paths unchanged.
+2. **Keep the original encryption keys.** Before the first upgraded start, if Portcullis previously used `EMBER_SECRETS_KEY`, place that exact value in `ember-secrets.key` beside its database (default `.data/portcullis/ember-secrets.key`). If Legion used `LEGION_SECRET_KEY`, put the exact effective value in `.data/legion/secret.key`; if an older file is already present but the environment override took precedence, keep a separate backup of both and install the effective key before starting. If neither used an override, keep the existing files. Write only the value, restrict permissions to the service user, and do not replace either key with a random value. Do not run the native service and the container on the same data folder at once.
+3. **Keep the existing administrator.** Its account, roles, current password hash and sessions remain in the database. `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` no longer create or update it. Sign in with the existing password or use `reset-password`. Do not remove the database to recover access.
+4. **Re-enter credentials that only existed in the old configuration.** Do this before relying on the migrated features. Do not paste credentials into commands or tickets.
+
+   | Old source | Where to save the value |
+   |---|---|
+   | Root or Armory `TAVILY_API_KEY`, `FIRECRAWL_API_KEY` (including `ARMORY__` forms) | Armory Admin → Settings → Web research and scraping |
+   | `PDF_MERGER_SIGNING_KEY`, `MCP_MEDIA_SIGNING_KEY` | Armory Admin → Settings → PDF and video links. Restore the same values and restart Armory to keep old links valid. Without an explicit key, Armory uses a persistent generated one. |
+   | SMTP password | Armory Admin → Email. Already saved settings are retained and the stored password is sealed. |
+   | `.env.gateways`, `env:NAME`, or legacy provider credential references | Legion Admin → Connections → Model gateways. Edit the existing entry, paste the credential (not the reference), and test. An unmigrated reference is treated as missing. |
+   | Legion MCP `bearer_env` | Legion Admin → MCP servers. Edit the entry, set the header name to `Authorization` and the value to `Bearer <token>`, save, then restart Legion. Existing literal headers are sealed on save. |
+   | Treasury Postgres `${NAME}` DSN | Treasury Admin → Connections. Edit the existing connection, enter its full connection address, save, and restart Treasury. The old connection is unavailable until migrated; its name, registrations and data are retained. Replace any Firestore path placeholder with the actual mounted credential file path. |
+   | Shared `TOOL_SERVICES_ADMIN_PASSWORD` | Removed from Citadel. Set each tool's password on its own admin page with the setup code from its log. Keep existing data volumes. |
+
+5. **Confirm before cleanup.** Sign in; use each connection's Test action where available, verify SMTP and previously issued links, and confirm tool tokens still work. Then remove old secret entries yourself, including service-prefixed root duplicates and the retired `.env.gateways`. Root `.env` is optional Compose input and is no longer mounted into containers. Armory and Treasury use `settings.key` beside their settings database; back up those keys as well as both Armory link-signing key files. Plaintext may remain in old backups or SQLite free pages; protect old backups and rotate migrated external credentials when possible.
+
+**External release prerequisite:** Bard, Scribe and Lens builds still requiring `SERVICE_ADMIN_PASSWORD` will refuse to start under this Compose file. Use releases with independent first-run setup before upgrading those containers. Citadel does not inject a legacy password or weaken their bind; the existing volumes are not changed by removing the variable. Provider-managed Application Default Credentials (for Legion Vertex and Treasury Firestore) are not Citadel password settings; prefer workload identity or a mounted credential file rather than secrets in `.env`.
 
 ## Liveness, readiness, and tool failures
 

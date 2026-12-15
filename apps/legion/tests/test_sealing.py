@@ -4,7 +4,7 @@ import pytest
 
 from src.citadel_auth import settings_store
 from src.gateway import sealing
-from src.gateway.conversation.store import GatewayStore as ChatStore
+from src.gateway.conversation.store import GatewayStore as ChatStore, resolve
 from src.gateway.decision.store import GatewayStore as DecisionStore
 
 
@@ -41,12 +41,13 @@ def test_plain_text_rows_from_before_are_sealed_once(tmp_path):
     assert store.all()["jev"]["api_key"] == "sk-old"
 
 
-def test_an_env_reference_is_resolved_and_never_sealed(tmp_path, monkeypatch):
+def test_an_env_reference_is_refused_and_an_old_one_reads_as_no_key(tmp_path, monkeypatch):
     monkeypatch.setenv("CLAUDE_KEY", "sk-env")
     store = ChatStore(tmp_path / "s.db", "g")
-    store.put("claude", {"provider": "anthropic", "api_key": "env:CLAUDE_KEY", "model": "m"})
-    assert _raw(tmp_path / "s.db", "g")["claude"]["api_key"] == "env:CLAUDE_KEY"
-    assert store.all()["claude"]["api_key"] == "sk-env"
+    with pytest.raises(ValueError):
+        store.put("claude", {"provider": "anthropic", "api_key": "env:CLAUDE_KEY", "model": "m"})
+    assert sealing.unseal_fields({"api_key": "env:CLAUDE_KEY"}, ("api_key",))["api_key"] == "env:CLAUDE_KEY"
+    assert resolve({"api_key": "env:CLAUDE_KEY"})["api_key"] == ""
 
 
 def test_a_changed_key_reads_as_no_key_instead_of_garbage(tmp_path, monkeypatch):
@@ -57,17 +58,13 @@ def test_a_changed_key_reads_as_no_key_instead_of_garbage(tmp_path, monkeypatch)
     assert store.all()["claude"]["api_key"] == "" and store.public()[0]["has_api_key"] is False
 
 
-def test_the_key_comes_from_the_environment_or_a_private_file(tmp_path, monkeypatch):
+def test_the_key_comes_only_from_the_private_file(tmp_path, monkeypatch):
     from cryptography.fernet import Fernet
 
-    key = Fernet.generate_key().decode()
-    monkeypatch.setenv("LEGION_SECRET_KEY", key)
+    monkeypatch.setenv("LEGION_SECRET_KEY", Fernet.generate_key().decode())  # ignored now
     sealing.reset()
     sealed = sealing.seal("hello")
     monkeypatch.delenv("LEGION_SECRET_KEY")
     sealing.reset()
-    assert sealing.unseal(sealed) == ""  # another key: the file one, made now
-    assert (tmp_path / "secret.key").is_file()
-    monkeypatch.setenv("LEGION_SECRET_KEY", key)
-    sealing.reset()
     assert sealing.unseal(sealed) == "hello"
+    assert (tmp_path / "secret.key").is_file()

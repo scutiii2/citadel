@@ -12,11 +12,10 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from dotenv import dotenv_values
+from cryptography.fernet import InvalidToken
 
 from src.cache import CacheSettings
-from src.citadel_auth import apply_root_env, data_dir, settings_store
-from src.seed import seed_from_example
+from src.citadel_auth import apply_root_env, data_dir, secret_storage, settings_store
 
 ROOT = Path(__file__).resolve().parent.parent
 apply_root_env(ROOT)  # the Citadel root .env overrides this service's .env
@@ -24,7 +23,6 @@ CONFIG_PATH = ROOT / "configs" / "config_app.json"
 # Which connections an instance may use is registered by the service that owns the instance (PUT /instances/{name}).
 # The registrations are kept in the `instances` table of Treasury's settings database, so a restart keeps them.
 SETTINGS_DB = data_dir(ROOT) / "settings.db"
-ENV_PATH = ROOT / ".env"
 PORT_ENV_VAR = "DB_GATEWAY_PORT"
 CONNECTIONS_TABLE = "connections"
 SETTINGS_TABLE = "settings"
@@ -126,7 +124,8 @@ def parse_connections(raw: Any, default_cache: CacheSettings, env: dict[str, str
     for name, spec in (raw.get("connections") or {}).items():
         if not isinstance(spec, dict) or not isinstance(spec.get("type"), str):
             raise ConfigError(f"connection {name!r} needs a string 'type'")
-        options = {k: v for k, v in _expand(spec, env).items() if k not in ("type", "cache", "allow_raw_sql")}
+        expanded = {k: (v if k == "dsn" and not env else _expand(v, env)) for k, v in spec.items()}
+        options = {k: v for k, v in expanded.items() if k not in ("type", "cache", "allow_raw_sql")}
         if data_root is not None and spec["type"] == "sqlite" and isinstance(options.get("path"), str):
             if options["path"] != ":memory:" and not Path(options["path"]).is_absolute():
                 options["path"] = str(data_root / options["path"])
@@ -188,16 +187,35 @@ def load_config(path: Path | None = None) -> AppConfig:
     return config
 
 
+def connection_for_runtime(spec: dict[str, Any], settings_db: Path) -> dict[str, Any]:
+    """Disable an unmigrated or unreadable connection without losing its name or registrations."""
+    spec = dict(spec)
+    if any(isinstance(value, str) and _PLACEHOLDER.search(value)
+           for key, value in spec.items() if key != "dsn"):
+        return {"type": spec["type"], "_credential_unavailable": True}
+    if spec.get("type") == "postgres":
+        value = spec.get("dsn", "")
+        if not isinstance(value, str) or not value or _PLACEHOLDER.fullmatch(value):
+            return {"type": "postgres", "_credential_unavailable": True}
+        if value.startswith(secret_storage.PREFIX):
+            try:
+                spec["dsn"] = secret_storage.unseal(settings_db.with_name("settings.key"), value)
+            except (OSError, ValueError, InvalidToken):
+                return {"type": "postgres", "_credential_unavailable": True}
+    return spec
+
+
 def load_connections(default_cache: CacheSettings, path: Path | None = None) -> ConnectionsConfig:
-    """Load connections and instances. With no path, the connections are the built-in ones with the saved ones on
-    top (${NAME} resolved from the environment and .env) and the instances are the ones registered so far, all from
-    the settings database. With a path, one file holds both."""
-    env: dict[str, str] = {}
-    data_root = None
-    if path is None:
-        data_root = data_dir(ROOT)
-        seed_from_example(ENV_PATH)
-        env = {k: v for k, v in {**dotenv_values(ENV_PATH), **os.environ}.items() if v is not None}
-        raw = {"connections": connections_raw(SETTINGS_DB), "instances": settings_store.read_all(SETTINGS_DB, "instances")}
-        return parse_connections(raw, default_cache, env, data_root)
-    return parse_connections(_read_json(path), default_cache, env, data_root)
+    """Load built-in and saved connections, or an explicitly supplied config file."""
+    if path is not None:
+        return parse_connections(_read_json(path), default_cache)
+    specs = {}
+    for name, spec in connections_raw(SETTINGS_DB).items():
+        value = spec.get("dsn")
+        if (spec.get("type") == "postgres" and isinstance(value, str) and value
+                and not value.startswith(secret_storage.PREFIX) and not _PLACEHOLDER.fullmatch(value)):
+            spec = {**spec, "dsn": secret_storage.seal(SETTINGS_DB.with_name("settings.key"), value)}
+            settings_store.put(SETTINGS_DB, CONNECTIONS_TABLE, name, spec)
+        specs[name] = connection_for_runtime(spec, SETTINGS_DB)
+    raw = {"connections": specs, "instances": settings_store.read_all(SETTINGS_DB, "instances")}
+    return parse_connections(raw, default_cache, data_root=data_dir(ROOT))

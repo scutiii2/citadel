@@ -1,5 +1,5 @@
 """Every permission portcullis knows about. The Administrator role always
-holds all of them (see AuthService.ensure_bootstrap_admin)."""
+holds all of them (see AuthService.ensure_admin_role)."""
 
 from types import MappingProxyType
 

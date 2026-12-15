@@ -1,14 +1,10 @@
-"""Gateway secrets are stored encrypted in settings.db: an API key or token is `enc:v1:<token>`, never plain text.
+"""Encrypt gateway credentials with the persistent key in Legion's data folder.
 
-The key is LEGION_SECRET_KEY (a Fernet key) when set; otherwise a key file `secret.key` in Legion's data folder, made
-on first use and readable by the owner only. Keep that file out of any backup that holds settings.db: together they
-open the secrets. A value that is not sealed (older rows, `env:NAME` references) is read as it is and sealed the next
-time its gateway is saved, or when the stores are first opened (`seal_rows`).
+Legacy environment references contain no secret and remain until the operator replaces them.
 """
 
 from __future__ import annotations
 
-import os
 import re
 import threading
 from pathlib import Path
@@ -17,6 +13,7 @@ from typing import Any
 from cryptography.fernet import Fernet, InvalidToken
 
 from src.citadel_auth import data_dir
+from src.citadel_auth.secret_storage import ensure_key
 
 PREFIX = "enc:v1:"
 KEY_FILE = data_dir(Path(__file__).resolve().parents[2]) / "secret.key"
@@ -26,16 +23,7 @@ _fernet: Fernet | None = None
 
 
 def _key() -> bytes:
-    if env := os.environ.get("LEGION_SECRET_KEY"):
-        return env.encode()
-    if KEY_FILE.is_file():
-        return KEY_FILE.read_bytes().strip()
-    KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
-    key = Fernet.generate_key()
-    descriptor = os.open(KEY_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(descriptor, "wb") as file:
-        file.write(key)
-    return key
+    return ensure_key(KEY_FILE)
 
 
 def _cipher() -> Fernet:

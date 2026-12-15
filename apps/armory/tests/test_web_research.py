@@ -374,3 +374,15 @@ def test_scrapys_own_lookup_is_guarded_without_the_url_check(allowed, read):
 def test_the_real_scrapy_worker_refuses_private_addresses(url):
     answer = worker("read", url, command=("-m", WORKER))
     assert answer["error"] == "error" and not answer["pages"], answer
+
+
+def test_ranger_searches_and_any_error_moves_on(tmp_path):
+    reply = {"results": [{"title": "T", "url": "https://a.test", "snippet": "s", "markdown": ""}]}
+    with patch("urllib.request.urlopen", return_value=_response(reply)) as opened:
+        hits = ranger(tmp_path).search("q", 3, "news", 60)
+    assert hits == [Hit("T", "https://a.test", "s", 0)]
+    assert json.loads(opened.call_args.args[0].data) == {"query": "q", "limit": 3, "topic": "news", "timeout": 55}
+    for status in (404, 503):
+        error = urllib.error.HTTPError("u", status, "no", {}, io.BytesIO(b""))
+        with patch("urllib.request.urlopen", side_effect=error), pytest.raises(EngineError):
+            ranger(tmp_path).search("q", 3, "general", 60)

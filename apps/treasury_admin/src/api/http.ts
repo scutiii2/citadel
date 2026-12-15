@@ -1,3 +1,5 @@
+import { routeBase } from "@citadel/ui";
+
 /** JSON calls to portcullis's REST routes (same origin, session cookie). */
 
 export class ApiError extends Error {
@@ -42,7 +44,7 @@ export async function apiRequest<T>(method: HttpMethod, path: string, body?: unk
     init.headers = { "Content-Type": "application/json" };
     init.body = JSON.stringify(body ?? {});
   }
-  const response = await fetch(path, init);
+  const response = await fetch(`${routeBase()}${path.replace(/^\//, "")}`, init);
   if (response.status === 204) return undefined as T;
   const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {

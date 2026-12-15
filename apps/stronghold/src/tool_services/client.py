@@ -14,6 +14,7 @@ import httpx
 from fastapi import HTTPException
 
 from src.citadel_auth import UnknownService, current_requester
+from src.tool_services import builtin
 from src.tool_services.store import REQUIRED, ToolStore, ready_status, token_for
 
 MAX_FILE = 20 * 1024 * 1024
@@ -44,10 +45,24 @@ FEATURES = {
     "/connections/reader/read": Feature("reader", "/api/read", "POST", "json"),
 }
 AUDIO = Feature("bard", "/api/files/{file_id}", "GET")
+ADMIN_SETUP_ERROR = "Admin setup is required"
 
 
 def valid_id(value: object) -> bool:
     return isinstance(value, str) and bool(_FILE_ID.fullmatch(value))
+
+
+def admin_setup_message(name: str) -> str:
+    return f"Set the admin password on the {REQUIRED[name]} admin page."
+
+
+async def admin_setup_required(response: httpx.Response) -> bool:
+    if response.status_code != 403:
+        return False
+    try:
+        return (await _read_json(response)).get("error") == ADMIN_SETUP_ERROR
+    except (ValueError, httpx.HTTPError):
+        return False
 
 
 def _redacted(value, token: str):
@@ -112,10 +127,15 @@ class ToolServices:
             raise HTTPException(404, "File not found.")
         for origin in candidates:
             origin_id = origin["origin_id"]
-            try:
-                address = self._resolve(origin_id)
-            except (KeyError, UnknownService):
-                continue
+            if builtin.is_builtin_origin(origin_id):
+                address = record.get("builtin_url") or builtin.origin_url(origin_id)
+                if not address:
+                    continue
+            else:
+                try:
+                    address = self._resolve(origin_id)
+                except (KeyError, UnknownService):
+                    continue
             token = token_for(record, origin)
             sent = {"X-Requester-Username": who.username, "X-Requester-Email": who.email, "X-Requester-Uid": who.uid,
                     "X-Internal-Token": token, "Accept-Encoding": "identity", **(headers or {})}
@@ -139,6 +159,8 @@ class ToolServices:
     async def _refusal(self, name: str, response: httpx.Response, token: str) -> HTTPException:
         label, status = REQUIRED[name], response.status_code
         if status in (401, 403):
+            if await admin_setup_required(response):
+                return HTTPException(502, admin_setup_message(name))
             return HTTPException(502, f"{label} refused the token. Check Stronghold Admin.")
         if status in (400, 413) or (name == "reader" and status == 422):
             message = None
@@ -209,11 +231,17 @@ class ToolServices:
         if who is None or not who.username:
             raise HTTPException(400, "Missing requester identity")
         for origin in self._candidates(name, record, who.uid, None):
-            try:
-                address = self._resolve(origin["origin_id"])
-            except (KeyError, UnknownService):
-                continue
-            return origin["origin_id"], address, {"X-Requester-Username": who.username, "X-Requester-Email": who.email,
+            origin_id = origin["origin_id"]
+            if builtin.is_builtin_origin(origin_id):
+                address = record.get("builtin_url") or builtin.origin_url(origin_id)
+                if not address:
+                    continue
+            else:
+                try:
+                    address = self._resolve(origin_id)
+                except (KeyError, UnknownService):
+                    continue
+            return origin_id, address, {"X-Requester-Username": who.username, "X-Requester-Email": who.email,
                              "X-Requester-Uid": who.uid, "X-Internal-Token": token_for(record, origin)}
         raise self._unreachable(name)
 

@@ -14,7 +14,6 @@ def test_treasury_url_from_file_and_environment(tmp_path, monkeypatch):
     (tmp_path / "config_app.json").write_text('{"treasury_url":"http://file:29602"}')
     monkeypatch.setattr(config, "CONFIGS_DIR", tmp_path)
     monkeypatch.setattr(config, "ENV_PATH", tmp_path / ".env")
-    monkeypatch.setattr(config, "ensure_env_file", lambda *args: None)
     monkeypatch.delenv("TREASURY_URL", raising=False)
     assert config.load_settings().treasury_url == "http://file:29602"
     monkeypatch.setenv("TREASURY_URL", "http://env:29602")

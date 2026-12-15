@@ -8,6 +8,8 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 from websockets.asyncio import client as websocket_client
 from websockets.exceptions import ConnectionClosed, InvalidStatus, WebSocketException
 
+from src.tool_services.client import ADMIN_SETUP_ERROR, admin_setup_message
+
 STREAM_MAX_BYTES = 16_000 * 2 * 150
 STREAM_FRAME_BYTES = 64_000
 STREAM_IDLE_SECONDS = 15
@@ -66,6 +68,12 @@ class DictationRelay:
             code, reason = 1011, "Dictation unavailable"
             if error.response.status_code in (401, 403):
                 reason = "Scribe refused the token. Check Stronghold Admin."
+            if error.response.status_code == 403 and len(error.response.body) <= 1024:
+                try:
+                    if json.loads(error.response.body) == {"error": ADMIN_SETUP_ERROR}:
+                        reason = admin_setup_message("scribe")
+                except ValueError:
+                    pass
         except ConnectionClosed as error:
             code = 1013 if error.rcvd and error.rcvd.code == 1013 else 1011
         except Refused as error:

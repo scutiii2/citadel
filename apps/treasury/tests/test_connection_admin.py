@@ -5,6 +5,7 @@ import pytest
 
 from src.api import create_app
 from src.backends.factory import build_backend
+from src import config
 from src.citadel_auth import ServiceAuth, settings_store
 from src.citadel_auth.testing import make_stack
 from src.registry import ConnectionRegistry, InstanceManager
@@ -75,18 +76,22 @@ async def test_a_connection_an_instance_uses_cannot_be_removed(admin):
     assert refused.status_code == 400 and "legion" in refused.json()["error"]
 
 
-async def test_a_postgres_dsn_must_be_a_placeholder_so_no_secret_is_stored(admin, monkeypatch):
+async def test_a_postgres_address_is_stored_encrypted_and_never_returned(admin):
     caller, db, _ = admin
-    monkeypatch.setenv("REPORTS_DSN", "postgresql://u:p@h/db")
+    address = "postgresql://u:secret@h/db"
     async with caller("portcullis") as portcullis:
-        literal = await portcullis.put("/admin/connections/pg", json={"type": "postgres", "dsn": "postgresql://u:secret@h/db"})
-        assert literal.status_code == 400 and "placeholder" in literal.json()["error"]
-        missing = await portcullis.put("/admin/connections/pg", json={"type": "postgres", "dsn": "${NOT_SET_ANYWHERE}"})
-        assert missing.status_code == 400 and "NOT_SET_ANYWHERE" in missing.json()["error"]
-        fine = await portcullis.put("/admin/connections/pg", json={"type": "postgres", "dsn": "${REPORTS_DSN}", "max_pool_size": 2})
-        assert fine.status_code == 200
-    assert settings_store.read_all(db, "connections")["pg"]["dsn"] == "${REPORTS_DSN}"
-    assert "secret" not in str(settings_store.read_all(db, "connections"))
+        for dsn in ("${REPORTS_DSN}", "mysql://u:p@h/db"):
+            refused = await portcullis.put("/admin/connections/pg", json={"type": "postgres", "dsn": dsn})
+            assert refused.status_code == 400, dsn
+        saved = await portcullis.put("/admin/connections/pg", json={"type": "postgres", "dsn": address})
+        assert saved.status_code == 200, saved.text
+        listed = await portcullis.get("/admin/connections")
+        assert "secret" not in saved.text and "secret" not in listed.text
+        kept = await portcullis.put("/admin/connections/pg", json={"type": "postgres", "max_pool_size": 2})
+        assert kept.status_code == 200, kept.text
+    stored = settings_store.read_all(db, "connections")["pg"]["dsn"]
+    assert stored.startswith("enc:v1:") and "secret" not in stored
+    assert config.connection_for_runtime({"type": "postgres", "dsn": stored}, db)["dsn"] == address
 
 
 async def test_a_bad_connection_is_refused_and_saves_nothing(admin):

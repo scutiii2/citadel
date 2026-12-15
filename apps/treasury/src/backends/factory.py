@@ -23,7 +23,7 @@ def _postgres(options: dict[str, Any]) -> DatabaseBackend:
 
     dsn = options.get("dsn")
     if not isinstance(dsn, str) or not dsn:
-        raise ConfigError("postgres connection needs a 'dsn' (use \"${NAME}\" and keep the value in .env)")
+        raise ConfigError("postgres connection needs a saved address")
     size = options.get("max_pool_size", 5)
     if isinstance(size, bool) or not isinstance(size, int) or size < 1:
         raise ConfigError("postgres max_pool_size must be a whole number of at least 1")
@@ -50,6 +50,8 @@ BACKEND_TYPES: dict[str, Callable[[dict[str, Any]], DatabaseBackend]] = {
 
 
 def build_backend(spec: ConnectionSpec) -> DatabaseBackend:
+    if spec.options.get("_credential_unavailable"):
+        raise ConfigError("Connection credentials are unavailable; update the connection in Treasury Admin.")
     try:
         factory = BACKEND_TYPES[spec.type]
     except KeyError:
