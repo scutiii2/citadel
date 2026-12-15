@@ -67,7 +67,7 @@ async function submit(): Promise<void> {
   } catch (err) {
     if (setup.value && err instanceof ApiError && err.status === 409) {
       await checkSetup();
-      if (setup.value === false) {
+      if ((setup.value as boolean | null) === false) {
         code.value = email.value = password.value = repeat.value = "";
         visible.value = false;
         notice.value = "Setup is already complete. Log in to continue.";
@@ -86,7 +86,7 @@ async function submit(): Promise<void> {
 
 <template>
   <AuthCard :title="setup ? 'Set up Portcullis' : 'Log in'" :subtitle="setup ? 'Create the first administrator.' : 'Welcome back to Ember.'">
-    <p v-if="loading" role="status" class="notice">Checking Portcullisâ€¦</p>
+    <p v-if="loading" role="status" class="notice">Checking Portcullis…</p>
     <template v-else-if="setup === null">
       <p role="alert" class="error">{{ error }}</p>
       <button type="button" class="primary" @click="checkSetup">Try again</button>

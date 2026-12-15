@@ -8,7 +8,7 @@ const VIEW: ConnectionsView = {
   connections: [
     { name: "data", spec: { type: "sqlite", path: "ember.db" }, source: "built-in", used_by: ["ember"] },
     { name: "main", spec: { type: "sqlite", path: "mine.db" }, source: "changed", used_by: [] },
-    { name: "reports", spec: { type: "postgres", dsn: "${REPORTS_DSN}" }, source: "saved", used_by: ["legion"] },
+    { name: "reports", spec: { type: "postgres", dsn: "${REPORTS_DSN}" }, source: "saved", used_by: ["legion"], has_dsn: true },
   ],
   default_cache: { ttl_seconds: 30, max_entries: 1000, negative_ttl_seconds: 5 },
   default_cache_stored: false,
@@ -47,7 +47,7 @@ describe("ConnectionsView", () => {
     expect(wrapper.get('[data-test="row-data"]').text()).toContain("built-in");
     expect(wrapper.get('[data-test="row-data"]').text()).toContain("ember");
     expect(wrapper.get('[data-test="row-main"]').text()).toContain("changed");
-    expect(wrapper.get('[data-test="row-reports"]').text()).toContain("${REPORTS_DSN}");
+    expect(wrapper.get('[data-test="row-reports"]').text()).toContain("Address saved");
     wrapper.unmount();
   });
 
